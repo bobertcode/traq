@@ -20,8 +20,16 @@
     <link rel="manifest" href="./manifest.json" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
+    <!-- Binder icons: Google Material Symbols, only the icons traq uses (~40 KB).
+         The list must match BINDER_ICONS in app.js and stay in A-Z order. -->
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&icon_names=ac_unit,anchor,auto_awesome,bolt,bookmark,bug_report,cake,casino,castle,chess,cloud,collections_bookmark,crisis_alert,crown,cruelty_free,cyclone,dark_mode,diamond,eco,egg,electric_bolt,extension,favorite,flutter_dash,forest,globe_asia,hexagon,hiking,icecream,inventory_2,kid_star,landscape,local_fire_department,local_florist,menu_book,military_tech,mountain_flag,music_note,mystery,new_releases,nights_stay,owl,palette,pest_control,pets,psychiatry,psychology,ramen_dining,raven,robot_2,rocket_launch,sailing,savings,science,sell,severe_cold,shield,skull,smart_toy,spa,sports_esports,sports_martial_arts,star,sunny,swords,temple_buddhist,thunderstorm,toys,trophy,tsunami,verified,volcano,water_drop,waves,whatshot,workspace_premium&display=block"
+    />
+
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.014" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.015" />
   </head>
 
   <body>
@@ -153,6 +161,12 @@
             </svg>
           </button>
         </div>
+
+        <!-- Binder with cards from 2 or more sets: progress per set -->
+        <details id="binderSets" class="set-stats" hidden>
+          <summary id="binderSetsSummary"></summary>
+          <div id="binderSetsList" class="set-stats-list"></div>
+        </details>
 
         <div id="binderCards" class="card-grid"></div>
       </section>
@@ -415,6 +429,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.014" defer></script>
+    <script src="./app.js?v=0.00.015" defer></script>
   </body>
 </html>

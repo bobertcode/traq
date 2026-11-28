@@ -27,30 +27,50 @@ const BINDERS_KEY = "bindersV1"; // guest binders on this device
 const OLD_OWNED_KEY = "ownedCardsV2"; // the single collection from before binders
 
 const BINDER_COLORS = [
-  "#2563eb",
-  "#7c3aed",
-  "#db2777",
-  "#dc2626",
-  "#ea580c",
-  "#ca8a04",
-  "#16a34a",
-  "#0891b2",
-  "#4b5563",
+  // blues and purples
+  "#1d4ed8", "#2563eb", "#0284c7", "#0891b2", "#4f46e5", "#7c3aed", "#9333ea", "#c026d3",
+  // reds, pinks, oranges, yellows
+  "#db2777", "#e11d48", "#dc2626", "#b91c1c", "#ea580c", "#f97316", "#d97706", "#ca8a04",
+  // greens
+  "#65a30d", "#16a34a", "#059669", "#0d9488", "#166534", "#3f6212",
+  // neutrals and metals
+  "#78350f", "#57534e", "#4b5563", "#64748b", "#b45309", "#a3a3a3",
 ];
+
+// Google Material Symbols names (the font in index.html has exactly these).
+// Binders made before still have an emoji, which keeps working.
 const BINDER_ICONS = [
-  "📘",
-  "⭐",
-  "🔥",
-  "💧",
-  "⚡",
-  "🌿",
-  "🐉",
-  "👻",
-  "🏆",
-  "💎",
-  "❤️",
-  "📦",
+  "collections_bookmark", "menu_book", "bookmark", "inventory_2", "star", "kid_star",
+  "favorite", "auto_awesome", "verified", "new_releases", "workspace_premium", "military_tech",
+  "trophy", "crown", "diamond", "savings", "sell", "local_fire_department",
+  "whatshot", "water_drop", "waves", "tsunami", "bolt", "electric_bolt",
+  "eco", "spa", "local_florist", "forest", "psychology", "psychiatry",
+  "pets", "cruelty_free", "flutter_dash", "owl", "raven", "egg",
+  "bug_report", "pest_control", "skull", "mystery", "dark_mode", "nights_stay",
+  "sunny", "cloud", "thunderstorm", "cyclone", "ac_unit", "severe_cold",
+  "volcano", "landscape", "mountain_flag", "hiking", "globe_asia", "temple_buddhist",
+  "castle", "shield", "swords", "sports_martial_arts", "crisis_alert", "hexagon",
+  "chess", "casino", "sports_esports", "smart_toy", "robot_2", "extension",
+  "toys", "rocket_launch", "science", "sailing", "anchor", "music_note",
+  "palette", "cake", "icecream", "ramen_dining",
 ];
+
+// A Material Symbols name ("star"), or an emoji from older binders
+const isSymbolName = (icon) => /^[a-z0-9_]+$/.test(icon || "");
+
+// Fills an element with a binder icon
+function setIcon(element, icon) {
+  const value = icon || BINDER_ICONS[0];
+  element.replaceChildren();
+  if (isSymbolName(value)) {
+    const symbol = document.createElement("span");
+    symbol.className = "material-symbols-rounded";
+    symbol.textContent = value;
+    element.appendChild(symbol);
+  } else {
+    element.textContent = value;
+  }
+}
 
 // ---------- Helpers ----------
 
@@ -609,6 +629,7 @@ function createCard(card, { binder = null } = {}) {
     refreshOwnedButton();
     if (ok) {
       updateBinderInfo();
+      refreshBinderStats();
       showToast(owned ? `Collected ${card.name || "card"} ✓` : "Marked as not collected");
     }
   };
@@ -752,7 +773,8 @@ function openCardMenu(anchor, items) {
   const menu = cardMenu.getBoundingClientRect();
   const below = box.bottom + 6 + menu.height < window.innerHeight - 90;
 
-  cardMenu.style.top = `${below ? box.bottom + 6 : box.top - 6 - menu.height}px`;
+  // Never off the top of the screen (a tall menu scrolls inside instead)
+  cardMenu.style.top = `${Math.max(8, below ? box.bottom + 6 : box.top - 6 - menu.height)}px`;
   cardMenu.style.left = `${Math.max(8, box.right - menu.width)}px`;
 }
 
@@ -833,7 +855,7 @@ function createCover(binder, size = "") {
   const cover = document.createElement("div");
   cover.className = `binder-cover ${size}`.trim();
   cover.style.setProperty("--binder-color", binder.color || BINDER_COLORS[0]);
-  cover.textContent = binder.icon || BINDER_ICONS[0];
+  setIcon(cover, binder.icon);
   cover.setAttribute("aria-hidden", "true");
   return cover;
 }
@@ -1744,7 +1766,7 @@ const countLabel = (count) =>
 function collectedLabel(binder) {
   const total = Object.keys(binder.cards).length;
   return total
-    ? `${ownedCount(binder).toLocaleString()} / ${total.toLocaleString()} collected`
+    ? `${isBinderComplete(binder) ? "★ " : ""}${ownedCount(binder).toLocaleString()} / ${total.toLocaleString()} collected`
     : "No cards yet";
 }
 
@@ -1763,6 +1785,7 @@ function renderCollection() {
     const count = document.createElement("div");
     count.className = "muted binder-count";
     count.textContent = collectedLabel(binder);
+    count.classList.toggle("complete", isBinderComplete(binder)); // gold when all collected
 
     tile.append(createCover(binder), name, count);
     tile.addEventListener("click", () => openBinder(binder));
@@ -1801,6 +1824,7 @@ function updateBinderInfo() {
   const shown = binderCards.querySelectorAll(".card").length;
 
   binderCount.textContent = collectedLabel(binder);
+  binderCount.classList.toggle("complete", isBinderComplete(binder));
   // Same style as on Home: "3 cards", "2 of 3 cards"
   binderMessage.textContent = !count
     ? "Empty. Add cards from Home."
@@ -1834,6 +1858,84 @@ function renderBinder() {
   });
 }
 
+const setKeyOf = (card) => `${card.lang}/${setIdOf(card)}`;
+
+// Progress per set in a binder (all its cards, not only the filtered ones):
+// Map("<language>/<set id>" -> { key, card, total, owned, complete })
+function binderSetStats(binder) {
+  const stats = new Map();
+  Object.values(binder.cards).forEach((card) => {
+    const key = setKeyOf(card);
+    if (!stats.has(key)) stats.set(key, { key, card, total: 0, owned: 0 });
+    const stat = stats.get(key);
+    stat.total += 1;
+    if (card.owned) stat.owned += 1;
+  });
+  stats.forEach((stat) => (stat.complete = stat.total > 0 && stat.owned === stat.total));
+  return stats;
+}
+
+const isBinderComplete = (binder) => {
+  const cards = Object.values(binder.cards);
+  return cards.length > 0 && cards.every((card) => card.owned);
+};
+
+// "Sets" panel: shown when the binder has cards from 2 or more sets.
+// Tap a set to show only that set (tap again to show all).
+function renderSetStats(binder, stats) {
+  const panel = $("binderSets");
+  panel.hidden = stats.size < 2;
+  if (stats.size < 2) return;
+
+  const list = [...stats.values()].sort((a, b) => compareSets(setInfoOf(b.card), setInfoOf(a.card)));
+  const complete = list.filter((stat) => stat.complete).length;
+
+  $("binderSetsSummary").textContent =
+    `${list.length} sets` + (complete ? ` · ${complete} complete ★` : "");
+
+  const filters = filtersFor(binder.id);
+
+  $("binderSetsList").replaceChildren(
+    ...list.map((stat) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "set-stat" + (stat.complete ? " complete" : "");
+      row.style.setProperty("--set-color", setColor(stat.key));
+      row.setAttribute("aria-pressed", String(filters.sets.includes(stat.key)));
+
+      const name = document.createElement("span");
+      name.className = "set-stat-name";
+      name.textContent = setNameOf(stat.card) || setIdOf(stat.card);
+
+      const date = document.createElement("span");
+      date.className = "set-stat-date";
+      date.textContent = [setInfoOf(stat.card)?.date, stat.card.lang?.toUpperCase()]
+        .filter(Boolean)
+        .join(" · ");
+
+      const bar = document.createElement("span");
+      bar.className = "set-stat-bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${Math.round((stat.owned / stat.total) * 100)}%`;
+      bar.appendChild(fill);
+
+      const count = document.createElement("span");
+      count.className = "set-stat-count";
+      count.textContent = `${stat.complete ? "★ " : ""}${stat.owned}/${stat.total}`;
+
+      row.append(name, date, bar, count);
+      row.addEventListener("click", () => {
+        const only = filters.sets.length === 1 && filters.sets[0] === stat.key;
+        filters.sets = only ? [] : [stat.key];
+        saveFilters();
+        updateFilterBadges();
+        renderBinderCards();
+      });
+      return row;
+    }),
+  );
+}
+
 function renderBinderCards() {
   const binder = currentBinder();
   if (!binder) return;
@@ -1846,27 +1948,112 @@ function renderBinderCards() {
   const filters = filtersFor(binder.id);
   binderShownList = applyFilters(cards, filters);
 
-  // Sorted by set first: a thin divider with the set's name where a new set starts
+  const stats = binderSetStats(binder);
+  renderSetStats(binder, stats);
+
+  // Sorted by set first: cards are grouped by set (divider / new page per set)
   const bySet = filters.sort[0]?.field === "set";
+  const pages = layouts.collection.pages;
+
+  binderCards.classList.toggle("pages-mode", Boolean(pages));
+  binderCards.replaceChildren(
+    ...(pages
+      ? renderBinderPages(binder, pages, bySet, stats)
+      : renderBinderGrid(binder, bySet, stats)),
+  );
+
+  updateBinderInfo();
+  if (selection.place === binder.id) refreshSelection();
+}
+
+// Normal grid, with a divider where a new set starts (when sorted by set)
+function renderBinderGrid(binder, bySet, stats) {
   const elements = [];
   let lastSet = null;
 
   binderShownList.forEach((card) => {
-    const setKey = `${card.lang}/${setIdOf(card)}`;
-    if (bySet && setKey !== lastSet) {
-      const count = binderShownList.filter(
-        (other) => `${other.lang}/${setIdOf(other)}` === setKey,
-      ).length;
-      elements.push(createSetDivider(card, count));
-      lastSet = setKey;
+    const key = setKeyOf(card);
+    if (bySet && key !== lastSet) {
+      elements.push(createSetDivider(card, stats.get(key)));
+      lastSet = key;
     }
     elements.push(createCard(card, { binder }));
   });
 
-  binderCards.replaceChildren(...elements);
+  return elements;
+}
 
-  updateBinderInfo();
-  if (selection.place === binder.id) refreshSelection();
+// Binder pages: pockets in a 2×2, 3×3 or 3×4 grid, like a real binder.
+// Sorted by set: every set starts on a new page, with its name on top.
+function renderBinderPages(binder, pages, bySet, stats) {
+  const [columns, rows] = pages.split("x").map(Number);
+  const perPage = columns * rows;
+
+  const groups = [];
+  binderShownList.forEach((card) => {
+    const key = bySet ? setKeyOf(card) : "all";
+    if (!groups.length || groups[groups.length - 1].key !== key) {
+      groups.push({ key, card, cards: [] });
+    }
+    groups[groups.length - 1].cards.push(card);
+  });
+
+  const elements = [];
+  let pageNumber = 0;
+
+  groups.forEach((group) => {
+    const pagesInGroup = Math.ceil(group.cards.length / perPage);
+
+    for (let index = 0; index < pagesInGroup; index++) {
+      pageNumber += 1;
+      const page = document.createElement("section");
+      page.className = "binder-page";
+      page.style.setProperty("--pocket-columns", columns);
+
+      const head = document.createElement("div");
+      head.className = "binder-page-head";
+
+      if (bySet) {
+        const stat = stats.get(group.key);
+        const name = document.createElement("span");
+        name.className = "binder-page-set" + (stat?.complete ? " complete" : "");
+        name.dataset.set = group.key;
+        name.style.setProperty("--set-color", setColor(group.key));
+        name.textContent = setNameOf(group.card) || setIdOf(group.card);
+        head.appendChild(name);
+      }
+
+      const number = document.createElement("span");
+      number.className = "binder-page-number";
+      number.textContent = bySet && pagesInGroup > 1
+        ? `Page ${pageNumber} · ${index + 1}/${pagesInGroup}`
+        : `Page ${pageNumber}`;
+      head.appendChild(number);
+
+      const pockets = document.createElement("div");
+      pockets.className = "pockets";
+
+      const slice = group.cards.slice(index * perPage, (index + 1) * perPage);
+      slice.forEach((card) => {
+        const pocket = document.createElement("div");
+        pocket.className = "pocket";
+        pocket.appendChild(createCard(card, { binder }));
+        pockets.appendChild(pocket);
+      });
+
+      // Empty pockets fill the rest of the page
+      for (let empty = slice.length; empty < perPage; empty++) {
+        const pocket = document.createElement("div");
+        pocket.className = "pocket empty";
+        pockets.appendChild(pocket);
+      }
+
+      page.append(head, pockets);
+      elements.push(page);
+    }
+  });
+
+  return elements;
 }
 
 let binderShownList = []; // the open binder's cards after filters, in order
@@ -1878,12 +2065,13 @@ function setColor(key) {
   return `hsl(${Math.abs(hash) % 360} 70% 60%)`;
 }
 
-// ● 151 ─────────── 2023-09-22 · EN · 3
-function createSetDivider(card, count) {
+// ● 151 ─────────── 2023-09-22 · EN · 2/3  (gold with ★ when all collected)
+function createSetDivider(card, stat) {
   const info = setInfoOf(card);
   const divider = document.createElement("div");
-  divider.className = "set-divider";
-  divider.style.setProperty("--set-color", setColor(`${card.lang}/${setIdOf(card)}`));
+  divider.className = "set-divider" + (stat?.complete ? " complete" : "");
+  divider.dataset.set = setKeyOf(card);
+  divider.style.setProperty("--set-color", setColor(setKeyOf(card)));
 
   const name = document.createElement("span");
   name.className = "set-divider-name";
@@ -1894,10 +2082,29 @@ function createSetDivider(card, count) {
 
   const meta = document.createElement("span");
   meta.className = "set-divider-meta";
-  meta.textContent = [info?.date, card.lang?.toUpperCase(), count].filter(Boolean).join(" · ");
+  const progress = stat ? `${stat.complete ? "★ " : ""}${stat.owned}/${stat.total}` : "";
+  meta.textContent = [info?.date, card.lang?.toUpperCase(), progress].filter(Boolean).join(" · ");
 
   divider.append(name, line, meta);
   return divider;
+}
+
+// After marking cards collected: update set progress without redrawing cards
+function refreshBinderStats() {
+  const binder = currentBinder();
+  if (!binder) return;
+
+  const stats = binderSetStats(binder);
+  renderSetStats(binder, stats);
+
+  binderCards.querySelectorAll(".set-divider").forEach((divider) => {
+    const stat = stats.get(divider.dataset.set);
+    if (stat) divider.replaceWith(createSetDivider(stat.card, stat));
+  });
+
+  binderCards.querySelectorAll(".binder-page-set").forEach((name) => {
+    name.classList.toggle("complete", Boolean(stats.get(name.dataset.set)?.complete));
+  });
 }
 
 // Runs a few at a time, so a big binder doesn't send hundreds of requests at once
@@ -1952,7 +2159,9 @@ async function enrichBinder(binder) {
 // Separate for Home and for Collection (all binders), saved on this device.
 
 const LAYOUT_KEY = "layoutV2";
-const defaultLayout = () => ({ columns: 2, minimal: false });
+// pages (Collection only): "" = normal grid, or "2x2" / "3x3" / "3x4" binder pages
+const defaultLayout = () => ({ columns: 2, minimal: false, pages: "" });
+const PAGE_CHOICES = [["", "Off"], ["2x2", "2 × 2"], ["3x3", "3 × 3"], ["3x4", "3 × 4"]];
 
 let layouts = (() => {
   try {
@@ -1985,13 +2194,33 @@ function setLayout(place, change) {
   layouts[place] = { ...layouts[place], ...change };
   storageSet(LAYOUT_KEY, JSON.stringify(layouts));
   applyLayout();
+  if ("pages" in change && currentView === "binder") renderBinderCards();
 }
 
 const tick = (on) => (on ? " ✓" : "");
 
 function openViewMenu(anchor, place) {
   const layout = layouts[place];
+
+  // Collection: binder pages (then cards per row / card only don't apply)
+  const pageItems =
+    place === "collection"
+      ? [
+          { heading: "Binder pages" },
+          ...PAGE_CHOICES.map(([value, label]) => ({
+            label: `${label}${tick((layout.pages || "") === value)}`,
+            action: () => setLayout(place, { pages: value }),
+          })),
+        ]
+      : [];
+
+  if (layout.pages) {
+    openCardMenu(anchor, pageItems);
+    return;
+  }
+
   openCardMenu(anchor, [
+    ...pageItems,
     { heading: "Cards per row" },
     ...COLUMN_CHOICES.map((count) => ({
       label: `${count} per row${tick(layout.columns === count)}`,
@@ -2278,8 +2507,8 @@ function buildChoices() {
     button.type = "button";
     button.className = "icon-choice";
     button.dataset.value = icon;
-    button.textContent = icon;
-    button.setAttribute("aria-label", `Icon ${icon}`);
+    setIcon(button, icon);
+    button.setAttribute("aria-label", `Icon ${icon.replaceAll("_", " ")}`);
     button.addEventListener("click", () => {
       editor.icon = icon;
       refreshEditor();
