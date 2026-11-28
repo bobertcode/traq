@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual"
     />
 
-    <title>Pokémon Card Tracker</title>
+    <title>traq</title>
 
     <meta name="theme-color" content="#111827" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,18 +15,31 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <meta name="apple-mobile-web-app-title" content="Pokémon Tracker" />
+    <meta name="apple-mobile-web-app-title" content="traq" />
 
     <link rel="manifest" href="./manifest.json" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
-    <link rel="stylesheet" type="text/css" href="style.css" />
+    <!-- Change the ?v= number after editing these files, so phones fetch the new version -->
+    <link rel="stylesheet" type="text/css" href="style.css?v=3" />
   </head>
 
   <body>
     <main>
-      <!-- Home: just a search bar until you type -->
+      <!-- Home: logo + search bar. After a search the logo shrinks to the top -->
       <section id="homeView" class="view home idle">
+        <header class="brand">
+          <img
+            class="brand-logo"
+            src="./icons/icon-192.png"
+            alt=""
+            width="96"
+            height="96"
+            onerror="this.remove()"
+          />
+          <h1 class="brand-title">traq</h1>
+        </header>
+
         <div class="search-wrap">
           <input
             id="searchInput"
@@ -50,7 +63,7 @@
       <!-- Collection -->
       <section id="collectionView" class="view" hidden>
         <div class="collection-head">
-          <h1>Collection</h1>
+          <h2>Collection</h2>
           <span id="collectionCount" class="muted"></span>
         </div>
 
@@ -60,7 +73,7 @@
       </section>
     </main>
 
-    <nav class="tab-bar" aria-label="Main">
+    <nav class="tab-bar" data-active="home" aria-label="Main">
       <button class="tab active" type="button" data-view="home" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 11.5 12 4l9 7.5" />
@@ -85,6 +98,6 @@
       </div>
     </dialog>
 
-    <script src="./app.js" defer></script>
+    <script src="./app.js?v=3" defer></script>
   </body>
 </html>

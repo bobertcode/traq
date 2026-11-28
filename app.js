@@ -1,12 +1,12 @@
-// Pokémon Card Tracker, powered by the free TCGdex API (https://tcgdex.dev).
-// Home = search, Collection = the cards you own.
+// traq: Pokémon card tracker, powered by the free TCGdex API (https://tcgdex.dev).
+// Home = search (Japanese and English cards together), Collection = the cards you own.
 
 const CONFIG = {
   apiBase: "https://api.tcgdex.net/v2",
-  language: "ja", // "ja" = Japanese, "en" = English
+  languages: ["ja", "en"], // searched together; each card shows a JA / EN badge
 };
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 30; // cards per language, per request
 const OWNED_KEY = "ownedCardsV2";
 
 // ---------- Storage (localStorage can throw in private mode) ----------
@@ -67,6 +67,7 @@ function toggleOwned(card) {
 
 const homeView = document.getElementById("homeView");
 const collectionView = document.getElementById("collectionView");
+const tabBar = document.querySelector(".tab-bar");
 const tabs = document.querySelectorAll(".tab");
 
 const searchInput = document.getElementById("searchInput");
@@ -104,6 +105,9 @@ function createCard(card, { collection = false } = {}) {
   const element = document.createElement("article");
   element.className = "card";
 
+  // Lets the browser pick the right font for Japanese text
+  if (card.lang) element.lang = card.lang;
+
   const source = imageUrl(card, "low");
 
   if (/^https?:\/\//i.test(source)) {
@@ -126,6 +130,13 @@ function createCard(card, { collection = false } = {}) {
     placeholder.className = "image-placeholder";
     placeholder.textContent = card.name || "No image available";
     element.appendChild(placeholder);
+  }
+
+  if (card.lang) {
+    const tag = document.createElement("span");
+    tag.className = "lang-tag";
+    tag.textContent = card.lang.toUpperCase();
+    element.appendChild(tag);
   }
 
   const content = document.createElement("div");
@@ -186,11 +197,51 @@ function createCard(card, { collection = false } = {}) {
 
 const state = {
   query: "",
-  page: 1,
   count: 0,
-  hasMore: false,
   requestId: 0, // used to ignore outdated responses
+  languages: {}, // per language: { page, more }
 };
+
+function resetLanguages() {
+  state.languages = Object.fromEntries(
+    CONFIG.languages.map((language) => [language, { page: 1, more: true }]),
+  );
+}
+
+resetLanguages();
+
+const hasMore = () => Object.values(state.languages).some((item) => item.more);
+
+// Logo big + centred before a search, small at the top after it
+function setIdle(idle) {
+  if (homeView.classList.contains("idle") === idle) return;
+
+  const apply = () => homeView.classList.toggle("idle", idle);
+
+  const reduceMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+
+  if (document.startViewTransition && !reduceMotion) {
+    document.startViewTransition(apply);
+  } else {
+    apply();
+  }
+}
+
+async function fetchPage(language, query) {
+  const { page } = state.languages[language];
+
+  const results = await fetchJson(
+    `${CONFIG.apiBase}/${language}/cards` +
+      `?name=${encodeURIComponent(query)}` +
+      `&pagination:page=${page}&pagination:itemsPerPage=${PAGE_SIZE}`,
+  );
+
+  if (!Array.isArray(results)) throw new Error("Unexpected response");
+
+  return results;
+}
 
 async function runSearch({ reset = true } = {}) {
   const requestId = ++state.requestId;
@@ -198,14 +249,13 @@ async function runSearch({ reset = true } = {}) {
 
   if (reset) {
     state.query = query;
-    state.page = 1;
     state.count = 0;
-    state.hasMore = false;
+    resetLanguages();
     cardGrid.replaceChildren();
   }
 
-  // No query: back to the plain search bar in the middle
-  homeView.classList.toggle("idle", !query);
+  // No query: back to the logo and plain search bar in the middle
+  setIdle(!query);
 
   if (!query) {
     statusLine.textContent = "";
@@ -222,41 +272,52 @@ async function runSearch({ reset = true } = {}) {
     loadMoreButton.textContent = "Loading...";
   }
 
-  try {
-    const url =
-      `${CONFIG.apiBase}/${CONFIG.language}/cards` +
-      `?name=${encodeURIComponent(query)}` +
-      `&pagination:page=${state.page}&pagination:itemsPerPage=${PAGE_SIZE}`;
+  // Only languages that may still have more results
+  const active = CONFIG.languages.filter(
+    (language) => state.languages[language].more,
+  );
 
-    const results = await fetchJson(url);
+  try {
+    const settled = await Promise.allSettled(
+      active.map((language) => fetchPage(language, query)),
+    );
 
     if (requestId !== state.requestId) return;
 
-    results.forEach((card) => {
-      cardGrid.appendChild(createCard({ ...card, lang: CONFIG.language }));
+    let failed = 0;
+
+    settled.forEach((result, index) => {
+      const language = active[index];
+
+      if (result.status === "rejected") {
+        failed += 1;
+        console.error(result.reason);
+        return; // page stays the same, so "Load more" retries it
+      }
+
+      result.value.forEach((card) => {
+        cardGrid.appendChild(createCard({ ...card, lang: language }));
+      });
+
+      state.count += result.value.length;
+
+      // The API sends no total: a full page means there may be more
+      state.languages[language].page += 1;
+      state.languages[language].more = result.value.length === PAGE_SIZE;
     });
 
-    state.count += results.length;
-
-    // The API sends no total: a full page means there may be more
-    state.hasMore = results.length === PAGE_SIZE;
-
-    statusLine.textContent = state.count ? "" : "No cards found.";
-  } catch (error) {
-    if (requestId !== state.requestId) return;
-
-    console.error(error);
-
-    if (!reset) state.page -= 1; // "Load more" retries the same page
-
-    statusLine.textContent = reset
-      ? "Could not reach TCGdex. Check your connection."
-      : "Could not load more cards. Try again.";
+    if (!state.count) {
+      statusLine.textContent = failed
+        ? "Could not reach TCGdex. Check your connection."
+        : "No cards found.";
+    } else {
+      statusLine.textContent = failed ? "Some results could not be loaded." : "";
+    }
   } finally {
     if (requestId === state.requestId) {
       loadMoreButton.disabled = false;
       loadMoreButton.textContent = "Load more";
-      loadMoreButton.hidden = !state.hasMore;
+      loadMoreButton.hidden = !(state.count > 0 && hasMore());
     }
   }
 }
@@ -301,6 +362,8 @@ function showView(name) {
 
   homeView.hidden = name !== "home";
   collectionView.hidden = name !== "collection";
+
+  tabBar.dataset.active = name; // slides the highlight under the active tab
 
   tabs.forEach((tab) => {
     const active = tab.dataset.view === name;
@@ -440,7 +503,6 @@ searchInput.addEventListener("keydown", (event) => {
 });
 
 loadMoreButton.addEventListener("click", () => {
-  state.page += 1;
   runSearch({ reset: false });
 });
 
