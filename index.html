@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.011" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.012" />
   </head>
 
   <body>
@@ -71,6 +71,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="4" y="4" width="16" height="16" rx="4" />
               <path d="m8.5 12 2.5 2.5 4.5-5" />
+            </svg>
+          </button>
+          <button class="filter-button view-button" type="button" aria-label="View: cards per row, card only">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+              <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+              <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+              <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
             </svg>
           </button>
         </div>
@@ -125,6 +133,14 @@
             </svg>
             <span>Sort &amp; filter</span>
             <span class="filter-badge" hidden></span>
+          </button>
+          <button class="pill-button filter-pill view-button" type="button" aria-label="View: cards per row, card only">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+              <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+              <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+              <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+            </svg>
           </button>
         </div>
 
@@ -385,6 +401,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.011" defer></script>
+    <script src="./app.js?v=0.00.012" defer></script>
   </body>
 </html>

@@ -1434,3 +1434,103 @@ body:not([data-view="home"]) .selection-bar {
   flex: none;
   font-size: 13px;
 }
+
+/* ---------- View: 3 per row / card only ---------- */
+
+.list-toolbar .binder-hint {
+  flex: 1;
+}
+
+.filter-pill.view-button {
+  padding: 8px 10px;
+}
+
+/* 3 per row: smaller cards on a computer, exactly 3 columns on a phone */
+.cols-3 .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.cols-3 .card-content {
+  padding: 8px;
+}
+
+.cols-3 .card-title {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.cols-3 .card-meta {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.cols-3 .card-actions,
+.cols-3 .card.in-binder .card-actions {
+  gap: 4px;
+  padding-top: 8px;
+}
+
+.cols-3 .card-actions button,
+.cols-3 .card.in-binder .card-actions button {
+  min-height: 30px;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+
+.cols-3 .card.in-binder .card-actions button.more-button {
+  width: 28px;
+}
+
+.cols-3 .lang-tag {
+  top: 5px;
+  left: 5px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.cols-3 .select-tick {
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+}
+
+.cols-3 .card.selected .select-tick::after {
+  left: 6px;
+  top: 2px;
+  width: 5px;
+  height: 10px;
+}
+
+/* Card only: no name, numbers or buttons */
+.minimal .card-content {
+  display: none;
+}
+
+.minimal .card {
+  border: 0;
+  border-radius: 8px;
+  background: none;
+}
+
+@media (max-width: 650px) {
+  .cols-3 .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .minimal.cols-3 .card-grid {
+    gap: 6px;
+  }
+
+  /* Three buttons next to the search bar: a little smaller on phones */
+  .search-wrap {
+    gap: 6px;
+  }
+
+  .search-wrap .filter-button {
+    width: 44px;
+    height: 44px;
+  }
+}

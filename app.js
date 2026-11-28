@@ -1523,6 +1523,49 @@ async function enrichBinder(binder) {
   }
 }
 
+// ---------- View: cards per row, card only ----------
+// One setting for search and binders, saved on this device.
+
+const LAYOUT_KEY = "layoutV1";
+
+let layout = (() => {
+  try {
+    return { columns: 2, minimal: false, ...JSON.parse(storageGet(LAYOUT_KEY) || "{}") };
+  } catch {
+    return { columns: 2, minimal: false };
+  }
+})();
+
+function applyLayout() {
+  document.body.classList.toggle("cols-3", layout.columns === 3);
+  document.body.classList.toggle("minimal", layout.minimal);
+}
+
+function setLayout(change) {
+  layout = { ...layout, ...change };
+  storageSet(LAYOUT_KEY, JSON.stringify(layout));
+  applyLayout();
+}
+
+const tick = (on) => (on ? " ✓" : "");
+
+function openViewMenu(anchor) {
+  openCardMenu(anchor, [
+    { heading: "Cards per row" },
+    { label: `2 per row${tick(layout.columns === 2)}`, action: () => setLayout({ columns: 2 }) },
+    { label: `3 per row${tick(layout.columns === 3)}`, action: () => setLayout({ columns: 3 }) },
+    { heading: "Show" },
+    { label: `Full cards${tick(!layout.minimal)}`, action: () => setLayout({ minimal: false }) },
+    { label: `Card only${tick(layout.minimal)}`, action: () => setLayout({ minimal: true }) },
+  ]);
+}
+
+document.querySelectorAll(".view-button").forEach((button) => {
+  button.addEventListener("click", () => openViewMenu(button));
+});
+
+applyLayout();
+
 // ---------- Selecting several search results ----------
 // Hold a card (or tap Select) to start; tap cards to tick them; then
 // "Add to binder" puts them all in one binder.
