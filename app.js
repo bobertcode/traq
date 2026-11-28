@@ -99,9 +99,14 @@ async function attempt(action, failMessage) {
     return true;
   } catch (error) {
     console.error(error);
-    showToast(failMessage);
+    showToast(withReason(failMessage, error));
     return false;
   }
+}
+
+// Adds the error's own text, so a problem can be reported from a phone
+function withReason(message, error) {
+  return error?.message ? `${message} (${error.message})` : message;
 }
 
 // Supabase calls resolve to { data, error }: turn the error into a throw
@@ -340,52 +345,8 @@ async function saveProfile(fields) {
   profile = { ...profile, ...fields };
 }
 
-// Square-crops and shrinks a photo, so uploads are small and fast
-function resizeImage(file, size = 256) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-
-    image.onload = () => {
-      const side = Math.min(image.naturalWidth, image.naturalHeight);
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-
-      canvas
-        .getContext("2d")
-        .drawImage(
-          image,
-          (image.naturalWidth - side) / 2,
-          (image.naturalHeight - side) / 2,
-          side,
-          side,
-          0,
-          0,
-          size,
-          size,
-        );
-
-      URL.revokeObjectURL(url);
-      canvas.toBlob(
-        (blob) =>
-          blob ? resolve(blob) : reject(new Error("Could not read image")),
-        "image/jpeg",
-        0.85,
-      );
-    };
-
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Could not read image"));
-    };
-
-    image.src = url;
-  });
-}
-
-async function uploadAvatar(file) {
-  const blob = await resizeImage(file);
+// blob = the cropped square JPEG made by the crop dialog
+async function uploadAvatar(blob) {
   const path = `${user.id}/avatar.jpg`;
   const bucket = sb.storage.from(CONFIG.avatarBucket);
 
@@ -410,13 +371,13 @@ const views = {
   settings: $("settingsView"),
 };
 
-// Which tab is highlighted for each view
+// Which tab is highlighted for each view (Profile and Settings have none)
 const tabOfView = {
   home: "home",
   collection: "collection",
   binder: "collection",
-  profile: "profile",
-  settings: "profile",
+  profile: "none",
+  settings: "none",
 };
 
 const homeView = views.home;
@@ -1007,11 +968,6 @@ function renderProfile() {
 
   $("profileEmail").textContent = user ? user.email || "" : "Not logged in";
 
-  usernameForm.hidden = !user;
-  if (user && document.activeElement !== usernameInput) {
-    usernameInput.value = profile?.username || "";
-  }
-
   signInForm.hidden = Boolean(user) || !sb;
   $("signOutButton").hidden = !user;
 
@@ -1023,9 +979,18 @@ function renderProfile() {
   }
 }
 
-// Small avatar on the Profile tab
-function renderTabAvatar() {
-  renderAvatar($("tabAvatar"), $("tabProfileIcon"));
+function renderSettings() {
+  usernameForm.hidden = !user;
+  $("settingsMessage").hidden = Boolean(user);
+
+  if (user && document.activeElement !== usernameInput) {
+    usernameInput.value = profile?.username || "";
+  }
+}
+
+// Small profile picture at the top right
+function renderHeadAvatar() {
+  renderAvatar($("headAvatar"), $("headAvatarIcon"));
 }
 
 function setAuthMessage(text) {
@@ -1145,14 +1110,14 @@ usernameForm.addEventListener("submit", (event) => {
     try {
       await saveProfile({ username });
       showToast("Username saved.");
-      renderProfile();
+      renderSettings();
     } catch (error) {
       console.error(error);
       // 23505 = unique constraint: someone else has this name
       showToast(
         error.code === "23505"
           ? "That username is taken."
-          : "Could not save the username.",
+          : withReason("Could not save the username.", error),
       );
     }
   });
@@ -1166,22 +1131,202 @@ avatarButton.addEventListener("click", () => {
   avatarInput.click();
 });
 
-avatarInput.addEventListener("change", async () => {
+avatarInput.addEventListener("change", () => {
   const file = avatarInput.files?.[0];
   avatarInput.value = ""; // lets the same file be picked again
-  if (!file) return;
+  if (file) openCropper(file);
+});
 
+async function saveAvatar(blob) {
   avatarButton.classList.add("busy");
   const ok = await attempt(
-    () => uploadAvatar(file),
+    () => uploadAvatar(blob),
     "Could not upload the picture.",
   );
   avatarButton.classList.remove("busy");
 
   if (ok) {
     renderProfile();
-    renderTabAvatar();
+    renderHeadAvatar();
   }
+}
+
+// ---------- Crop dialog ----------
+// The photo sits behind a square window with a round mask. It can be moved
+// (drag) and zoomed (pinch, slider, mouse wheel); it always covers the window.
+
+const cropDialog = $("cropDialog");
+const cropArea = $("cropArea");
+const cropImage = $("cropImage");
+const cropZoom = $("cropZoom");
+
+const AVATAR_SIZE = 384; // px of the saved picture
+
+const crop = {
+  url: "",
+  size: 0, // window size in CSS px
+  base: 1, // scale at which the photo just covers the window (zoom 1)
+  zoom: 1,
+  x: 0, // photo position (top-left) inside the window
+  y: 0,
+  pointers: new Map(),
+  pinch: null, // { distance, zoom } at the start of a pinch
+};
+
+const cropScale = () => crop.base * crop.zoom;
+
+// Keep the photo covering the whole window
+function clampCrop() {
+  const scale = cropScale();
+  const width = cropImage.naturalWidth * scale;
+  const height = cropImage.naturalHeight * scale;
+
+  crop.x = Math.min(0, Math.max(crop.size - width, crop.x));
+  crop.y = Math.min(0, Math.max(crop.size - height, crop.y));
+}
+
+function drawCrop() {
+  clampCrop();
+  cropImage.style.transform = `translate(${crop.x}px, ${crop.y}px) scale(${cropScale()})`;
+  cropZoom.value = String(crop.zoom);
+}
+
+// Zoom while keeping the point (px, py) of the window in place
+function zoomCropTo(zoom, px = crop.size / 2, py = crop.size / 2) {
+  const before = cropScale();
+  crop.zoom = Math.min(4, Math.max(1, zoom));
+  const ratio = cropScale() / before;
+
+  crop.x = px - (px - crop.x) * ratio;
+  crop.y = py - (py - crop.y) * ratio;
+  drawCrop();
+}
+
+function openCropper(file) {
+  if (crop.url) URL.revokeObjectURL(crop.url);
+  crop.url = URL.createObjectURL(file);
+
+  cropImage.onload = () => {
+    cropDialog.showModal();
+
+    crop.size = cropArea.clientWidth;
+    crop.base =
+      crop.size / Math.min(cropImage.naturalWidth, cropImage.naturalHeight);
+    crop.zoom = 1;
+
+    // Start centred
+    crop.x = (crop.size - cropImage.naturalWidth * crop.base) / 2;
+    crop.y = (crop.size - cropImage.naturalHeight * crop.base) / 2;
+    drawCrop();
+  };
+
+  cropImage.onerror = () => showToast("Could not open that picture.");
+  cropImage.src = crop.url;
+}
+
+function cropPoint(event) {
+  const box = cropArea.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+
+cropArea.addEventListener("pointerdown", (event) => {
+  cropArea.setPointerCapture(event.pointerId);
+  crop.pointers.set(event.pointerId, cropPoint(event));
+  crop.pinch = null;
+});
+
+cropArea.addEventListener("pointermove", (event) => {
+  const last = crop.pointers.get(event.pointerId);
+  if (!last) return;
+
+  const point = cropPoint(event);
+  crop.pointers.set(event.pointerId, point);
+
+  if (crop.pointers.size === 1) {
+    crop.x += point.x - last.x;
+    crop.y += point.y - last.y;
+    drawCrop();
+    return;
+  }
+
+  // Two fingers: pinch to zoom around the middle of them
+  const [a, b] = [...crop.pointers.values()];
+  const distance = Math.hypot(a.x - b.x, a.y - b.y);
+
+  if (!crop.pinch) {
+    crop.pinch = { distance, zoom: crop.zoom };
+    return;
+  }
+
+  zoomCropTo(
+    crop.pinch.zoom * (distance / crop.pinch.distance),
+    (a.x + b.x) / 2,
+    (a.y + b.y) / 2,
+  );
+});
+
+const endCropPointer = (event) => {
+  crop.pointers.delete(event.pointerId);
+  crop.pinch = null;
+};
+
+cropArea.addEventListener("pointerup", endCropPointer);
+cropArea.addEventListener("pointercancel", endCropPointer);
+
+cropArea.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    const point = cropPoint(event);
+    zoomCropTo(crop.zoom * Math.exp(-event.deltaY / 400), point.x, point.y);
+  },
+  { passive: false },
+);
+
+cropZoom.addEventListener("input", () => zoomCropTo(Number(cropZoom.value)));
+
+$("cropCancel").addEventListener("click", () => cropDialog.close());
+
+cropDialog.addEventListener("close", () => {
+  crop.pointers.clear();
+  cropImage.removeAttribute("src");
+  if (crop.url) URL.revokeObjectURL(crop.url);
+  crop.url = "";
+});
+
+$("cropSave").addEventListener("click", () => {
+  // The part of the photo inside the window, in photo pixels
+  const scale = cropScale();
+  const canvas = document.createElement("canvas");
+  canvas.width = AVATAR_SIZE;
+  canvas.height = AVATAR_SIZE;
+
+  canvas
+    .getContext("2d")
+    .drawImage(
+      cropImage,
+      -crop.x / scale,
+      -crop.y / scale,
+      crop.size / scale,
+      crop.size / scale,
+      0,
+      0,
+      AVATAR_SIZE,
+      AVATAR_SIZE,
+    );
+
+  canvas.toBlob(
+    (blob) => {
+      cropDialog.close();
+      if (blob) {
+        saveAvatar(blob);
+      } else {
+        showToast("Could not read that picture.");
+      }
+    },
+    "image/jpeg",
+    0.85,
+  );
 });
 
 // ---------- Logging in / out ----------
@@ -1230,7 +1375,7 @@ async function setUser(newUser) {
   }
 
   setAuthMessage("");
-  renderTabAvatar();
+  renderHeadAvatar();
   refreshSearchCards();
   renderCurrentView();
 }
@@ -1245,18 +1390,22 @@ const scrollPositions = {
   settings: 0,
 };
 let currentView = "home";
+let lastMainView = "home"; // where Profile's back button returns to
 
 function renderCurrentView() {
   if (currentView === "collection") renderCollection();
   if (currentView === "binder") renderBinder();
   if (currentView === "profile") renderProfile();
+  if (currentView === "settings") renderSettings();
 }
 
 function showView(name) {
   if (name === currentView) return;
 
   scrollPositions[currentView] = window.scrollY;
+  if (tabOfView[currentView] !== "none") lastMainView = currentView;
   currentView = name;
+  document.body.dataset.view = name; // CSS hides the top-right picture on Profile
 
   Object.entries(views).forEach(([key, view]) => {
     view.hidden = key !== name;
@@ -1430,6 +1579,8 @@ $("pickerNew").addEventListener("click", () => {
 });
 pickerDialog.addEventListener("close", refreshSearchCards);
 
+$("profileButton").addEventListener("click", () => showView("profile"));
+$("profileBack").addEventListener("click", () => showView(lastMainView));
 $("openSettings").addEventListener("click", () => showView("settings"));
 $("settingsBack").addEventListener("click", () => showView("profile"));
 
@@ -1439,7 +1590,8 @@ buildChoices();
 buildOauthButtons();
 showVersion();
 binders = loadLocalBinders();
-renderTabAvatar();
+renderHeadAvatar();
+document.body.dataset.view = currentView;
 
 if (sb) {
   // Fires once at start (saved session or none) and on every log in / out.

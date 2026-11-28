@@ -47,6 +47,14 @@ create table if not exists public.binder_cards (
 
 create index if not exists binder_cards_user_id_idx on public.binder_cards (user_id);
 
+-- ---------- Access for logged-in users ----------
+-- Newer Supabase projects don't grant this automatically. Logged-out visitors
+-- (anon) get nothing; the policies below limit users to their own rows.
+
+grant select, insert, update, delete
+  on public.profiles, public.binders, public.binder_cards
+  to authenticated;
+
 -- ---------- Row level security: everyone only sees their own rows ----------
 
 alter table public.profiles enable row level security;

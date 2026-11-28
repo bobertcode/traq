@@ -51,6 +51,7 @@ button {
 }
 
 main {
+  position: relative; /* for the profile picture at the top right */
   max-width: 1200px;
   margin: 0 auto;
   padding: 0 max(16px, env(safe-area-inset-right)) 0
@@ -332,7 +333,7 @@ input:focus {
   z-index: 10;
   display: flex;
   gap: 4px;
-  width: min(380px, calc(100% - 32px));
+  width: min(320px, calc(100% - 32px));
   margin: 0 auto;
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 14%);
@@ -358,21 +359,24 @@ input:focus {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 20px) / 3); /* 3 tabs, 6px padding each side, 4px gaps */
+  width: calc((100% - 16px) / 2); /* 2 tabs, 6px padding each side, 4px gap */
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 20%),
     0 2px 8px rgb(0 0 0 / 25%);
-  transition: transform 0.4s cubic-bezier(0.3, 1.25, 0.4, 1);
+  transition:
+    transform 0.4s cubic-bezier(0.3, 1.25, 0.4, 1),
+    opacity 0.2s;
 }
 
 .tab-bar[data-active="collection"]::before {
   transform: translateX(calc(100% + 4px));
 }
 
-.tab-bar[data-active="profile"]::before {
-  transform: translateX(calc(200% + 8px));
+/* On Profile / Settings no tab is selected */
+.tab-bar[data-active="none"]::before {
+  opacity: 0;
 }
 
 .tab {
@@ -913,16 +917,90 @@ dialog::backdrop {
   cursor: default;
 }
 
-/* Profile picture on the tab bar */
-.tab-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  object-fit: cover;
+/* Profile picture at the top right: lines up with the page headers,
+   and sits higher on Home so it stays clear of the search bar */
+.profile-button {
+  position: absolute;
+  z-index: 3;
+  top: calc(26px + env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  width: 36px;
+  height: 36px;
 }
 
-.tab.active .tab-avatar {
-  box-shadow: 0 0 0 2px #60a5fa;
+body[data-view="home"] .profile-button {
+  top: calc(10px + env(safe-area-inset-top));
+}
+
+body[data-view="profile"] .profile-button,
+body[data-view="settings"] .profile-button {
+  display: none;
+}
+
+/* Room for the picture next to "+ New binder" / "Edit" */
+#collectionView .page-head,
+#binderView .page-head {
+  padding-right: 48px;
+}
+
+/* ---------- Crop dialog ---------- */
+
+.crop-hint {
+  margin: 0 0 14px;
+  font-size: 14px;
+}
+
+.crop-area {
+  position: relative;
+  width: min(300px, 100%);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #111827;
+  touch-action: none; /* we handle drag and pinch ourselves */
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.crop-area:active {
+  cursor: grabbing;
+}
+
+.crop-area img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* Round mask: darkens everything outside the circle */
+.crop-area::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgb(0 0 0 / 55%);
+  outline: 2px solid rgb(255 255 255 / 70%);
+  pointer-events: none;
+}
+
+/* Undo the text-box look that all inputs get */
+input.crop-zoom {
+  display: block;
+  width: min(300px, 100%);
+  margin: 16px auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  -webkit-appearance: auto;
+  appearance: auto;
+  accent-color: #2563eb;
 }
 
 /* ---------- Toast ---------- */

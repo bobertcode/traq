@@ -21,11 +21,20 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- Change the ?v= number after editing these files, so phones fetch the new version -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=5" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=7" />
   </head>
 
   <body>
     <main>
+      <!-- Profile picture, top right (hidden on the Profile and Settings pages) -->
+      <button id="profileButton" class="avatar profile-button" type="button" aria-label="Open profile">
+        <img id="headAvatar" alt="" hidden />
+        <svg id="headAvatarIcon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+      </button>
+
       <!-- Home: logo + search bar. After a search the logo shrinks to the top -->
       <section id="homeView" class="view home idle">
         <header class="brand">
@@ -98,6 +107,9 @@
       <!-- Profile -->
       <section id="profileView" class="view" hidden>
         <div class="page-head">
+          <button id="profileBack" class="back-button" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
           <h2 class="page-title-grow">Profile</h2>
         </div>
 
@@ -115,26 +127,6 @@
           <div id="profileName" class="profile-name">Guest</div>
           <div id="profileEmail" class="muted">Not logged in</div>
         </div>
-
-        <!-- Logged in: change username -->
-        <form id="usernameForm" class="panel" hidden>
-          <label class="field">
-            <span>Username</span>
-            <input
-              id="usernameInput"
-              type="text"
-              minlength="2"
-              maxlength="24"
-              pattern="[A-Za-z0-9_.\-]+"
-              title="2 to 24 letters, numbers, _ . or -"
-              autocomplete="username"
-              autocapitalize="off"
-              spellcheck="false"
-              required
-            />
-          </label>
-          <button class="primary-button" type="submit">Save username</button>
-        </form>
 
         <!-- Logged out: log in or create an account -->
         <form id="signInForm" class="panel" hidden>
@@ -173,7 +165,7 @@
         </div>
       </section>
 
-      <!-- Settings (empty for now) -->
+      <!-- Settings -->
       <section id="settingsView" class="view" hidden>
         <div class="page-head">
           <button id="settingsBack" class="back-button" type="button" aria-label="Back to profile">
@@ -182,7 +174,29 @@
           <h2 class="page-title-grow">Settings</h2>
         </div>
 
-        <p class="status">No settings yet.</p>
+        <!-- Logged in: change username -->
+        <form id="usernameForm" class="panel" hidden>
+          <label class="field">
+            <span>Username</span>
+            <input
+              id="usernameInput"
+              type="text"
+              minlength="2"
+              maxlength="24"
+              pattern="[A-Za-z0-9_.\-]+"
+              title="2 to 24 letters, numbers, _ . or -"
+              autocomplete="username"
+              autocapitalize="off"
+              spellcheck="false"
+              required
+            />
+          </label>
+          <button class="primary-button" type="submit">Save username</button>
+        </form>
+
+        <p id="settingsMessage" class="status" hidden>
+          Log in to set a username.
+        </p>
       </section>
     </main>
 
@@ -201,15 +215,6 @@
           <path d="M8 3h11a2 2 0 0 1 2 2v12" />
         </svg>
         <span>Collection</span>
-      </button>
-
-      <button class="tab" type="button" data-view="profile">
-        <img id="tabAvatar" class="tab-avatar" alt="" hidden />
-        <svg id="tabProfileIcon" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M4 21a8 8 0 0 1 16 0" />
-        </svg>
-        <span>Profile</span>
       </button>
     </nav>
 
@@ -258,10 +263,24 @@
       </form>
     </dialog>
 
+    <!-- Crop a new profile picture: drag to move, pinch / slider / scroll to zoom -->
+    <dialog id="cropDialog" class="small-dialog">
+      <h2 class="dialog-title">Crop picture</h2>
+      <p class="muted crop-hint">Drag to move. Pinch or use the slider to zoom.</p>
+      <div id="cropArea" class="crop-area">
+        <img id="cropImage" alt="" draggable="false" />
+      </div>
+      <input id="cropZoom" class="crop-zoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom" />
+      <div class="detail-actions">
+        <button id="cropCancel" class="secondary-button" type="button">Cancel</button>
+        <button id="cropSave" class="primary-button" type="button">Use photo</button>
+      </div>
+    </dialog>
+
     <div id="toast" class="toast" role="alert" hidden></div>
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=5" defer></script>
+    <script src="./app.js?v=7" defer></script>
   </body>
 </html>
