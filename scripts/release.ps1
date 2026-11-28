@@ -1,0 +1,81 @@
+# Release traq: bump the version, update the cache numbers, commit and push.
+#
+#   .\release                    commit everything as the next version, e.g. v0.00.010
+#   .\release "Added binders"    same, with a note (shown in the commit details)
+#   .\release -DryRun            only show what would happen
+#
+# The version is the commit message's first line, which the Profile page shows.
+
+param(
+  [string]$Note = "",
+  [switch]$DryRun
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location (Split-Path -Parent $PSScriptRoot) # the repo folder
+
+function Fail($message) {
+  Write-Host $message -ForegroundColor Red
+  exit 1
+}
+
+# ---------- Anything to release? ----------
+
+$changes = git status --porcelain
+if (-not $changes) { Fail "Nothing to release: there are no changes." }
+
+# ---------- Next version ----------
+# Newest commit named like v1.23.456 -> add 1 to the last number, keep the zeros
+
+$last = git log --format=%s | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+if (-not $last) { $last = "v0.00.000" }
+
+$null = $last -match '^v(\d+)\.(\d+)\.(\d+)$'
+$major = $Matches[1]
+$minor = $Matches[2]
+$patch = $Matches[3]
+$nextPatch = ([int]$patch + 1).ToString().PadLeft($patch.Length, "0")
+$version = "v$major.$minor.$nextPatch"
+
+Write-Host "Last version: $last"
+Write-Host "New version:  $version" -ForegroundColor Green
+Write-Host ""
+Write-Host "Changes:"
+$changes | ForEach-Object { Write-Host "  $_" }
+Write-Host ""
+
+if ($DryRun) {
+  Write-Host "Dry run: nothing was changed."
+  exit 0
+}
+
+# ---------- Cache numbers (?v=) in index.html ----------
+# So phones download the new style.css / app.js instead of a cached copy
+
+$indexPath = Join-Path (Get-Location) "index.html"
+$html = [IO.File]::ReadAllText($indexPath)
+$cacheVersion = $version.Substring(1)
+$updated = [regex]::Replace($html, '(\.(?:css|js))\?v=[^"'']*', "`$1?v=$cacheVersion")
+
+if ($updated -ne $html) {
+  [IO.File]::WriteAllText($indexPath, $updated, (New-Object Text.UTF8Encoding($false)))
+  Write-Host "Cache numbers in index.html set to ?v=$cacheVersion"
+}
+
+# ---------- Commit and push ----------
+
+git add -A
+if ($LASTEXITCODE -ne 0) { Fail "git add failed." }
+
+if ($Note) {
+  git commit -m $version -m $Note
+} else {
+  git commit -m $version
+}
+if ($LASTEXITCODE -ne 0) { Fail "git commit failed." }
+
+git push
+if ($LASTEXITCODE -ne 0) { Fail "Committed $version, but the push failed. Run 'git push' to try again." }
+
+Write-Host ""
+Write-Host "Released $version" -ForegroundColor Green

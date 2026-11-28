@@ -23,7 +23,6 @@ const CONFIG = {
   githubBranch: "main",
 };
 
-const PAGE_SIZE = 30; // cards per language, per request
 const BINDERS_KEY = "bindersV1"; // guest binders on this device
 const OLD_OWNED_KEY = "ownedCardsV2"; // the single collection from before binders
 
@@ -138,7 +137,10 @@ const cardKey = (card) => `${card.lang}/${card.id}`;
 
 // The small record kept for each card, so binders work without any API call.
 // Binders hold the cards you want; owned = you have collected it.
+// types: filled in from the full card details if not known yet (see enrichBinder)
 function cardRecord(card, owned = false) {
+  const types = card.types ?? searchData.types.get(cardKey(card));
+
   return {
     id: card.id,
     localId: card.localId,
@@ -146,6 +148,7 @@ function cardRecord(card, owned = false) {
     image: card.image,
     lang: card.lang,
     setName: card.setName,
+    ...(Array.isArray(types) ? { types } : {}),
     owned,
   };
 }
@@ -314,8 +317,12 @@ async function addCard(binder, card) {
 }
 
 // Collected or not (stored inside the card record, so no database change needed)
-async function setCardOwned(binder, key, owned) {
-  const record = { ...binder.cards[key], owned };
+const setCardOwned = (binder, key, owned) => updateCardRecord(binder, key, { owned });
+
+// Changes some fields of a card in a binder (owned, types, set name...)
+async function updateCardRecord(binder, key, fields) {
+  if (!binder.cards[key]) return; // removed in the meantime
+  const record = { ...binder.cards[key], ...fields };
 
   if (cloud()) {
     await run(
@@ -487,21 +494,18 @@ function createCard(card, { binder = null } = {}) {
   const number = card.localId ? `#${card.localId}` : "";
   const meta = document.createElement("div");
   meta.className = "card-meta";
-  meta.textContent = (card.setName ? [card.setName, number] : [number, card.id])
-    .filter(Boolean)
-    .join(" · ");
+  meta.textContent = [setNameOf(card), number].filter(Boolean).join(" · ");
 
   const actions = document.createElement("div");
   actions.className = "card-actions";
 
+  const key = cardKey(card);
   const ownedButton = document.createElement("button");
 
   const refreshOwnedButton = () => {
     if (binder) {
-      ownedButton.textContent = "Remove";
-      ownedButton.className = "";
       // Not collected yet: shown in grey
-      element.classList.toggle("missing", !binder.cards[cardKey(card)]?.owned);
+      element.classList.toggle("missing", !binder.cards[key]?.owned);
       return;
     }
 
@@ -513,62 +517,120 @@ function createCard(card, { binder = null } = {}) {
   refreshOwnedButton();
   element.refreshOwned = refreshOwnedButton; // called after binders change
 
-  ownedButton.addEventListener("click", async () => {
-    if (!binder) {
-      openPicker(card);
-      return;
-    }
+  const toggleCollected = async () => {
+    const owned = !binder.cards[key]?.owned;
 
-    ownedButton.disabled = true;
+    element.classList.toggle("missing", !owned); // show it right away
+    navigator.vibrate?.(15);
 
     const ok = await attempt(
-      () => removeCard(binder, cardKey(card)),
-      "Could not remove the card. Try again.",
+      () => setCardOwned(binder, key, owned),
+      "Could not save. Try again.",
     );
 
+    refreshOwnedButton();
     if (ok) {
-      element.remove();
       updateBinderInfo();
-    } else {
-      ownedButton.disabled = false;
+      showToast(owned ? `Collected ${card.name || "card"} ✓` : "Marked as not collected");
     }
-  });
+  };
 
-  actions.append(ownedButton);
+  if (binder) {
+    // In a binder: [Details] [⋯] — the ⋯ menu has collect / remove
+    const detailsButton = document.createElement("button");
+    detailsButton.textContent = "Details";
+    detailsButton.addEventListener("click", () => openCardDetails(card));
+
+    const moreButton = document.createElement("button");
+    moreButton.className = "more-button";
+    moreButton.textContent = "⋯";
+    moreButton.setAttribute("aria-label", "More");
+    moreButton.addEventListener("click", () => {
+      openCardMenu(moreButton, [
+        {
+          label: binder.cards[key]?.owned ? "Mark as not collected" : "Mark as collected",
+          action: toggleCollected,
+        },
+        {
+          label: "Remove from binder",
+          danger: true,
+          action: async () => {
+            const ok = await attempt(
+              () => removeCard(binder, key),
+              "Could not remove the card. Try again.",
+            );
+            if (ok) {
+              element.remove();
+              updateBinderInfo();
+            }
+          },
+        },
+      ]);
+    });
+
+    actions.append(detailsButton, moreButton);
+  } else {
+    ownedButton.addEventListener("click", () => openPicker(card));
+    actions.append(ownedButton);
+  }
+
   content.append(title, meta, actions);
   element.appendChild(content);
 
   addCardGestures(element, {
     onTap: () => openCardDetails(card),
     // Tap and hold inside a binder: collected <-> not collected
-    onHold: binder
-      ? async () => {
-          const key = cardKey(card);
-          const owned = !binder.cards[key]?.owned;
-
-          element.classList.toggle("missing", !owned); // show it right away
-          navigator.vibrate?.(15);
-
-          const ok = await attempt(
-            () => setCardOwned(binder, key, owned),
-            "Could not save. Try again.",
-          );
-
-          refreshOwnedButton();
-          if (ok) {
-            updateBinderInfo();
-            showToast(owned ? `Collected ${card.name || "card"} ✓` : "Marked as not collected");
-          }
-        }
-      : null,
+    onHold: binder ? toggleCollected : null,
   });
 
   return element;
 }
 
-// Tap = onTap, tap and hold (half a second) = onHold. Buttons on the card
-// keep working normally; moving the finger (scrolling) cancels both.
-const HOLD_MS = 500;
+// ---------- ⋯ menu ----------
+
+const cardMenu = $("cardMenu");
+
+function closeCardMenu() {
+  cardMenu.hidden = true;
+  cardMenu.replaceChildren();
+}
+
+// items: [{ label, action, danger }] — shown next to the anchor button
+function openCardMenu(anchor, items) {
+  closeCardMenu();
+
+  items.forEach(({ label, action, danger }) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.role = "menuitem";
+    item.className = danger ? "danger" : "";
+    item.textContent = label;
+    item.addEventListener("click", () => {
+      closeCardMenu();
+      action();
+    });
+    cardMenu.appendChild(item);
+  });
+
+  cardMenu.hidden = false;
+
+  // Below the button, right edges lined up; above it if there's no room
+  const box = anchor.getBoundingClientRect();
+  const menu = cardMenu.getBoundingClientRect();
+  const below = box.bottom + 6 + menu.height < window.innerHeight - 90;
+
+  cardMenu.style.top = `${below ? box.bottom + 6 : box.top - 6 - menu.height}px`;
+  cardMenu.style.left = `${Math.max(8, box.right - menu.width)}px`;
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (!cardMenu.hidden && !cardMenu.contains(event.target)) closeCardMenu();
+});
+window.addEventListener("scroll", () => cardMenu.hidden || closeCardMenu(), { passive: true });
+
+// Tap = onTap, tap and hold = onHold. Buttons on the card keep working
+// normally; moving the finger (scrolling) cancels both.
+const HOLD_MS = 330;
 
 function addCardGestures(element, { onTap, onHold }) {
   let timer = null;
@@ -643,24 +705,370 @@ function createCover(binder, size = "") {
   return cover;
 }
 
-// ---------- Home: search ----------
+// ---------- Sets and types ----------
+// TCGdex's search results only have id, number, name and image. The set comes
+// from the card id ("swsh3-20" = set "swsh3", card 20) plus the list of sets
+// (one request per language, also gives the release order). Types come from
+// extra searches per type, and are stored with cards in binders.
 
-const state = {
-  query: "",
-  count: 0,
-  requestId: 0, // used to ignore outdated responses
-  languages: {}, // per language: { page, more }
+const TYPE_ORDER = [
+  "Grass", "Fire", "Water", "Lightning", "Psychic", "Fighting",
+  "Darkness", "Metal", "Fairy", "Dragon", "Colorless",
+];
+
+const setMaps = {}; // language -> Map(set id -> { name, order })
+const setRequests = {};
+
+function loadSets(language) {
+  setRequests[language] ||= fetchJson(`${CONFIG.apiBase}/${language}/sets`)
+    .then((list) => {
+      // The list is oldest first, so the index is the release order
+      setMaps[language] = new Map(
+        list.map((set, index) => [set.id, { name: set.name, order: index }]),
+      );
+    })
+    .catch((error) => {
+      console.error("Could not load sets:", error);
+      delete setRequests[language]; // try again next time
+    });
+
+  return setRequests[language];
+}
+
+function setIdOf(card) {
+  const id = card.id || "";
+  const suffix = card.localId ? `-${card.localId}` : "";
+  if (suffix && id.endsWith(suffix)) return id.slice(0, -suffix.length);
+  return id.slice(0, id.lastIndexOf("-")) || id;
+}
+
+const setNameOf = (card) =>
+  card.setName || setMaps[card.lang]?.get(setIdOf(card))?.name || "";
+
+const setOrderOf = (card) =>
+  setMaps[card.lang]?.get(setIdOf(card))?.order ?? Number.MAX_SAFE_INTEGER;
+
+// Array of types ([] for trainers / energy), or null while not known yet
+const typesOf = (card) =>
+  Array.isArray(card.types) ? card.types : searchData.types.get(cardKey(card)) ?? null;
+
+// ---------- Sort & filter ----------
+// Saved per place: the search, and each binder separately.
+// { sort: [{ field, dir }], types: [], langs: [], sets: [], collected }
+
+const FILTERS_KEY = "filtersV1";
+
+const emptyFilters = () => ({
+  sort: [],
+  types: [],
+  langs: [],
+  sets: [], // "<language>/<set id>"
+  collected: "all", // all | yes | no (binders only)
+});
+
+let allFilters = (() => {
+  try {
+    const data = JSON.parse(storageGet(FILTERS_KEY) || "{}");
+    return data && typeof data === "object" ? data : {};
+  } catch {
+    return {};
+  }
+})();
+
+// place: "search" or a binder id
+function filtersFor(place) {
+  allFilters[place] = { ...emptyFilters(), ...allFilters[place] };
+  return allFilters[place];
+}
+
+const saveFilters = () => storageSet(FILTERS_KEY, JSON.stringify(allFilters));
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+const typeRank = (card) => {
+  const types = typesOf(card);
+  return types?.length ? TYPE_ORDER.indexOf(types[0]) : TYPE_ORDER.length;
 };
 
-function resetLanguages() {
-  state.languages = Object.fromEntries(
-    CONFIG.languages.map((language) => [language, { page: 1, more: true }]),
+// Each field: label + compare(a, b) for "ascending"
+const SORT_FIELDS = {
+  name: { label: "Name", compare: (a, b) => collator.compare(a.name || "", b.name || "") },
+  set: {
+    label: "Set (release date)",
+    compare: (a, b) =>
+      setOrderOf(a) - setOrderOf(b) || collator.compare(setNameOf(a), setNameOf(b)),
+  },
+  number: { label: "Card number", compare: (a, b) => collator.compare(a.localId || "", b.localId || "") },
+  type: { label: "Type", compare: (a, b) => typeRank(a) - typeRank(b) },
+  lang: { label: "Language", compare: (a, b) => collator.compare(a.lang || "", b.lang || "") },
+  added: { label: "Date added", binderOnly: true, compare: (a, b) => a._index - b._index },
+  collected: {
+    label: "Collected",
+    binderOnly: true,
+    compare: (a, b) => Number(Boolean(b.owned)) - Number(Boolean(a.owned)), // collected first
+  },
+};
+
+const needsTypes = (filters) =>
+  filters.types.length > 0 || filters.sort.some((level) => level.field === "type");
+
+const activeFilterCount = (filters) =>
+  filters.sort.length +
+  [filters.types, filters.langs, filters.sets].filter((list) => list.length).length +
+  (filters.collected !== "all" ? 1 : 0);
+
+// cards: in their default order. Returns the cards to show, in order.
+function applyFilters(cards, filters) {
+  const shown = cards.filter((card) => {
+    if (filters.langs.length && !filters.langs.includes(card.lang)) return false;
+    if (filters.sets.length && !filters.sets.includes(`${card.lang}/${setIdOf(card)}`)) {
+      return false;
+    }
+
+    if (filters.types.length) {
+      const types = typesOf(card) || [];
+      const matches = types.length
+        ? types.some((type) => filters.types.includes(type))
+        : filters.types.includes("none");
+      if (!matches) return false;
+    }
+
+    if (filters.collected === "yes" && !card.owned) return false;
+    if (filters.collected === "no" && card.owned) return false;
+
+    return true;
+  });
+
+  if (!filters.sort.length) return shown;
+
+  // Sort level 1, then level 2 for ties, and so on; then the default order
+  const order = new Map(shown.map((card, index) => [card, index]));
+
+  return shown.sort((a, b) => {
+    for (const { field, dir } of filters.sort) {
+      const result = SORT_FIELDS[field]?.compare(a, b) || 0;
+      if (result) return dir === "desc" ? -result : result;
+    }
+    return order.get(a) - order.get(b);
+  });
+}
+
+// ---------- Sort & filter dialog ----------
+
+const filterDialog = $("filterDialog");
+let filterPlace = "search"; // which list the dialog is changing
+
+// The cards of the list the dialog is for (to offer their sets)
+const filterSource = () =>
+  filterPlace === "search"
+    ? searchData.results
+    : Object.values(binders.find((binder) => binder.id === filterPlace)?.cards || {});
+
+function openFilters(place) {
+  filterPlace = place;
+  renderFilterDialog();
+  filterDialog.showModal();
+}
+
+function createChip(label, active, onClick) {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "chip";
+  chip.textContent = label;
+  chip.setAttribute("aria-pressed", String(active));
+  chip.addEventListener("click", onClick);
+  return chip;
+}
+
+function toggleInList(list, value) {
+  const index = list.indexOf(value);
+  if (index >= 0) list.splice(index, 1);
+  else list.push(value);
+}
+
+function renderFilterDialog() {
+  const filters = filtersFor(filterPlace);
+  const inBinder = filterPlace !== "search";
+
+  // Sort levels: [field] [direction] [×]
+  const levels = $("sortLevels");
+  levels.replaceChildren();
+
+  const usable = Object.entries(SORT_FIELDS).filter(([, field]) => inBinder || !field.binderOnly);
+
+  filters.sort.forEach((level, index) => {
+    const row = document.createElement("div");
+    row.className = "sort-level";
+
+    const label = document.createElement("span");
+    label.className = "sort-step muted";
+    label.textContent = index ? "then" : "";
+
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Sort level ${index + 1}`);
+    usable.forEach(([value, field]) => {
+      const usedElsewhere = filters.sort.some((other, i) => i !== index && other.field === value);
+      if (usedElsewhere) return;
+      select.add(new Option(field.label, value, false, value === level.field));
+    });
+    select.addEventListener("change", () => {
+      level.field = select.value;
+      filtersChanged();
+    });
+
+    const direction = document.createElement("button");
+    direction.type = "button";
+    direction.className = "direction-button";
+    direction.textContent = level.dir === "desc" ? "↓ Descending" : "↑ Ascending";
+    direction.addEventListener("click", () => {
+      level.dir = level.dir === "desc" ? "asc" : "desc";
+      filtersChanged();
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-level";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Remove this sort");
+    remove.addEventListener("click", () => {
+      filters.sort.splice(index, 1);
+      filtersChanged();
+    });
+
+    row.append(label, select, direction, remove);
+    levels.appendChild(row);
+  });
+
+  const unused = usable.filter(([value]) => !filters.sort.some((level) => level.field === value));
+  const addButton = $("addSort");
+  addButton.hidden = !unused.length;
+  addButton.textContent = filters.sort.length ? "+ Then sort by" : "+ Add sort";
+
+  // Collected (binders only)
+  $("collectedSection").hidden = !inBinder;
+  const collected = $("collectedChoices");
+  collected.replaceChildren(
+    ...[
+      ["all", "All"],
+      ["yes", "Collected"],
+      ["no", "Not collected"],
+    ].map(([value, label]) =>
+      createChip(label, filters.collected === value, () => {
+        filters.collected = value;
+        filtersChanged();
+      }),
+    ),
+  );
+
+  // Types (+ "No type" for trainers and energy)
+  $("typeChips").replaceChildren(
+    ...[...TYPE_ORDER, "none"].map((type) =>
+      createChip(type === "none" ? "No type" : type, filters.types.includes(type), () => {
+        toggleInList(filters.types, type);
+        filtersChanged();
+      }),
+    ),
+  );
+
+  // Languages
+  $("langChips").replaceChildren(
+    ...CONFIG.languages.map((language) =>
+      createChip(language.toUpperCase(), filters.langs.includes(language), () => {
+        toggleInList(filters.langs, language);
+        filtersChanged();
+      }),
+    ),
+  );
+
+  // Sets found in this list, newest first
+  const sets = new Map();
+  filterSource().forEach((card) => {
+    const value = `${card.lang}/${setIdOf(card)}`;
+    if (!sets.has(value)) sets.set(value, card);
+  });
+
+  const setChips = [...sets.entries()]
+    .sort(([, a], [, b]) => setOrderOf(b) - setOrderOf(a))
+    .map(([value, card]) =>
+      createChip(
+        `${setNameOf(card) || setIdOf(card)} · ${card.lang.toUpperCase()}`,
+        filters.sets.includes(value),
+        () => {
+          toggleInList(filters.sets, value);
+          filtersChanged();
+        },
+      ),
+    );
+
+  $("setChips").replaceChildren(
+    ...(setChips.length ? setChips : [Object.assign(document.createElement("span"), {
+      className: "muted",
+      textContent: "No cards yet.",
+    })]),
   );
 }
 
-resetLanguages();
+function filtersChanged() {
+  saveFilters();
+  renderFilterDialog();
+  updateFilterBadges();
 
-const hasMore = () => Object.values(state.languages).some((item) => item.more);
+  if (filterPlace === "search") {
+    showSearchResults();
+  } else if (currentView === "binder") {
+    renderBinderCards();
+  }
+}
+
+function updateFilterBadges() {
+  const set = (button, count) => {
+    const badge = button.querySelector(".filter-badge");
+    badge.hidden = !count;
+    badge.textContent = String(count);
+    button.classList.toggle("active", count > 0);
+  };
+
+  set($("searchFilter"), activeFilterCount(filtersFor("search")));
+  if (openBinderId) set($("binderFilter"), activeFilterCount(filtersFor(openBinderId)));
+}
+
+$("addSort").addEventListener("click", () => {
+  const filters = filtersFor(filterPlace);
+  const inBinder = filterPlace !== "search";
+  const next = Object.entries(SORT_FIELDS).find(
+    ([value, field]) =>
+      (inBinder || !field.binderOnly) && !filters.sort.some((level) => level.field === value),
+  );
+  if (!next) return;
+
+  filters.sort.push({ field: next[0], dir: "asc" });
+  filtersChanged();
+});
+
+$("filterReset").addEventListener("click", () => {
+  allFilters[filterPlace] = emptyFilters();
+  filtersChanged();
+});
+
+$("filterDone").addEventListener("click", () => filterDialog.close());
+
+// ---------- Home: search ----------
+// All results are loaded at once (a name search is at most a few hundred
+// cards), so sorting and filtering always cover every result. They are
+// shown 60 at a time.
+
+const SEARCH_CHUNK = 60;
+
+const searchData = {
+  query: "",
+  requestId: 0, // used to ignore outdated responses
+  results: [], // every card found, in the default order
+  shownList: [], // results after filters and sorting
+  shown: 0, // how many of shownList are on screen
+  failed: 0, // languages that could not be loaded
+  types: new Map(), // "<language>/<id>" -> types, for this search
+  typesLoaded: false,
+};
 
 // Logo big + centred before a search, small at the top after it
 function setIdle(idle) {
@@ -679,13 +1087,10 @@ function setIdle(idle) {
   }
 }
 
-async function fetchPage(language, query) {
-  const { page } = state.languages[language];
-
+async function fetchCards(language, query, type = "") {
   const results = await fetchJson(
-    `${CONFIG.apiBase}/${language}/cards` +
-      `?name=${encodeURIComponent(query)}` +
-      `&pagination:page=${page}&pagination:itemsPerPage=${PAGE_SIZE}`,
+    `${CONFIG.apiBase}/${language}/cards?name=${encodeURIComponent(query)}` +
+      (type ? `&types=${encodeURIComponent(type)}` : ""),
   );
 
   if (!Array.isArray(results)) throw new Error("Unexpected response");
@@ -693,85 +1098,152 @@ async function fetchPage(language, query) {
   return results;
 }
 
-async function runSearch({ reset = true } = {}) {
-  const requestId = ++state.requestId;
-  const query = reset ? searchInput.value.trim() : state.query;
-
-  if (reset) {
-    state.query = query;
-    state.count = 0;
-    resetLanguages();
-    cardGrid.replaceChildren();
+// Mixes the languages in blocks of 30 (JA, EN, JA, EN...) so both show up early
+function interleave(lists, block = 30) {
+  const mixed = [];
+  for (let start = 0; lists.some((list) => start < list.length); start += block) {
+    lists.forEach((list) => mixed.push(...list.slice(start, start + block)));
   }
+  return mixed;
+}
+
+async function runSearch() {
+  const requestId = ++searchData.requestId;
+  const query = searchInput.value.trim();
+
+  // A new search starts without the set filter (sets differ per search)
+  if (query !== searchData.query) {
+    filtersFor("search").sets = [];
+    saveFilters();
+    updateFilterBadges();
+  }
+
+  searchData.query = query;
+  searchData.results = [];
+  searchData.types = new Map();
+  searchData.typesLoaded = false;
+  cardGrid.replaceChildren();
+  loadMoreButton.hidden = true;
 
   // No query: back to the logo and plain search bar in the middle
   setIdle(!query);
 
   if (!query) {
     statusLine.textContent = "";
-    loadMoreButton.hidden = true;
     return;
   }
 
-  if (reset) {
-    statusLine.textContent = "Searching...";
-    loadMoreButton.hidden = true;
-  } else {
-    statusLine.textContent = "";
-    loadMoreButton.disabled = true;
-    loadMoreButton.textContent = "Loading...";
-  }
+  statusLine.textContent = "Searching...";
 
-  // Only languages that may still have more results
-  const active = CONFIG.languages.filter(
-    (language) => state.languages[language].more,
+  const languages = CONFIG.languages;
+  const [settled] = await Promise.all([
+    Promise.allSettled(languages.map((language) => fetchCards(language, query))),
+    Promise.all(languages.map(loadSets)), // set names, for the cards and sorting
+  ]);
+
+  if (requestId !== searchData.requestId) return;
+
+  searchData.failed = 0;
+
+  const lists = settled.map((result, index) => {
+    if (result.status === "rejected") {
+      searchData.failed += 1;
+      console.error(result.reason);
+      return [];
+    }
+
+    const language = languages[index];
+    return result.value.map((card) => {
+      const full = { ...card, lang: language };
+      full.setName = setNameOf(full);
+      return full;
+    });
+  });
+
+  searchData.results = interleave(lists);
+  await showSearchResults();
+}
+
+// Types of every result: one search per type and language (only when needed)
+async function loadSearchTypes() {
+  const { query, requestId } = searchData;
+  const jobs = CONFIG.languages.flatMap((language) =>
+    TYPE_ORDER.map((type) => ({ language, type })),
   );
 
-  try {
-    const settled = await Promise.allSettled(
-      active.map((language) => fetchPage(language, query)),
-    );
+  const settled = await Promise.allSettled(
+    jobs.map(({ language, type }) => fetchCards(language, query, type)),
+  );
 
-    if (requestId !== state.requestId) return;
+  if (requestId !== searchData.requestId) return false;
 
-    let failed = 0;
-
-    settled.forEach((result, index) => {
-      const language = active[index];
-
-      if (result.status === "rejected") {
-        failed += 1;
-        console.error(result.reason);
-        return; // page stays the same, so "Load more" retries it
-      }
-
-      result.value.forEach((card) => {
-        cardGrid.appendChild(createCard({ ...card, lang: language }));
-      });
-
-      state.count += result.value.length;
-
-      // The API sends no total: a full page means there may be more
-      state.languages[language].page += 1;
-      state.languages[language].more = result.value.length === PAGE_SIZE;
+  const types = new Map();
+  settled.forEach((result, index) => {
+    if (result.status !== "fulfilled") return;
+    const { language, type } = jobs[index];
+    result.value.forEach((card) => {
+      const key = `${language}/${card.id}`;
+      if (!types.has(key)) types.set(key, []);
+      types.get(key).push(type);
     });
+  });
 
-    if (!state.count) {
-      statusLine.textContent = failed
-        ? "Could not reach TCGdex. Check your connection."
-        : "No cards found.";
-    } else {
-      statusLine.textContent = failed
-        ? "Some results could not be loaded."
-        : "";
-    }
-  } finally {
-    if (requestId === state.requestId) {
-      loadMoreButton.disabled = false;
-      loadMoreButton.textContent = "Load more";
-      loadMoreButton.hidden = !(state.count > 0 && hasMore());
-    }
+  // Cards found by no type search are trainers / energy
+  searchData.results.forEach((card) => {
+    const key = cardKey(card);
+    if (!types.has(key)) types.set(key, []);
+  });
+
+  searchData.types = types;
+  searchData.typesLoaded = true;
+  return true;
+}
+
+// Applies the filters and shows the first cards (after a search or a change)
+async function showSearchResults() {
+  if (!searchData.query) return;
+
+  const filters = filtersFor("search");
+  const { requestId } = searchData;
+
+  if (needsTypes(filters) && !searchData.typesLoaded && searchData.results.length) {
+    statusLine.textContent = "Loading types...";
+    cardGrid.replaceChildren();
+    loadMoreButton.hidden = true;
+    if (!(await loadSearchTypes())) return;
   }
+
+  if (requestId !== searchData.requestId) return;
+
+  searchData.shownList = applyFilters(searchData.results, filters);
+  searchData.shown = 0;
+  cardGrid.replaceChildren();
+  showMoreSearchResults();
+
+  const total = searchData.results.length;
+  const shown = searchData.shownList.length;
+
+  if (!total) {
+    statusLine.textContent = searchData.failed
+      ? "Could not reach TCGdex. Check your connection."
+      : "No cards found.";
+  } else if (!shown) {
+    statusLine.textContent = "No cards match your filters.";
+  } else if (searchData.failed) {
+    statusLine.textContent = "Some results could not be loaded.";
+  } else {
+    statusLine.textContent = "";
+  }
+}
+
+function showMoreSearchResults() {
+  const next = searchData.shownList.slice(searchData.shown, searchData.shown + SEARCH_CHUNK);
+  next.forEach((card) => cardGrid.appendChild(createCard(card)));
+  searchData.shown += next.length;
+
+  const left = searchData.shownList.length - searchData.shown;
+  loadMoreButton.hidden = left <= 0;
+  loadMoreButton.textContent = `Load more (${left.toLocaleString()} left)`;
 }
 
 // ---------- Collection: binder list ----------
@@ -840,10 +1312,14 @@ function updateBinderInfo() {
   if (!binder) return;
 
   const count = Object.keys(binder.cards).length;
+  const shown = binderCards.children.length;
+
   binderCount.textContent = collectedLabel(binder);
-  binderMessage.textContent = count
-    ? "Tap a card for details. Tap and hold to mark it collected."
-    : "This binder is empty. Add cards from Home.";
+  binderMessage.textContent = !count
+    ? "This binder is empty. Add cards from Home."
+    : shown < count
+      ? `Showing ${shown} of ${countLabel(count)}.`
+      : "Hold a card to mark it collected.";
 }
 
 function renderBinder() {
@@ -856,14 +1332,76 @@ function renderBinder() {
 
   binderTitle.textContent = binder.name;
   binderHeadCover.replaceChildren(createCover(binder, "small"));
-  binderCards.replaceChildren();
+  updateFilterBadges();
+  renderBinderCards();
 
-  // Newest first
-  Object.values(binder.cards)
-    .reverse()
-    .forEach((card) => binderCards.appendChild(createCard(card, { binder })));
+  // Set names and types for sorting / filtering, if any are missing
+  CONFIG.languages.forEach((language) =>
+    loadSets(language).then(() => enrichBinder(binder)),
+  );
+}
+
+function renderBinderCards() {
+  const binder = currentBinder();
+  if (!binder) return;
+
+  // Default order: newest first. _index = order added, for "Date added"
+  const cards = Object.values(binder.cards)
+    .map((card, index) => ({ ...card, _index: index }))
+    .reverse();
+
+  binderCards.replaceChildren(
+    ...applyFilters(cards, filtersFor(binder.id)).map((card) =>
+      createCard(card, { binder }),
+    ),
+  );
 
   updateBinderInfo();
+}
+
+// Runs a few at a time, so a big binder doesn't send hundreds of requests at once
+async function forEachLimited(items, limit, task) {
+  const queue = [...items];
+  const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length) await task(queue.shift());
+  });
+  await Promise.all(workers);
+}
+
+// Cards added before types were stored: look them up once and save them
+const enriching = new Set();
+
+async function enrichBinder(binder) {
+  const missing = Object.entries(binder.cards).filter(
+    ([key, card]) => !Array.isArray(card.types) && !enriching.has(`${binder.id}|${key}`),
+  );
+  if (!missing.length) return;
+
+  let changed = false;
+
+  await forEachLimited(missing, 4, async ([key, card]) => {
+    const id = `${binder.id}|${key}`;
+    enriching.add(id);
+
+    try {
+      const full = await fetchJson(
+        `${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`,
+      );
+      await updateCardRecord(binder, key, {
+        types: full.types || [],
+        setName: full.set?.name || card.setName || "",
+      });
+      changed = true;
+    } catch (error) {
+      console.error("Could not look up card:", error);
+    } finally {
+      enriching.delete(id);
+    }
+  });
+
+  if (changed && currentView === "binder" && openBinderId === binder.id) {
+    renderBinderCards();
+  }
 }
 
 // ---------- Binder picker ("Add +" on a card) ----------
@@ -1102,7 +1640,9 @@ function renderProfile() {
 
 function renderSettings() {
   usernameForm.hidden = !user;
+  $("passwordForm").hidden = !user;
   $("settingsMessage").hidden = Boolean(user);
+  $("resetForm").hidden = Boolean(user) || !sb;
 
   if (user && document.activeElement !== usernameInput) {
     usernameInput.value = profile?.username || "";
@@ -1164,6 +1704,54 @@ signInForm.addEventListener("submit", (event) => {
 
     setAuthMessage(error ? error.message : "");
     if (!error) $("passwordInput").value = "";
+  });
+});
+
+// ---------- Password ----------
+
+// "Forgot password?" on the login form: open the reset form in Settings
+$("forgotButton").addEventListener("click", () => {
+  $("resetEmail").value = $("emailInput").value.trim();
+  showView("settings");
+  $("resetEmail").focus();
+});
+
+$("resetForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+
+  withBusy(form, async () => {
+    const { error } = await sb.auth.resetPasswordForEmail($("resetEmail").value.trim(), {
+      redirectTo: appUrl(), // the link opens traq, which then asks for a new password
+    });
+
+    showToast(
+      error
+        ? withReason("Could not send the email.", error)
+        : "Check your email for a link to choose a new password.",
+    );
+  });
+});
+
+$("passwordForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const password = $("newPassword").value;
+
+  if (password !== $("newPassword2").value) {
+    showToast("The two passwords are not the same.");
+    return;
+  }
+
+  withBusy(form, async () => {
+    const { error } = await sb.auth.updateUser({ password });
+
+    if (error) {
+      showToast(withReason("Could not change the password.", error));
+    } else {
+      form.reset();
+      showToast("Password changed.");
+    }
   });
 });
 
@@ -1512,6 +2100,7 @@ const scrollPositions = {
 };
 let currentView = "home";
 let lastMainView = "home"; // where Profile's back button returns to
+const tabLastView = { home: "home", collection: "collection", profile: "profile" };
 
 function renderCurrentView() {
   if (currentView === "collection") renderCollection();
@@ -1526,6 +2115,7 @@ function showView(name) {
   scrollPositions[currentView] = window.scrollY;
   if (tabOfView[currentView] !== "profile") lastMainView = currentView;
   currentView = name;
+  tabLastView[tabOfView[name]] = name; // remembered per tab
   document.body.dataset.view = name; // CSS hides the top-right picture on Profile
 
   Object.entries(views).forEach(([key, view]) => {
@@ -1672,12 +2262,20 @@ searchInput.addEventListener("keydown", (event) => {
   }
 });
 
-loadMoreButton.addEventListener("click", () => {
-  runSearch({ reset: false });
+loadMoreButton.addEventListener("click", showMoreSearchResults);
+
+$("searchFilter").addEventListener("click", () => openFilters("search"));
+$("binderFilter").addEventListener("click", () => {
+  if (openBinderId) openFilters(openBinderId);
 });
 
+// A tab opens the page you were last on in it (e.g. the open binder).
+// Tapping the tab you're already in goes back to its main page.
 tabs.forEach((tab) => {
-  tab.addEventListener("click", () => showView(tab.dataset.view));
+  tab.addEventListener("click", () => {
+    const name = tab.dataset.view;
+    showView(tabOfView[currentView] === name ? name : tabLastView[name]);
+  });
 });
 
 $("closeDialog").addEventListener("click", () => cardDialog.close());
@@ -1712,12 +2310,22 @@ buildOauthButtons();
 showVersion();
 binders = loadLocalBinders();
 renderHeadAvatar();
+updateFilterBadges();
 document.body.dataset.view = currentView;
 
 if (sb) {
   // Fires once at start (saved session or none) and on every log in / out.
   // Supabase calls must not run inside this callback, hence the setTimeout.
-  sb.auth.onAuthStateChange((_event, session) => {
-    setTimeout(() => setUser(session?.user || null), 0);
+  sb.auth.onAuthStateChange((event, session) => {
+    setTimeout(async () => {
+      await setUser(session?.user || null);
+
+      // Opened from a "reset password" email: ask for the new password
+      if (event === "PASSWORD_RECOVERY") {
+        showView("settings");
+        $("newPassword").focus();
+        showToast("Choose a new password.");
+      }
+    }, 0);
   });
 }

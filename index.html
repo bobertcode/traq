@@ -20,8 +20,8 @@
     <link rel="manifest" href="./manifest.json" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
-    <!-- Change the ?v= number after editing these files, so phones fetch the new version -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=8" />
+    <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.010" />
   </head>
 
   <body>
@@ -58,6 +58,15 @@
             autocomplete="off"
             enterkeyhint="search"
           />
+          <button id="searchFilter" class="filter-button" type="button" aria-label="Sort and filter">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+              <circle cx="16" cy="6" r="2" />
+              <circle cx="10" cy="12" r="2" />
+              <circle cx="18" cy="18" r="2" />
+            </svg>
+            <span class="filter-badge" hidden></span>
+          </button>
         </div>
 
         <div id="cardGrid" class="card-grid"></div>
@@ -99,7 +108,19 @@
           <button id="editBinder" class="pill-button" type="button">Edit</button>
         </div>
 
-        <p id="binderMessage" class="status binder-hint"></p>
+        <div class="list-toolbar">
+          <p id="binderMessage" class="binder-hint muted"></p>
+          <button id="binderFilter" class="pill-button filter-pill" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+              <circle cx="16" cy="6" r="2" />
+              <circle cx="10" cy="12" r="2" />
+              <circle cx="18" cy="18" r="2" />
+            </svg>
+            <span>Sort &amp; filter</span>
+            <span class="filter-badge" hidden></span>
+          </button>
+        </div>
 
         <div id="binderCards" class="card-grid"></div>
       </section>
@@ -144,6 +165,9 @@
           <button class="primary-button" type="submit">Log in</button>
           <button id="signUpButton" class="secondary-button" type="button">
             Create account
+          </button>
+          <button id="forgotButton" class="link-button" type="button">
+            Forgot password?
           </button>
           <div id="oauthButtons" class="oauth-buttons"></div>
         </form>
@@ -194,9 +218,36 @@
           <button class="primary-button" type="submit">Save username</button>
         </form>
 
+        <!-- Logged in: change password (also used after a reset link) -->
+        <form id="passwordForm" class="panel" hidden>
+          <div class="panel-title">Change password</div>
+          <label class="field">
+            <span>New password</span>
+            <input id="newPassword" type="password" minlength="6" autocomplete="new-password" required />
+          </label>
+          <label class="field">
+            <span>Repeat new password</span>
+            <input id="newPassword2" type="password" minlength="6" autocomplete="new-password" required />
+          </label>
+          <button class="primary-button" type="submit">Change password</button>
+        </form>
+
         <p id="settingsMessage" class="status" hidden>
           Log in to set a username.
         </p>
+
+        <!-- Logged out: forgot password -->
+        <form id="resetForm" class="panel" hidden>
+          <div class="panel-title">Forgot password?</div>
+          <p class="muted panel-note">
+            Enter your email and we'll send you a link to choose a new password.
+          </p>
+          <label class="field">
+            <span>Email</span>
+            <input id="resetEmail" type="email" autocomplete="email" required />
+          </label>
+          <button class="primary-button" type="submit">Send reset link</button>
+        </form>
       </section>
     </main>
 
@@ -232,6 +283,37 @@
         <button id="closeDialog" class="primary-button">Close</button>
       </div>
     </dialog>
+
+    <!-- Sort & filter (for the search results or the open binder) -->
+    <dialog id="filterDialog" class="small-dialog filter-dialog">
+      <h2 class="dialog-title">Sort &amp; filter</h2>
+
+      <div class="field-label">Sort by</div>
+      <div id="sortLevels" class="sort-levels"></div>
+      <button id="addSort" class="pill-button add-sort" type="button">+ Add sort</button>
+
+      <div id="collectedSection">
+        <div class="field-label">Collected</div>
+        <div id="collectedChoices" class="segmented"></div>
+      </div>
+
+      <div class="field-label">Type</div>
+      <div id="typeChips" class="chips"></div>
+
+      <div class="field-label">Language</div>
+      <div id="langChips" class="chips"></div>
+
+      <div class="field-label">Set</div>
+      <div id="setChips" class="chips chips-scroll"></div>
+
+      <div class="detail-actions">
+        <button id="filterReset" class="secondary-button" type="button">Reset</button>
+        <button id="filterDone" class="primary-button" type="button">Done</button>
+      </div>
+    </dialog>
+
+    <!-- The ⋯ menu on a card in a binder -->
+    <div id="cardMenu" class="card-menu" role="menu" hidden></div>
 
     <!-- Pick which binders a card goes in -->
     <dialog id="pickerDialog" class="small-dialog">
@@ -289,6 +371,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=8" defer></script>
+    <script src="./app.js?v=0.00.010" defer></script>
   </body>
 </html>
