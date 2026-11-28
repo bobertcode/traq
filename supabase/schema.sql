@@ -32,6 +32,15 @@ create table if not exists public.binders (
 
 create index if not exists binders_user_id_idx on public.binders (user_id);
 
+-- Binders with pages (added later; safe to run again):
+--   kind   'collection' = a list you can filter and sort
+--          'binder'     = pages with numbered pockets
+--   layout pockets per page: '2x2', '3x3' or '3x4'
+--   pages  [{ "id": "...", "slots": ["<card_key or null>", ...] }, ...] in page order
+alter table public.binders add column if not exists kind text not null default 'collection';
+alter table public.binders add column if not exists layout text;
+alter table public.binders add column if not exists pages jsonb not null default '[]'::jsonb;
+
 -- ---------- Cards in binders ----------
 -- card_key = "<language>/<card id>", card = the small record the app shows
 -- (name, image, set, number), so binders load without calling TCGdex.

@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.015" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.016" />
   </head>
 
   <body>
@@ -110,7 +110,7 @@
         <div class="page-head">
           <h2 class="page-title-grow">Collection</h2>
           <button id="newBinder" class="pill-button" type="button">
-            + New binder
+            + New
           </button>
         </div>
 
@@ -370,6 +370,20 @@
       <button id="selectionRemove" class="danger-button" type="button" disabled>Remove</button>
     </div>
 
+    <!-- Search a card for one pocket of a binder -->
+    <dialog id="slotDialog" class="small-dialog slot-dialog">
+      <h2 id="slotTitle" class="dialog-title">Card for pocket</h2>
+      <input id="slotQuery" type="search" placeholder="Card name" aria-label="Card name" autocomplete="off" enterkeyhint="search" />
+      <input id="slotSet" class="slot-set" type="search" list="slotSetOptions" placeholder="Set (optional, start typing)" aria-label="Set" autocomplete="off" />
+      <datalist id="slotSetOptions"></datalist>
+      <p id="slotStatus" class="muted slot-status"></p>
+      <div id="slotResults" class="slot-results"></div>
+      <button id="slotMore" class="pill-button slot-more" type="button" hidden>Load more</button>
+      <div class="detail-actions">
+        <button id="slotClose" class="secondary-button" type="button">Cancel</button>
+      </div>
+    </dialog>
+
     <!-- The ⋯ menu on a card in a binder -->
     <div id="cardMenu" class="card-menu" role="menu" hidden></div>
 
@@ -379,7 +393,7 @@
       <p id="pickerCardName" class="muted"></p>
       <div id="pickerList" class="picker-list"></div>
       <div class="detail-actions">
-        <button id="pickerNew" class="secondary-button" type="button">+ New binder</button>
+        <button id="pickerNew" class="secondary-button" type="button">+ New collection</button>
         <button id="pickerDone" class="primary-button" type="button">Done</button>
       </div>
     </dialog>
@@ -402,6 +416,15 @@
 
         <div class="field-label">Icon</div>
         <div id="iconChoices" class="choices"></div>
+
+        <!-- Binders only: pockets per page -->
+        <div id="layoutSection" hidden>
+          <div class="field-label">Pockets per page</div>
+          <div id="layoutChoices" class="chips"></div>
+          <p id="layoutNote" class="muted layout-note">
+            Changing it keeps the cards in order and fills the pages again.
+          </p>
+        </div>
 
         <div class="detail-actions">
           <button id="deleteBinder" class="danger-button" type="button" hidden>Delete</button>
@@ -429,6 +452,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.015" defer></script>
+    <script src="./app.js?v=0.00.016" defer></script>
   </body>
 </html>

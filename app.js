@@ -175,8 +175,42 @@ function cardRecord(card, owned = false) {
   };
 }
 
-const inAnyBinder = (card) =>
-  binders.some((binder) => binder.cards[cardKey(card)]);
+// Is this card in that collection / binder? (binder cards are keyed by
+// pocket entry, so a card can sit in a binder more than once)
+const hasCard = (binder, card) => {
+  const key = cardKey(card);
+  return isSlotBinder(binder)
+    ? Object.values(binder.cards).some((record) => cardKey(record) === key)
+    : Boolean(binder.cards[key]);
+};
+
+const inAnyBinder = (card) => binders.some((binder) => hasCard(binder, card));
+
+// Two kinds: "collection" (a list you can filter and sort) and "binder"
+// (pages with numbered pockets; every card stays where you put it)
+const isSlotBinder = (binder) => binder?.kind === "binder";
+
+const LAYOUTS = [["2x2", "2 × 2"], ["3x3", "3 × 3"], ["3x4", "3 × 4"]];
+const pocketsPerPage = (binder) => {
+  const [columns, rows] = (binder.layout || "3x3").split("x").map(Number);
+  return columns * rows;
+};
+
+const newPage = (size) => ({ id: uuid(), slots: Array(size).fill(null) });
+
+// Every page has exactly one entry per pocket (fixes old / odd data)
+function normalizePages(binder) {
+  if (!isSlotBinder(binder)) return;
+  const size = pocketsPerPage(binder);
+  if (!Array.isArray(binder.pages) || !binder.pages.length) binder.pages = [newPage(size)];
+  binder.pages.forEach((page) => {
+    page.id ||= uuid();
+    page.slots = Array.from({ length: size }, (_, index) => {
+      const entry = page.slots?.[index] ?? null;
+      return entry && binder.cards[entry] ? entry : null;
+    });
+  });
+}
 
 const ownedCount = (binder) =>
   Object.values(binder.cards).filter((card) => card.owned).length;
@@ -184,7 +218,13 @@ const ownedCount = (binder) =>
 function loadLocalBinders() {
   try {
     const data = JSON.parse(storageGet(BINDERS_KEY) || "null");
-    if (Array.isArray(data)) return data;
+    if (Array.isArray(data)) {
+      data.forEach((binder) => {
+        binder.kind ||= "collection";
+        normalizePages(binder);
+      });
+      return data;
+    }
   } catch {
     // fall through
   }
@@ -201,6 +241,7 @@ function loadLocalBinders() {
     ? [
         {
           id: uuid(),
+          kind: "collection",
           name: "My cards",
           color: BINDER_COLORS[0],
           icon: BINDER_ICONS[0],
@@ -221,44 +262,77 @@ function saveLocal() {
   if (!cloud()) storageSet(BINDERS_KEY, JSON.stringify(binders));
 }
 
+// false when the database is missing the binder columns (kind, layout,
+// pages: see supabase/schema.sql). Collections still work then.
+let cloudHasBinderColumns = true;
+
 async function loadCloudBinders() {
-  const rows = await run(
+  const select = (columns) =>
     sb
       .from("binders")
-      .select(
-        "id, name, color, icon, created_at, binder_cards(card_key, card, added_at)",
-      )
-      .order("created_at"),
+      .select(`${columns}, binder_cards(card_key, card, added_at)`)
+      .order("created_at");
+
+  let { data: rows, error } = await select("id, name, color, icon, created_at, kind, layout, pages");
+
+  // 42703 = unknown column: the binder SQL hasn't been run yet
+  if (error?.code === "42703") {
+    cloudHasBinderColumns = false;
+    ({ data: rows, error } = await select("id, name, color, icon, created_at"));
+  } else if (!error) {
+    cloudHasBinderColumns = true;
+  }
+  if (error) throw error;
+
+  return rows.map((row) => {
+    const binder = {
+      id: row.id,
+      kind: row.kind || "collection",
+      layout: row.layout || "3x3",
+      pages: row.pages || [],
+      name: row.name,
+      color: row.color,
+      icon: row.icon,
+      createdAt: row.created_at,
+      cards: Object.fromEntries(
+        (row.binder_cards || [])
+          .sort((a, b) => a.added_at.localeCompare(b.added_at))
+          .map((item) => [item.card_key, item.card]),
+      ),
+    };
+    normalizePages(binder);
+    return binder;
+  });
+}
+
+const binderColumnsMissing = () =>
+  new Error(
+    "Binders need a small database update first: run the binder part of supabase/schema.sql in Supabase.",
   );
 
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    color: row.color,
-    icon: row.icon,
-    createdAt: row.created_at,
-    cards: Object.fromEntries(
-      (row.binder_cards || [])
-        .sort((a, b) => a.added_at.localeCompare(b.added_at))
-        .map((item) => [item.card_key, item.card]),
-    ),
-  }));
+// The row for the binders table (binder columns only for binders, so
+// collections keep working on a database without them)
+function binderRow(binder) {
+  return {
+    id: binder.id,
+    user_id: user.id,
+    name: binder.name,
+    color: binder.color,
+    icon: binder.icon,
+    created_at: binder.createdAt,
+    ...(isSlotBinder(binder)
+      ? { kind: "binder", layout: binder.layout, pages: binder.pages }
+      : {}),
+  };
 }
 
 // Moves guest binders into the account (upsert, so a retry can't duplicate)
 async function uploadBinders(list) {
-  await run(
-    sb.from("binders").upsert(
-      list.map((binder) => ({
-        id: binder.id,
-        user_id: user.id,
-        name: binder.name,
-        color: binder.color,
-        icon: binder.icon,
-        created_at: binder.createdAt,
-      })),
-    ),
-  );
+  const collections = list.filter((binder) => !isSlotBinder(binder));
+  const slotBinders = list.filter(isSlotBinder);
+
+  if (collections.length) await run(sb.from("binders").upsert(collections.map(binderRow)));
+  if (slotBinders.length) await run(sb.from("binders").upsert(slotBinders.map(binderRow)));
 
   const cards = list.flatMap((binder) =>
     Object.entries(binder.cards).map(([key, card]) => ({
@@ -272,9 +346,11 @@ async function uploadBinders(list) {
   if (cards.length) await run(sb.from("binder_cards").upsert(cards));
 }
 
-async function createBinder({ name, color, icon }) {
+// fields: { name, color, icon, kind, layout }
+async function createBinder({ name, color, icon, kind = "collection", layout = "3x3" }) {
   const binder = {
     id: uuid(),
+    kind,
     name,
     color,
     icon,
@@ -282,17 +358,15 @@ async function createBinder({ name, color, icon }) {
     cards: {},
   };
 
+  if (kind === "binder") {
+    binder.layout = layout;
+    binder.pages = [];
+    normalizePages(binder); // starts with one empty page
+  }
+
   if (cloud()) {
-    await run(
-      sb.from("binders").insert({
-        id: binder.id,
-        user_id: user.id,
-        name,
-        color,
-        icon,
-        created_at: binder.createdAt,
-      }),
-    );
+    if (kind === "binder" && !cloudHasBinderColumns) throw binderColumnsMissing();
+    await run(sb.from("binders").insert(binderRow(binder)));
   }
 
   binders.push(binder);
@@ -300,14 +374,45 @@ async function createBinder({ name, color, icon }) {
   return binder;
 }
 
-async function updateBinder(binder, { name, color, icon }) {
+// All pockets in page order, cut into pages of the new size
+function relayoutPages(binder, layout) {
+  const entries = binder.pages.flatMap((page) => page.slots);
+  binder.layout = layout;
+  const size = pocketsPerPage(binder);
+
+  // Drop empty pockets at the very end, keep everything before
+  while (entries.length && entries[entries.length - 1] === null) entries.pop();
+
+  binder.pages = [];
+  for (let start = 0; start < Math.max(entries.length, 1); start += size) {
+    const page = newPage(size);
+    entries.slice(start, start + size).forEach((entry, index) => (page.slots[index] = entry));
+    binder.pages.push(page);
+  }
+}
+
+async function updateBinder(binder, { name, color, icon, layout }) {
+  const changes = { name, color, icon };
+  const relayout = isSlotBinder(binder) && layout && layout !== binder.layout;
+
+  // Work on a copy, so nothing changes if saving fails
+  const next = { ...binder, pages: binder.pages?.map((page) => ({ ...page, slots: [...page.slots] })) };
+  if (relayout) relayoutPages(next, layout);
+
   if (cloud()) {
     await run(
-      sb.from("binders").update({ name, color, icon }).eq("id", binder.id),
+      sb
+        .from("binders")
+        .update(relayout ? { ...changes, layout: next.layout, pages: next.pages } : changes)
+        .eq("id", binder.id),
     );
   }
 
-  Object.assign(binder, { name, color, icon });
+  Object.assign(binder, changes);
+  if (relayout) {
+    binder.layout = next.layout;
+    binder.pages = next.pages;
+  }
   saveLocal();
 }
 
@@ -317,6 +422,138 @@ async function deleteBinder(binder) {
 
   binders = binders.filter((item) => item !== binder);
   saveLocal();
+}
+
+// ---------- Binder pockets ----------
+// binder.pages = [{ id, slots: [entry id or null, ...] }] in page order.
+// The number of a pocket comes from its position: page 2, pocket 3 of a
+// 3×3 binder is number 12. Moving a page renumbers everything after it.
+
+// Saves the page layout (one small update)
+async function saveBinderPages(binder, pages) {
+  if (cloud()) {
+    if (!cloudHasBinderColumns) throw binderColumnsMissing();
+    await run(sb.from("binders").update({ pages }).eq("id", binder.id));
+  }
+  binder.pages = pages;
+  saveLocal();
+}
+
+const copyPages = (binder) => binder.pages.map((page) => ({ ...page, slots: [...page.slots] }));
+
+// Puts a card into a pocket (replacing what was there)
+async function placeCard(binder, pageIndex, slotIndex, card) {
+  const pages = copyPages(binder);
+  const old = pages[pageIndex].slots[slotIndex];
+  const entry = uuid();
+  const record = cardRecord(card);
+
+  pages[pageIndex].slots[slotIndex] = entry;
+
+  if (cloud()) {
+    if (!cloudHasBinderColumns) throw binderColumnsMissing();
+    await run(
+      sb.from("binder_cards").insert({
+        binder_id: binder.id,
+        user_id: user.id,
+        card_key: entry,
+        card: record,
+      }),
+    );
+    if (old) await run(sb.from("binder_cards").delete().eq("binder_id", binder.id).eq("card_key", old));
+  }
+
+  binder.cards[entry] = record;
+  if (old) delete binder.cards[old];
+  await saveBinderPages(binder, pages);
+  return entry;
+}
+
+// Empties a pocket
+async function clearSlot(binder, pageIndex, slotIndex) {
+  const pages = copyPages(binder);
+  const entry = pages[pageIndex].slots[slotIndex];
+  if (!entry) return;
+  pages[pageIndex].slots[slotIndex] = null;
+
+  if (cloud()) {
+    await run(sb.from("binder_cards").delete().eq("binder_id", binder.id).eq("card_key", entry));
+  }
+  delete binder.cards[entry];
+  await saveBinderPages(binder, pages);
+}
+
+// Drag and drop: the two pockets swap (moving onto an empty pocket = move)
+async function swapSlots(binder, from, to) {
+  const pages = copyPages(binder);
+  const a = pages[from.page].slots[from.slot];
+  pages[from.page].slots[from.slot] = pages[to.page].slots[to.slot];
+  pages[to.page].slots[to.slot] = a;
+  await saveBinderPages(binder, pages);
+}
+
+async function addPage(binder, atIndex = binder.pages.length) {
+  const pages = copyPages(binder);
+  pages.splice(atIndex, 0, newPage(pocketsPerPage(binder)));
+  await saveBinderPages(binder, pages);
+}
+
+async function movePage(binder, fromIndex, toIndex) {
+  if (fromIndex === toIndex) return;
+  const pages = copyPages(binder);
+  const [page] = pages.splice(fromIndex, 1);
+  pages.splice(toIndex, 0, page);
+  await saveBinderPages(binder, pages);
+}
+
+// Deletes a page and the cards in it
+async function deletePage(binder, pageIndex) {
+  const pages = copyPages(binder);
+  const [page] = pages.splice(pageIndex, 1);
+  if (!pages.length) pages.push(newPage(pocketsPerPage(binder)));
+
+  const entries = page.slots.filter(Boolean);
+  if (cloud() && entries.length) {
+    await run(sb.from("binder_cards").delete().eq("binder_id", binder.id).in("card_key", entries));
+  }
+  entries.forEach((entry) => delete binder.cards[entry]);
+  await saveBinderPages(binder, pages);
+}
+
+// From Home ("Add to binder"): the next empty pockets, adding pages if needed
+async function placeInEmptyPockets(binder, cards) {
+  const pages = copyPages(binder);
+  const size = pocketsPerPage(binder);
+  const rows = [];
+
+  cards.forEach((card) => {
+    let spot = null;
+    pages.some((page, pageIndex) => {
+      const slot = page.slots.indexOf(null);
+      if (slot >= 0) spot = { pageIndex, slot };
+      return slot >= 0;
+    });
+    if (!spot) {
+      pages.push(newPage(size));
+      spot = { pageIndex: pages.length - 1, slot: 0 };
+    }
+    const entry = uuid();
+    pages[spot.pageIndex].slots[spot.slot] = entry;
+    rows.push([entry, cardRecord(card)]);
+  });
+
+  if (cloud() && rows.length) {
+    if (!cloudHasBinderColumns) throw binderColumnsMissing();
+    await run(
+      sb.from("binder_cards").insert(
+        rows.map(([entry, card]) => ({ binder_id: binder.id, user_id: user.id, card_key: entry, card })),
+      ),
+    );
+  }
+
+  rows.forEach(([entry, card]) => (binder.cards[entry] = card));
+  await saveBinderPages(binder, pages);
+  return rows.length;
 }
 
 async function addCard(binder, card) {
@@ -1430,9 +1667,9 @@ function setIdle(idle) {
 // A search loads cards from TCGdex based on the typed name and the filters:
 //  - chosen sets: only those sets (with the name too, if one is typed)
 //  - a name: cards with that name, in the chosen languages
-//  - only filters (no name, no set): every card of the chosen types, or
-//    every card of the chosen languages if no type is chosen
-// The other filters and sorting then work on what was loaded.
+// Without a name or a set nothing is loaded: the other filters (language,
+// type, sorting) are presets, e.g. "always English", used once you search.
+// They then filter and sort what was loaded.
 
 const hasJapanese = (text) => /[぀-ヿ㐀-鿿ｦ-ﾟ]/.test(text);
 
@@ -1442,16 +1679,13 @@ const NAME_SUFFIXES = ["ex", "gx", "v", "vmax", "vstar", "v-union", "break", "pr
 function currentSearchSource() {
   const query = searchInput.value.trim();
   const filters = filtersFor("search");
-  const browsing = !query && !filters.sets.length; // only filters
 
   return {
     query,
     sets: [...filters.sets],
     langs: filters.langs.length ? [...filters.langs] : [...CONFIG.languages],
-    // Without a name or set, chosen types decide what is loaded
-    // ("No type" can't be asked for, so then everything is loaded)
-    types: browsing && !filters.types.includes("none") ? [...filters.types] : [],
-    active: Boolean(query || filters.sets.length || activeFilterCount(filters)),
+    types: [], // types are filtered after loading
+    active: Boolean(query || filters.sets.length),
   };
 }
 
@@ -1493,7 +1727,12 @@ async function dexIdsFor(query) {
 // The requests for the current search. extra adds a filter, e.g.
 // "types=Fire" or "variants.holo=true" (used to find types / versions).
 function searchRequests(extra = "") {
-  const { query, sets, langs, types, dexIds } = searchData.source;
+  return buildRequests(searchData.source, extra);
+}
+
+// The requests for any search source (Home, or the pocket search)
+function buildRequests(source, extra = "") {
+  const { query, sets, langs, types, dexIds } = source;
 
   // Where to look: each chosen set, or each chosen language
   const places = sets.length
@@ -1579,12 +1818,7 @@ async function runSearch() {
     return;
   }
 
-  const everything = !source.query && !source.sets.length && !source.types.length;
-  statusLine.textContent = everything
-    ? "Loading all cards..."
-    : source.sets.length && !source.query
-      ? "Loading set..."
-      : "Searching...";
+  statusLine.textContent = source.sets.length && !source.query ? "Loading set..." : "Searching...";
 
   // An English name also finds the Japanese cards of that Pokémon
   if (source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
@@ -1787,14 +2021,22 @@ function renderCollection() {
     count.textContent = collectedLabel(binder);
     count.classList.toggle("complete", isBinderComplete(binder)); // gold when all collected
 
-    tile.append(createCover(binder), name, count);
+    // What kind: "Collection" or "Binder · 3 × 3 · 2 pages"
+    const kind = document.createElement("div");
+    kind.className = "binder-kind";
+    kind.textContent = isSlotBinder(binder)
+      ? `Binder · ${LAYOUTS.find(([value]) => value === binder.layout)?.[1] || binder.layout} · ` +
+        `${binder.pages.length} ${binder.pages.length === 1 ? "page" : "pages"}`
+      : "Collection";
+
+    tile.append(createCover(binder), name, kind, count);
     tile.addEventListener("click", () => openBinder(binder));
     binderGrid.appendChild(tile);
   });
 
   collectionMessage.textContent = binders.length
     ? ""
-    : "No binders yet. Make one to start organising your cards.";
+    : "Nothing here yet. Make a collection (a list) or a binder (pages with pockets).";
 }
 
 // ---------- One binder ----------
@@ -1825,6 +2067,15 @@ function updateBinderInfo() {
 
   binderCount.textContent = collectedLabel(binder);
   binderCount.classList.toggle("complete", isBinderComplete(binder));
+
+  if (isSlotBinder(binder)) {
+    const pages = binder.pages.length;
+    binderMessage.textContent =
+      `${LAYOUTS.find(([value]) => value === binder.layout)?.[1] || binder.layout} · ` +
+      `${pages} ${pages === 1 ? "page" : "pages"} · ${countLabel(count)}`;
+    return;
+  }
+
   // Same style as on Home: "3 cards", "2 of 3 cards"
   binderMessage.textContent = !count
     ? "Empty. Add cards from Home."
@@ -1843,8 +2094,9 @@ function renderBinder() {
 
   binderTitle.textContent = binder.name;
   binderHeadCover.replaceChildren(createCover(binder, "small"));
+  views.binder.classList.toggle("slot-binder", isSlotBinder(binder));
   updateFilterBadges();
-  renderBinderCards();
+  renderBinderBody();
 
   // Set list (names, "20/189") on first visit: show the numbers once loaded.
   // Then look up types and versions of cards that don't have them yet.
@@ -1852,11 +2104,587 @@ function renderBinder() {
 
   Promise.all(CONFIG.languages.map(loadSets)).then(() => {
     if (setsMissing && currentView === "binder" && openBinderId === binder.id) {
-      renderBinderCards();
+      renderBinderBody();
     }
     enrichBinder(binder);
   });
 }
+
+// The open binder's cards: a collection's list, or a binder's pages
+function renderBinderBody() {
+  const binder = currentBinder();
+  if (!binder) return;
+  if (isSlotBinder(binder)) renderSlotBinder(binder);
+  else renderBinderCards();
+}
+
+// ---------- Binder pages ----------
+// Pages of numbered pockets (2×2, 3×3 or 3×4). Cards stay where they are put:
+// no sorting or filters. Tap an empty pocket to search a card for it. Hold a
+// card and drag it to another pocket (hold without moving = collected or
+// not). Drag a page by its handle to move it; numbers follow the new order.
+
+const PAGE_HANDLE_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>';
+
+function renderSlotBinder(binder) {
+  normalizePages(binder);
+  const [columns] = binder.layout.split("x").map(Number);
+  const size = pocketsPerPage(binder);
+
+  $("binderSets").hidden = true;
+  binderCards.classList.add("pages-mode");
+
+  const elements = binder.pages.map((page, pageIndex) => {
+    const section = document.createElement("section");
+    section.className = "binder-page";
+    section.dataset.page = String(pageIndex);
+    section.style.setProperty("--pocket-columns", columns);
+
+    // Head: [⠿] Page 2 · 10–18 ............ [⋯]
+    const head = document.createElement("div");
+    head.className = "binder-page-head";
+
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "page-handle";
+    handle.setAttribute("aria-label", `Move page ${pageIndex + 1}`);
+    handle.innerHTML = PAGE_HANDLE_SVG;
+    handle.addEventListener("pointerdown", (event) => startPageDrag(event, binder, pageIndex, section));
+
+    const title = document.createElement("span");
+    title.className = "binder-page-title";
+    title.textContent = `Page ${pageIndex + 1}`;
+
+    const range = document.createElement("span");
+    range.className = "binder-page-number";
+    range.textContent = `${pageIndex * size + 1}–${(pageIndex + 1) * size}`;
+
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "page-more";
+    more.textContent = "⋯";
+    more.setAttribute("aria-label", `Page ${pageIndex + 1} options`);
+    more.addEventListener("click", () => openPageMenu(more, binder, pageIndex));
+
+    head.append(handle, title, range, more);
+
+    const pockets = document.createElement("div");
+    pockets.className = "pockets";
+
+    page.slots.forEach((entry, slotIndex) => {
+      const pocket = document.createElement("div");
+      pocket.className = "pocket";
+      pocket.dataset.page = String(pageIndex);
+      pocket.dataset.slot = String(slotIndex);
+
+      // Faint number behind the pocket
+      const number = document.createElement("span");
+      number.className = "pocket-number";
+      number.textContent = String(pageIndex * size + slotIndex + 1);
+      pocket.appendChild(number);
+
+      const record = entry && binder.cards[entry];
+      if (record) {
+        pocket.appendChild(createPocketCard(binder, entry, record, pageIndex, slotIndex));
+      } else {
+        pocket.classList.add("empty");
+        pocket.setAttribute("role", "button");
+        pocket.setAttribute("aria-label", `Pocket ${number.textContent}: add a card`);
+        pocket.tabIndex = 0;
+        pocket.addEventListener("click", () => {
+          if (!drag.justDropped) openSlotSearch(binder, pageIndex, slotIndex);
+        });
+      }
+
+      pockets.appendChild(pocket);
+    });
+
+    section.append(head, pockets);
+    return section;
+  });
+
+  const addButton = document.createElement("button");
+  addButton.type = "button";
+  addButton.className = "add-page";
+  addButton.textContent = "+ Add page";
+  addButton.addEventListener("click", async () => {
+    const ok = await attempt(() => addPage(binder), "Could not add the page.");
+    if (ok) renderSlotBinder(binder);
+  });
+
+  binderCards.replaceChildren(...elements, addButton);
+  updateBinderInfo();
+}
+
+function createPocketCard(binder, entry, record, pageIndex, slotIndex) {
+  const card = document.createElement("div");
+  card.className = "card pocket-card" + (record.owned ? "" : " missing");
+  if (record.lang) card.lang = record.lang;
+
+  const source = imageUrl(record, "low");
+  if (/^https?:\/\//i.test(source)) {
+    const image = document.createElement("img");
+    image.className = "card-image";
+    image.src = source;
+    image.alt = record.name || "Pokémon card";
+    image.loading = "lazy";
+    image.draggable = false;
+    image.onerror = () => {
+      const placeholder = document.createElement("div");
+      placeholder.className = "image-placeholder";
+      placeholder.textContent = record.name || "Card";
+      image.replaceWith(placeholder);
+    };
+    card.appendChild(image);
+  } else {
+    const placeholder = document.createElement("div");
+    placeholder.className = "image-placeholder";
+    placeholder.textContent = record.name || "Card";
+    card.appendChild(placeholder);
+  }
+
+  card.addEventListener("pointerdown", (event) =>
+    startCardPress(event, { binder, entry, record, pageIndex, slotIndex, card }),
+  );
+  card.addEventListener("contextmenu", (event) => event.preventDefault());
+  return card;
+}
+
+// Tap on a card in a pocket: what to do with it
+function openPocketMenu(anchor, { binder, entry, record, pageIndex, slotIndex }) {
+  openCardMenu(anchor, [
+    { label: "Details", action: () => openCardDetails(record) },
+    { label: "Replace…", action: () => openSlotSearch(binder, pageIndex, slotIndex) },
+    {
+      label: record.owned ? "Mark as not collected" : "Mark as collected",
+      action: () => togglePocketCollected(binder, entry),
+    },
+    {
+      label: "Remove from pocket",
+      danger: true,
+      action: async () => {
+        const ok = await attempt(() => clearSlot(binder, pageIndex, slotIndex), "Could not remove the card.");
+        if (ok) renderSlotBinder(binder);
+      },
+    },
+  ]);
+}
+
+async function togglePocketCollected(binder, entry) {
+  const owned = !binder.cards[entry]?.owned;
+  navigator.vibrate?.(15);
+  const ok = await attempt(() => setCardOwned(binder, entry, owned), "Could not save. Try again.");
+  if (!ok) return;
+  renderSlotBinder(binder);
+  showToast(owned ? "Collected ✓" : "Marked as not collected");
+}
+
+function openPageMenu(anchor, binder, pageIndex) {
+  const last = binder.pages.length - 1;
+  const run = (action, message) => async () => {
+    const ok = await attempt(action, message);
+    if (ok) renderSlotBinder(binder);
+  };
+
+  openCardMenu(anchor, [
+    { label: "Add page before", action: run(() => addPage(binder, pageIndex), "Could not add the page.") },
+    { label: "Add page after", action: run(() => addPage(binder, pageIndex + 1), "Could not add the page.") },
+    ...(pageIndex > 0
+      ? [{ label: "Move page up", action: run(() => movePage(binder, pageIndex, pageIndex - 1), "Could not move the page.") }]
+      : []),
+    ...(pageIndex < last
+      ? [{ label: "Move page down", action: run(() => movePage(binder, pageIndex, pageIndex + 1), "Could not move the page.") }]
+      : []),
+    {
+      label: "Delete page",
+      danger: true,
+      action: async () => {
+        const cards = binder.pages[pageIndex].slots.filter(Boolean).length;
+        const question = cards
+          ? `Delete page ${pageIndex + 1} and the ${countLabel(cards)} in it?`
+          : `Delete page ${pageIndex + 1}?`;
+        if (!confirm(question)) return;
+        await run(() => deletePage(binder, pageIndex), "Could not delete the page.")();
+      },
+    },
+  ]);
+}
+
+// ---------- Drag and drop (cards and pages) ----------
+
+const drag = {
+  mode: null, // null | "press" | "armed" | "card" | "page"
+  info: null, // what is being dragged
+  start: null, // { x, y }
+  timer: null,
+  ghost: null,
+  target: null, // pocket / page under the finger
+  pointerId: null,
+  scrollSpeed: 0,
+  justDropped: false, // ignore the click that follows a drop
+};
+
+// While holding / dragging, the page must not scroll (touch screens)
+document.addEventListener(
+  "touchmove",
+  (event) => {
+    if (drag.mode === "armed" || drag.mode === "card" || drag.mode === "page") event.preventDefault();
+  },
+  { passive: false },
+);
+
+function startCardPress(event, info) {
+  if (event.button > 0 || selection.place) return;
+  drag.mode = "press";
+  drag.info = info;
+  drag.start = { x: event.clientX, y: event.clientY };
+  drag.pointerId = event.pointerId;
+
+  // Held long enough: lifted. Move = drag; let go = collected or not
+  drag.timer = setTimeout(() => {
+    if (drag.mode !== "press") return;
+    drag.mode = "armed";
+    info.card.classList.add("lifted");
+    navigator.vibrate?.(15);
+  }, HOLD_MS);
+
+  addDragListeners();
+}
+
+function startPageDrag(event, binder, pageIndex, section) {
+  if (event.button > 0) return;
+  event.preventDefault();
+  drag.mode = "page";
+  drag.info = { binder, pageIndex, section };
+  drag.start = { x: event.clientX, y: event.clientY };
+  drag.pointerId = event.pointerId;
+  section.classList.add("page-dragging");
+  makeGhost(event, `Page ${pageIndex + 1}`);
+  addDragListeners();
+}
+
+function makeGhost(event, label, image) {
+  const ghost = document.createElement("div");
+  ghost.className = "drag-ghost";
+  if (image) {
+    ghost.classList.add("card-ghost");
+    ghost.appendChild(image);
+  } else {
+    ghost.textContent = label;
+  }
+  document.body.appendChild(ghost);
+  drag.ghost = ghost;
+  moveGhost(event);
+}
+
+function moveGhost(event) {
+  if (!drag.ghost) return;
+  drag.ghost.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+}
+
+function addDragListeners() {
+  window.addEventListener("pointermove", onDragMove);
+  window.addEventListener("pointerup", onDragEnd);
+  window.addEventListener("pointercancel", onDragCancel);
+}
+
+function removeDragListeners() {
+  window.removeEventListener("pointermove", onDragMove);
+  window.removeEventListener("pointerup", onDragEnd);
+  window.removeEventListener("pointercancel", onDragCancel);
+}
+
+function setDragTarget(element) {
+  if (drag.target === element) return;
+  drag.target?.classList.remove("drop-target");
+  drag.target = element;
+  element?.classList.add("drop-target");
+}
+
+function onDragMove(event) {
+  if (event.pointerId !== drag.pointerId) return;
+  const moved = Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y);
+
+  if (drag.mode === "press") {
+    if (moved > 10) cleanupDrag(); // scrolling, not a press
+    return;
+  }
+
+  if (drag.mode === "armed" && moved > 8) {
+    drag.mode = "card";
+    drag.info.card.closest(".pocket")?.classList.add("dragging-from");
+    const picture = drag.info.card.querySelector("img, .image-placeholder")?.cloneNode(true);
+    makeGhost(event, "", picture);
+  }
+
+  if (drag.mode !== "card" && drag.mode !== "page") return;
+
+  moveGhost(event);
+
+  // What's under the finger (the ghost lets the pointer through)
+  const under = document.elementFromPoint(event.clientX, event.clientY);
+  if (drag.mode === "card") {
+    const pocket = under?.closest(".pocket");
+    setDragTarget(pocket && binderCards.contains(pocket) ? pocket : null);
+  } else {
+    const page = under?.closest(".binder-page");
+    setDragTarget(page && page !== drag.info.section ? page : null);
+  }
+
+  // Near the top / bottom edge: scroll
+  const edge = 90;
+  drag.scrollSpeed =
+    event.clientY < edge ? -12 : event.clientY > window.innerHeight - edge - 60 ? 12 : 0;
+  if (drag.scrollSpeed) autoScroll();
+}
+
+function autoScroll() {
+  if (drag.autoScrolling) return;
+  drag.autoScrolling = true;
+  const step = () => {
+    if (!drag.scrollSpeed || (drag.mode !== "card" && drag.mode !== "page")) {
+      drag.autoScrolling = false;
+      return;
+    }
+    window.scrollBy(0, drag.scrollSpeed);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+async function onDragEnd(event) {
+  if (event.pointerId !== drag.pointerId) return;
+  const { mode, info, target } = drag;
+  cleanupDrag();
+
+  if (mode === "press") {
+    // A tap on the card: its menu
+    openPocketMenu(info.card, info);
+    return;
+  }
+
+  if (mode === "armed") {
+    // Held without moving: collected or not
+    togglePocketCollected(info.binder, info.entry);
+    return;
+  }
+
+  // Ignore the click the browser sends after a drop
+  drag.justDropped = true;
+  setTimeout(() => (drag.justDropped = false), 50);
+
+  if (mode === "card" && target) {
+    const to = { page: Number(target.dataset.page), slot: Number(target.dataset.slot) };
+    const from = { page: info.pageIndex, slot: info.slotIndex };
+    if (to.page === from.page && to.slot === from.slot) return;
+    const ok = await attempt(() => swapSlots(info.binder, from, to), "Could not move the card.");
+    if (ok) renderSlotBinder(info.binder);
+    return;
+  }
+
+  if (mode === "page" && target) {
+    const toIndex = Number(target.dataset.page);
+    const ok = await attempt(() => movePage(info.binder, info.pageIndex, toIndex), "Could not move the page.");
+    if (ok) {
+      renderSlotBinder(info.binder);
+      showToast(`Moved to page ${toIndex + 1}`);
+    }
+  }
+}
+
+function onDragCancel(event) {
+  if (event.pointerId === drag.pointerId) cleanupDrag();
+}
+
+function cleanupDrag() {
+  clearTimeout(drag.timer);
+  removeDragListeners();
+  drag.info?.card?.classList.remove("lifted");
+  drag.info?.section?.classList.remove("page-dragging");
+  binderCards.querySelectorAll(".dragging-from").forEach((pocket) => pocket.classList.remove("dragging-from"));
+  setDragTarget(null);
+  drag.ghost?.remove();
+  drag.ghost = null;
+  drag.mode = null;
+  drag.scrollSpeed = 0;
+}
+
+// ---------- Searching a card for a pocket ----------
+// Like the Home search, but the card you tap goes straight into the pocket.
+// Uses Home's language preset; the set you pick is remembered per binder.
+
+const slotDialog = $("slotDialog");
+const slotSearch = {
+  binder: null,
+  pageIndex: 0,
+  slotIndex: 0,
+  requestId: 0,
+  results: [],
+  shown: 0,
+  timer: null,
+  lastSet: {}, // binder id -> set value, for filling a binder set by set
+};
+
+function openSlotSearch(binder, pageIndex, slotIndex) {
+  Object.assign(slotSearch, { binder, pageIndex, slotIndex });
+  const number = pageIndex * pocketsPerPage(binder) + slotIndex + 1;
+  $("slotTitle").textContent = `Card for pocket ${number}`;
+  $("slotQuery").value = "";
+  $("slotSet").value = slotSearch.lastSet[binder.id] || "";
+
+  loadAllSets().then(fillSlotSets);
+  fillSlotSets();
+  slotDialog.showModal();
+  runSlotSearch();
+  if (!$("slotSet").value) $("slotQuery").focus();
+}
+
+// Set suggestions: "2023-09-22 · 151 · EN"
+const setOptionLabel = (set) => `${set.date || "????"} · ${set.name} · ${set.lang.toUpperCase()}`;
+
+function fillSlotSets() {
+  const langs = filtersFor("search").langs;
+  const sets = CONFIG.languages
+    .filter((language) => !langs.length || langs.includes(language))
+    .flatMap((language) => [...(setMaps[language]?.values() || [])])
+    .sort((a, b) => compareSets(b, a));
+
+  $("slotSetOptions").replaceChildren(
+    ...sets.map((set) => Object.assign(document.createElement("option"), { value: setOptionLabel(set) })),
+  );
+}
+
+// The typed set: a suggestion picked from the list (or "" = any set)
+function chosenSlotSet() {
+  const text = $("slotSet").value.trim();
+  if (!text) return "";
+  for (const language of CONFIG.languages) {
+    for (const set of setMaps[language]?.values() || []) {
+      if (setOptionLabel(set) === text) return `${set.lang}/${set.id}`;
+    }
+  }
+  return null; // typed but not (yet) a known set
+}
+
+async function runSlotSearch() {
+  const requestId = ++slotSearch.requestId;
+  const query = $("slotQuery").value.trim();
+  const set = chosenSlotSet();
+  const grid = $("slotResults");
+  const status = $("slotStatus");
+
+  grid.replaceChildren();
+  $("slotMore").hidden = true;
+  slotSearch.results = [];
+
+  if (set === null) {
+    status.textContent = "Pick a set from the list.";
+    return;
+  }
+  if (!query && !set) {
+    status.textContent = "Type a name or pick a set.";
+    return;
+  }
+
+  slotSearch.lastSet[slotSearch.binder.id] = $("slotSet").value.trim();
+  status.textContent = "Searching...";
+
+  const langs = filtersFor("search").langs;
+  const source = {
+    query,
+    sets: set ? [set] : [],
+    langs: langs.length ? [...langs] : [...CONFIG.languages],
+    types: [],
+    dexIds: [],
+  };
+
+  if (query && !hasJapanese(query) && source.langs.includes("ja")) {
+    source.dexIds = await dexIdsFor(query);
+    if (requestId !== slotSearch.requestId) return;
+  }
+
+  const requests = buildRequests(source);
+  const settled = await Promise.allSettled(requests.map(({ url }) => fetchList(url)));
+  await loadAllSets();
+  if (requestId !== slotSearch.requestId) return;
+
+  const seen = new Set();
+  const results = [];
+  settled.forEach((result, index) => {
+    if (result.status !== "fulfilled") return;
+    const { language } = requests[index];
+    const byDex = language === "ja" && source.dexIds.length && query && !hasJapanese(query);
+    result.value.forEach((card) => {
+      const full = { ...card, lang: language };
+      if (seen.has(cardKey(full)) || (byDex && !matchesSuffixes(full, query))) return;
+      seen.add(cardKey(full));
+      full.setName = setNameOf(full);
+      results.push(full);
+    });
+  });
+
+  slotSearch.results = results;
+  slotSearch.shown = 0;
+  status.textContent = results.length ? `${countLabel(results.length)} · tap one to put it in the pocket` : "No cards found.";
+  showMoreSlotResults();
+}
+
+function showMoreSlotResults() {
+  const grid = $("slotResults");
+  const next = slotSearch.results.slice(slotSearch.shown, slotSearch.shown + 60);
+
+  next.forEach((card) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "slot-result";
+    button.title = `${card.name} · ${setNameOf(card)} ${numberLabel(card)}`;
+
+    const source = imageUrl(card, "low");
+    if (/^https?:\/\//i.test(source)) {
+      const image = document.createElement("img");
+      image.src = source;
+      image.alt = card.name || "";
+      image.loading = "lazy";
+      image.onerror = () => image.replaceWith(Object.assign(document.createElement("span"), { textContent: card.name }));
+      button.appendChild(image);
+    } else {
+      button.appendChild(Object.assign(document.createElement("span"), { textContent: card.name }));
+    }
+
+    const label = document.createElement("small");
+    label.textContent = numberLabel(card) || card.name;
+    button.appendChild(label);
+
+    button.addEventListener("click", () => putInSlot(card));
+    grid.appendChild(button);
+  });
+
+  slotSearch.shown += next.length;
+  const left = slotSearch.results.length - slotSearch.shown;
+  $("slotMore").hidden = left <= 0;
+  $("slotMore").textContent = `Load more (${left} left)`;
+}
+
+async function putInSlot(card) {
+  const { binder, pageIndex, slotIndex } = slotSearch;
+  const ok = await attempt(() => placeCard(binder, pageIndex, slotIndex, card), "Could not put the card in.");
+  if (!ok) return;
+  slotDialog.close();
+  renderSlotBinder(binder);
+  enrichBinder(binder); // types and holo versions for the new card
+}
+
+$("slotQuery").addEventListener("input", () => {
+  clearTimeout(slotSearch.timer);
+  slotSearch.timer = setTimeout(runSlotSearch, 300);
+});
+$("slotSet").addEventListener("change", runSlotSearch);
+$("slotSet").addEventListener("input", () => {
+  if (chosenSlotSet() !== null) runSlotSearch(); // picked a suggestion or cleared it
+});
+$("slotMore").addEventListener("click", showMoreSlotResults);
+$("slotClose").addEventListener("click", () => slotDialog.close());
 
 const setKeyOf = (card) => `${card.lang}/${setIdOf(card)}`;
 
@@ -1951,16 +2779,11 @@ function renderBinderCards() {
   const stats = binderSetStats(binder);
   renderSetStats(binder, stats);
 
-  // Sorted by set first: cards are grouped by set (divider / new page per set)
+  // Sorted by set first: a divider where a new set starts
   const bySet = filters.sort[0]?.field === "set";
-  const pages = layouts.collection.pages;
 
-  binderCards.classList.toggle("pages-mode", Boolean(pages));
-  binderCards.replaceChildren(
-    ...(pages
-      ? renderBinderPages(binder, pages, bySet, stats)
-      : renderBinderGrid(binder, bySet, stats)),
-  );
+  binderCards.classList.remove("pages-mode");
+  binderCards.replaceChildren(...renderBinderGrid(binder, bySet, stats));
 
   updateBinderInfo();
   if (selection.place === binder.id) refreshSelection();
@@ -1978,79 +2801,6 @@ function renderBinderGrid(binder, bySet, stats) {
       lastSet = key;
     }
     elements.push(createCard(card, { binder }));
-  });
-
-  return elements;
-}
-
-// Binder pages: pockets in a 2×2, 3×3 or 3×4 grid, like a real binder.
-// Sorted by set: every set starts on a new page, with its name on top.
-function renderBinderPages(binder, pages, bySet, stats) {
-  const [columns, rows] = pages.split("x").map(Number);
-  const perPage = columns * rows;
-
-  const groups = [];
-  binderShownList.forEach((card) => {
-    const key = bySet ? setKeyOf(card) : "all";
-    if (!groups.length || groups[groups.length - 1].key !== key) {
-      groups.push({ key, card, cards: [] });
-    }
-    groups[groups.length - 1].cards.push(card);
-  });
-
-  const elements = [];
-  let pageNumber = 0;
-
-  groups.forEach((group) => {
-    const pagesInGroup = Math.ceil(group.cards.length / perPage);
-
-    for (let index = 0; index < pagesInGroup; index++) {
-      pageNumber += 1;
-      const page = document.createElement("section");
-      page.className = "binder-page";
-      page.style.setProperty("--pocket-columns", columns);
-
-      const head = document.createElement("div");
-      head.className = "binder-page-head";
-
-      if (bySet) {
-        const stat = stats.get(group.key);
-        const name = document.createElement("span");
-        name.className = "binder-page-set" + (stat?.complete ? " complete" : "");
-        name.dataset.set = group.key;
-        name.style.setProperty("--set-color", setColor(group.key));
-        name.textContent = setNameOf(group.card) || setIdOf(group.card);
-        head.appendChild(name);
-      }
-
-      const number = document.createElement("span");
-      number.className = "binder-page-number";
-      number.textContent = bySet && pagesInGroup > 1
-        ? `Page ${pageNumber} · ${index + 1}/${pagesInGroup}`
-        : `Page ${pageNumber}`;
-      head.appendChild(number);
-
-      const pockets = document.createElement("div");
-      pockets.className = "pockets";
-
-      const slice = group.cards.slice(index * perPage, (index + 1) * perPage);
-      slice.forEach((card) => {
-        const pocket = document.createElement("div");
-        pocket.className = "pocket";
-        pocket.appendChild(createCard(card, { binder }));
-        pockets.appendChild(pocket);
-      });
-
-      // Empty pockets fill the rest of the page
-      for (let empty = slice.length; empty < perPage; empty++) {
-        const pocket = document.createElement("div");
-        pocket.className = "pocket empty";
-        pockets.appendChild(pocket);
-      }
-
-      page.append(head, pockets);
-      elements.push(page);
-    }
   });
 
   return elements;
@@ -2102,9 +2852,6 @@ function refreshBinderStats() {
     if (stat) divider.replaceWith(createSetDivider(stat.card, stat));
   });
 
-  binderCards.querySelectorAll(".binder-page-set").forEach((name) => {
-    name.classList.toggle("complete", Boolean(stats.get(name.dataset.set)?.complete));
-  });
 }
 
 // Runs a few at a time, so a big binder doesn't send hundreds of requests at once
@@ -2151,7 +2898,7 @@ async function enrichBinder(binder) {
   });
 
   if (changed && currentView === "binder" && openBinderId === binder.id) {
-    renderBinderCards();
+    renderBinderBody();
   }
 }
 
@@ -2159,9 +2906,7 @@ async function enrichBinder(binder) {
 // Separate for Home and for Collection (all binders), saved on this device.
 
 const LAYOUT_KEY = "layoutV2";
-// pages (Collection only): "" = normal grid, or "2x2" / "3x3" / "3x4" binder pages
-const defaultLayout = () => ({ columns: 2, minimal: false, pages: "" });
-const PAGE_CHOICES = [["", "Off"], ["2x2", "2 × 2"], ["3x3", "3 × 3"], ["3x4", "3 × 4"]];
+const defaultLayout = () => ({ columns: 2, minimal: false });
 
 let layouts = (() => {
   try {
@@ -2194,7 +2939,6 @@ function setLayout(place, change) {
   layouts[place] = { ...layouts[place], ...change };
   storageSet(LAYOUT_KEY, JSON.stringify(layouts));
   applyLayout();
-  if ("pages" in change && currentView === "binder") renderBinderCards();
 }
 
 const tick = (on) => (on ? " ✓" : "");
@@ -2202,25 +2946,7 @@ const tick = (on) => (on ? " ✓" : "");
 function openViewMenu(anchor, place) {
   const layout = layouts[place];
 
-  // Collection: binder pages (then cards per row / card only don't apply)
-  const pageItems =
-    place === "collection"
-      ? [
-          { heading: "Binder pages" },
-          ...PAGE_CHOICES.map(([value, label]) => ({
-            label: `${label}${tick((layout.pages || "") === value)}`,
-            action: () => setLayout(place, { pages: value }),
-          })),
-        ]
-      : [];
-
-  if (layout.pages) {
-    openCardMenu(anchor, pageItems);
-    return;
-  }
-
   openCardMenu(anchor, [
-    ...pageItems,
     { heading: "Cards per row" },
     ...COLUMN_CHOICES.map((count) => ({
       label: `${count} per row${tick(layout.columns === count)}`,
@@ -2382,7 +3108,10 @@ function openPicker(cardOrCards) {
 async function addSelectionTo(binder) {
   let added = 0;
   const ok = await attempt(async () => {
-    added = await addCards(binder, pickerCards);
+    // Binder: into the next empty pockets. Collection: added to the list.
+    added = isSlotBinder(binder)
+      ? await placeInEmptyPockets(binder, pickerCards)
+      : await addCards(binder, pickerCards);
   }, "Could not add the cards. Try again.");
 
   if (!ok) return;
@@ -2438,7 +3167,8 @@ function renderPicker() {
   const key = cardKey(pickerCard);
 
   binders.forEach((binder) => {
-    const inBinder = Boolean(binder.cards[key]);
+    const inBinder = hasCard(binder, pickerCard);
+    const slots = isSlotBinder(binder);
 
     const item = document.createElement("button");
     item.type = "button";
@@ -2451,19 +3181,32 @@ function renderPicker() {
 
     const check = document.createElement("span");
     check.className = "picker-check";
-    check.textContent = inBinder ? "✓" : "+";
+    check.textContent = inBinder && !slots ? "✓" : "+";
 
-    item.append(createCover(binder, "small"), name, check);
+    // Binders: always adds (into the next empty pocket), even a second copy
+    if (slots) {
+      const hint = document.createElement("span");
+      hint.className = "muted picker-count";
+      hint.textContent = inBinder ? "in it · add again" : "next pocket";
+      item.append(createCover(binder, "small"), name, hint, check);
+    } else {
+      item.append(createCover(binder, "small"), name, check);
+    }
 
     item.addEventListener("click", async () => {
       item.disabled = true;
 
-      await attempt(
+      const ok = await attempt(
         () =>
-          inBinder ? removeCard(binder, key) : addCard(binder, pickerCard),
+          slots
+            ? placeInEmptyPockets(binder, [pickerCard])
+            : inBinder
+              ? removeCard(binder, key)
+              : addCard(binder, pickerCard),
         "Could not update the binder. Try again.",
       );
 
+      if (ok && slots) showToast(`Put in ${binder.name}.`);
       renderPicker();
     });
 
@@ -2482,6 +3225,8 @@ const deleteBinderButton = $("deleteBinder");
 
 const editor = {
   binder: null,
+  kind: "collection", // or "binder"
+  layout: "3x3", // binders: pockets per page
   color: BINDER_COLORS[0],
   icon: BINDER_ICONS[0],
   onSaved: null,
@@ -2533,17 +3278,33 @@ function refreshEditor() {
   });
 
   binderPreview.replaceChildren(createCover(editor));
+
+  // Binders: pockets per page
+  $("layoutSection").hidden = editor.kind !== "binder";
+  $("layoutChoices").replaceChildren(
+    ...LAYOUTS.map(([value, label]) =>
+      createChip(label, editor.layout === value, () => {
+        editor.layout = value;
+        refreshEditor();
+      }),
+    ),
+  );
+  $("layoutNote").hidden = !editor.binder;
 }
 
-// onSaved(binder) runs after a new binder is created
-function openBinderEditor(binder = null, onSaved = null) {
+// kind: "collection" or "binder" (for a new one).
+// onSaved(binder) runs after a new one is created.
+function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
   editor.binder = binder;
   editor.onSaved = onSaved;
+  editor.kind = binder ? binder.kind || "collection" : kind;
+  editor.layout = binder?.layout || "3x3";
   editor.color =
     binder?.color || BINDER_COLORS[binders.length % BINDER_COLORS.length];
-  editor.icon = binder?.icon || BINDER_ICONS[0];
+  editor.icon = binder?.icon || (editor.kind === "binder" ? "menu_book" : BINDER_ICONS[0]);
 
-  $("binderDialogTitle").textContent = binder ? "Edit binder" : "New binder";
+  const what = editor.kind === "binder" ? "binder" : "collection";
+  $("binderDialogTitle").textContent = binder ? `Edit ${what}` : `New ${what}`;
   binderNameInput.value = binder?.name || "";
   deleteBinderButton.hidden = !binder;
 
@@ -2558,6 +3319,8 @@ $("binderForm").addEventListener("submit", async (event) => {
     name: binderNameInput.value.trim(),
     color: editor.color,
     icon: editor.icon,
+    kind: editor.kind,
+    layout: editor.layout,
   };
 
   if (!fields.name) {
@@ -3305,7 +4068,13 @@ $("detailAdd").addEventListener("click", () => {
   if (detailCard) openPicker(detailCard);
 });
 
-$("newBinder").addEventListener("click", () => openBinderEditor());
+// + New: a collection (a list) or a binder (pages with pockets)
+$("newBinder").addEventListener("click", () => {
+  openCardMenu($("newBinder"), [
+    { label: "New collection", action: () => openBinderEditor(null, null, "collection") },
+    { label: "New binder (pages)", action: () => openBinderEditor(null, null, "binder") },
+  ]);
+});
 $("binderBack").addEventListener("click", () => showView("collection"));
 $("editBinder").addEventListener("click", () => {
   const binder = currentBinder();
