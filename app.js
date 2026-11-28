@@ -1,15 +1,55 @@
 // traq: Pokémon card tracker, powered by the free TCGdex API (https://tcgdex.dev).
-// Home = search (Japanese and English cards together), Collection = the cards you own.
+// Home = search (Japanese and English cards together), Collection = your binders,
+// Profile = account (Supabase), avatar, username and settings.
 
 const CONFIG = {
   apiBase: "https://api.tcgdex.net/v2",
   languages: ["ja", "en"], // searched together; each card shows a JA / EN badge
+
+  // Supabase project: Project Settings → API. The anon / publishable key is
+  // meant to be public; row level security (supabase/schema.sql) protects the data.
+  // Leave empty to run in guest mode only (everything saved on this device).
+  supabaseUrl: "https://supabase.com/dashboard/project/kkosnacbejakusymsddf",
+  supabaseKey: "sb_publishable_F5wIGrXsXhHEfx3zjO41xw_mfX1HTMr",
+
+  // Extra login buttons for providers turned on in Supabase → Authentication →
+  // Providers, e.g. ["google", "github", "discord"]. Email + password always works.
+  oauthProviders: [],
+
+  avatarBucket: "avatars",
 };
 
 const PAGE_SIZE = 30; // cards per language, per request
-const OWNED_KEY = "ownedCardsV2";
+const BINDERS_KEY = "bindersV1"; // guest binders on this device
+const OLD_OWNED_KEY = "ownedCardsV2"; // the single collection from before binders
 
-// ---------- Storage (localStorage can throw in private mode) ----------
+const BINDER_COLORS = [
+  "#2563eb",
+  "#7c3aed",
+  "#db2777",
+  "#dc2626",
+  "#ea580c",
+  "#ca8a04",
+  "#16a34a",
+  "#0891b2",
+  "#4b5563",
+];
+const BINDER_ICONS = [
+  "📘",
+  "⭐",
+  "🔥",
+  "💧",
+  "⚡",
+  "🌿",
+  "🐉",
+  "👻",
+  "🏆",
+  "💎",
+  "❤️",
+  "📦",
+];
+
+// ---------- Helpers ----------
 
 function storageGet(key) {
   try {
@@ -27,60 +67,365 @@ function storageSet(key, value) {
   }
 }
 
-// ---------- Owned cards ----------
-// Stored as small records (key: "<language>/<card id>") so the
-// collection works without any API call.
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
 
-function loadOwned() {
+  return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+    (
+      c ^
+      (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))
+    ).toString(16),
+  );
+}
+
+let toastTimer;
+
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.hidden = true), 3500);
+}
+
+// Runs a save/load; on failure logs it, shows a message and returns false
+async function attempt(action, failMessage) {
   try {
-    const data = JSON.parse(storageGet(OWNED_KEY) || "{}");
-    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
-  } catch {
-    return {};
+    await action();
+    return true;
+  } catch (error) {
+    console.error(error);
+    showToast(failMessage);
+    return false;
   }
 }
 
-let owned = loadOwned();
+// Supabase calls resolve to { data, error }: turn the error into a throw
+async function run(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
 
-const ownedKey = (card) => `${card.lang}/${card.id}`;
+// ---------- Supabase ----------
 
-function toggleOwned(card) {
-  const key = ownedKey(card);
+const sb =
+  CONFIG.supabaseUrl && CONFIG.supabaseKey && window.supabase
+    ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey)
+    : null;
 
-  if (owned[key]) {
-    delete owned[key];
-  } else {
-    owned[key] = {
-      id: card.id,
-      localId: card.localId,
-      name: card.name,
-      image: card.image,
-      lang: card.lang,
-      setName: card.setName,
-    };
+let user = null; // logged-in Supabase user, or null for guest
+let profile = null; // { username, avatar_url }
+
+const cloud = () => Boolean(sb && user);
+
+// ---------- Binders ----------
+// In memory: [{ id, name, color, icon, createdAt, cards: { "<lang>/<id>": card } }]
+// Guest: saved to localStorage. Logged in: saved to the Supabase database.
+
+let binders = [];
+
+const cardKey = (card) => `${card.lang}/${card.id}`;
+
+// The small record kept for each card, so binders work without any API call
+function cardRecord(card) {
+  return {
+    id: card.id,
+    localId: card.localId,
+    name: card.name,
+    image: card.image,
+    lang: card.lang,
+    setName: card.setName,
+  };
+}
+
+const isOwned = (card) => binders.some((binder) => binder.cards[cardKey(card)]);
+
+function loadLocalBinders() {
+  try {
+    const data = JSON.parse(storageGet(BINDERS_KEY) || "null");
+    if (Array.isArray(data)) return data;
+  } catch {
+    // fall through
   }
 
-  storageSet(OWNED_KEY, JSON.stringify(owned));
+  // First start after the binders update: the old collection becomes a binder
+  let old = {};
+  try {
+    old = JSON.parse(storageGet(OLD_OWNED_KEY) || "{}") || {};
+  } catch {
+    old = {};
+  }
+
+  const migrated = Object.keys(old).length
+    ? [
+        {
+          id: uuid(),
+          name: "My cards",
+          color: BINDER_COLORS[0],
+          icon: BINDER_ICONS[0],
+          createdAt: new Date().toISOString(),
+          cards: old,
+        },
+      ]
+    : [];
+
+  storageSet(BINDERS_KEY, JSON.stringify(migrated));
+  return migrated;
+}
+
+function saveLocal() {
+  if (!cloud()) storageSet(BINDERS_KEY, JSON.stringify(binders));
+}
+
+async function loadCloudBinders() {
+  const rows = await run(
+    sb
+      .from("binders")
+      .select(
+        "id, name, color, icon, created_at, binder_cards(card_key, card, added_at)",
+      )
+      .order("created_at"),
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    icon: row.icon,
+    createdAt: row.created_at,
+    cards: Object.fromEntries(
+      (row.binder_cards || [])
+        .sort((a, b) => a.added_at.localeCompare(b.added_at))
+        .map((item) => [item.card_key, item.card]),
+    ),
+  }));
+}
+
+// Moves guest binders into the account (upsert, so a retry can't duplicate)
+async function uploadBinders(list) {
+  await run(
+    sb.from("binders").upsert(
+      list.map((binder) => ({
+        id: binder.id,
+        user_id: user.id,
+        name: binder.name,
+        color: binder.color,
+        icon: binder.icon,
+        created_at: binder.createdAt,
+      })),
+    ),
+  );
+
+  const cards = list.flatMap((binder) =>
+    Object.entries(binder.cards).map(([key, card]) => ({
+      binder_id: binder.id,
+      user_id: user.id,
+      card_key: key,
+      card,
+    })),
+  );
+
+  if (cards.length) await run(sb.from("binder_cards").upsert(cards));
+}
+
+async function createBinder({ name, color, icon }) {
+  const binder = {
+    id: uuid(),
+    name,
+    color,
+    icon,
+    createdAt: new Date().toISOString(),
+    cards: {},
+  };
+
+  if (cloud()) {
+    await run(
+      sb.from("binders").insert({
+        id: binder.id,
+        user_id: user.id,
+        name,
+        color,
+        icon,
+        created_at: binder.createdAt,
+      }),
+    );
+  }
+
+  binders.push(binder);
+  saveLocal();
+  return binder;
+}
+
+async function updateBinder(binder, { name, color, icon }) {
+  if (cloud()) {
+    await run(
+      sb.from("binders").update({ name, color, icon }).eq("id", binder.id),
+    );
+  }
+
+  Object.assign(binder, { name, color, icon });
+  saveLocal();
+}
+
+async function deleteBinder(binder) {
+  // binder_cards rows go with it (on delete cascade)
+  if (cloud()) await run(sb.from("binders").delete().eq("id", binder.id));
+
+  binders = binders.filter((item) => item !== binder);
+  saveLocal();
+}
+
+async function addCard(binder, card) {
+  const key = cardKey(card);
+  const record = cardRecord(card);
+
+  if (cloud()) {
+    await run(
+      sb.from("binder_cards").upsert({
+        binder_id: binder.id,
+        user_id: user.id,
+        card_key: key,
+        card: record,
+      }),
+    );
+  }
+
+  binder.cards[key] = record;
+  saveLocal();
+}
+
+async function removeCard(binder, key) {
+  if (cloud()) {
+    await run(
+      sb
+        .from("binder_cards")
+        .delete()
+        .eq("binder_id", binder.id)
+        .eq("card_key", key),
+    );
+  }
+
+  delete binder.cards[key];
+  saveLocal();
+}
+
+// ---------- Profile data ----------
+
+async function loadProfile() {
+  const data = await run(
+    sb
+      .from("profiles")
+      .select("username, avatar_url")
+      .eq("id", user.id)
+      .maybeSingle(),
+  );
+
+  return data || { username: "", avatar_url: "" };
+}
+
+async function saveProfile(fields) {
+  await run(
+    sb.from("profiles").upsert({
+      id: user.id,
+      ...fields,
+      updated_at: new Date().toISOString(),
+    }),
+  );
+
+  profile = { ...profile, ...fields };
+}
+
+// Square-crops and shrinks a photo, so uploads are small and fast
+function resizeImage(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+
+    image.onload = () => {
+      const side = Math.min(image.naturalWidth, image.naturalHeight);
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+
+      canvas
+        .getContext("2d")
+        .drawImage(
+          image,
+          (image.naturalWidth - side) / 2,
+          (image.naturalHeight - side) / 2,
+          side,
+          side,
+          0,
+          0,
+          size,
+          size,
+        );
+
+      URL.revokeObjectURL(url);
+      canvas.toBlob(
+        (blob) =>
+          blob ? resolve(blob) : reject(new Error("Could not read image")),
+        "image/jpeg",
+        0.85,
+      );
+    };
+
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Could not read image"));
+    };
+
+    image.src = url;
+  });
+}
+
+async function uploadAvatar(file) {
+  const blob = await resizeImage(file);
+  const path = `${user.id}/avatar.jpg`;
+  const bucket = sb.storage.from(CONFIG.avatarBucket);
+
+  await run(
+    bucket.upload(path, blob, { upsert: true, contentType: "image/jpeg" }),
+  );
+
+  // ?v= makes browsers show the new picture instead of a cached one
+  const { publicUrl } = bucket.getPublicUrl(path).data;
+  await saveProfile({ avatar_url: `${publicUrl}?v=${Date.now()}` });
 }
 
 // ---------- DOM ----------
 
-const homeView = document.getElementById("homeView");
-const collectionView = document.getElementById("collectionView");
+const $ = (id) => document.getElementById(id);
+
+const views = {
+  home: $("homeView"),
+  collection: $("collectionView"),
+  binder: $("binderView"),
+  profile: $("profileView"),
+  settings: $("settingsView"),
+};
+
+// Which tab is highlighted for each view
+const tabOfView = {
+  home: "home",
+  collection: "collection",
+  binder: "collection",
+  profile: "profile",
+  settings: "profile",
+};
+
+const homeView = views.home;
 const tabBar = document.querySelector(".tab-bar");
 const tabs = document.querySelectorAll(".tab");
 
-const searchInput = document.getElementById("searchInput");
-const cardGrid = document.getElementById("cardGrid");
-const statusLine = document.getElementById("status");
-const loadMoreButton = document.getElementById("loadMore");
+const searchInput = $("searchInput");
+const cardGrid = $("cardGrid");
+const statusLine = $("status");
+const loadMoreButton = $("loadMore");
 
-const collectionGrid = document.getElementById("collectionGrid");
-const collectionCount = document.getElementById("collectionCount");
-const collectionMessage = document.getElementById("collectionMessage");
-
-const cardDialog = document.getElementById("cardDialog");
-const cardDetails = document.getElementById("cardDetails");
+const cardDialog = $("cardDialog");
+const cardDetails = $("cardDetails");
 
 // ---------- API ----------
 
@@ -101,7 +446,8 @@ function imageUrl(card, quality) {
 
 // ---------- Card element ----------
 
-function createCard(card, { collection = false } = {}) {
+// binder: when set, the card is shown inside that binder (button = Remove)
+function createCard(card, { binder = null } = {}) {
   const element = document.createElement("article");
   element.className = "card";
 
@@ -163,26 +509,38 @@ function createCard(card, { collection = false } = {}) {
   const ownedButton = document.createElement("button");
 
   const refreshOwnedButton = () => {
-    const isOwned = Boolean(owned[ownedKey(card)]);
+    if (binder) {
+      ownedButton.textContent = "Remove";
+      ownedButton.className = "";
+      return;
+    }
 
-    ownedButton.textContent = collection
-      ? "Remove"
-      : isOwned
-        ? "Owned ✓"
-        : "Add +";
-    ownedButton.className = isOwned && !collection ? "owned" : "";
+    const owned = isOwned(card);
+    ownedButton.textContent = owned ? "Owned ✓" : "Add +";
+    ownedButton.className = owned ? "owned" : "";
   };
 
   refreshOwnedButton();
+  element.refreshOwned = refreshOwnedButton; // called after binders change
 
-  ownedButton.addEventListener("click", () => {
-    toggleOwned(card);
+  ownedButton.addEventListener("click", async () => {
+    if (!binder) {
+      openPicker(card);
+      return;
+    }
 
-    if (collection) {
+    ownedButton.disabled = true;
+
+    const ok = await attempt(
+      () => removeCard(binder, cardKey(card)),
+      "Could not remove the card. Try again.",
+    );
+
+    if (ok) {
       element.remove();
-      updateCollectionInfo();
+      updateBinderInfo();
     } else {
-      refreshOwnedButton();
+      ownedButton.disabled = false;
     }
   });
 
@@ -191,6 +549,20 @@ function createCard(card, { collection = false } = {}) {
   element.appendChild(content);
 
   return element;
+}
+
+function refreshSearchCards() {
+  cardGrid.querySelectorAll(".card").forEach((card) => card.refreshOwned?.());
+}
+
+// Coloured square with the binder's icon
+function createCover(binder, size = "") {
+  const cover = document.createElement("div");
+  cover.className = `binder-cover ${size}`.trim();
+  cover.style.setProperty("--binder-color", binder.color || BINDER_COLORS[0]);
+  cover.textContent = binder.icon || BINDER_ICONS[0];
+  cover.setAttribute("aria-hidden", "true");
+  return cover;
 }
 
 // ---------- Home: search ----------
@@ -311,7 +683,9 @@ async function runSearch({ reset = true } = {}) {
         ? "Could not reach TCGdex. Check your connection."
         : "No cards found.";
     } else {
-      statusLine.textContent = failed ? "Some results could not be loaded." : "";
+      statusLine.textContent = failed
+        ? "Some results could not be loaded."
+        : "";
     }
   } finally {
     if (requestId === state.requestId) {
@@ -322,37 +696,530 @@ async function runSearch({ reset = true } = {}) {
   }
 }
 
-// ---------- Collection ----------
+// ---------- Collection: binder list ----------
 
-function updateCollectionInfo() {
-  const count = Object.keys(owned).length;
+const binderGrid = $("binderGrid");
+const collectionMessage = $("collectionMessage");
 
-  collectionCount.textContent = count
-    ? `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`
-    : "";
-
-  collectionMessage.textContent = count
-    ? ""
-    : "Your collection is empty. Add cards from Home.";
-}
+const countLabel = (count) =>
+  `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`;
 
 function renderCollection() {
-  collectionGrid.replaceChildren();
+  binderGrid.replaceChildren();
 
-  // Newest first
-  Object.values(owned)
-    .reverse()
-    .forEach((card) => {
-      collectionGrid.appendChild(createCard(card, { collection: true }));
-    });
+  binders.forEach((binder) => {
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "binder-tile";
 
-  updateCollectionInfo();
+    const name = document.createElement("div");
+    name.className = "binder-name";
+    name.textContent = binder.name;
+
+    const count = document.createElement("div");
+    count.className = "muted binder-count";
+    count.textContent = countLabel(Object.keys(binder.cards).length);
+
+    tile.append(createCover(binder), name, count);
+    tile.addEventListener("click", () => openBinder(binder));
+    binderGrid.appendChild(tile);
+  });
+
+  collectionMessage.textContent = binders.length
+    ? ""
+    : "No binders yet. Make one to start organising your cards.";
 }
 
-// ---------- Tabs ----------
+// ---------- One binder ----------
 
-const scrollPositions = { home: 0, collection: 0 };
+let openBinderId = null;
+
+const currentBinder = () =>
+  binders.find((binder) => binder.id === openBinderId);
+
+const binderCards = $("binderCards");
+const binderTitle = $("binderTitle");
+const binderCount = $("binderCount");
+const binderMessage = $("binderMessage");
+const binderHeadCover = $("binderHeadCover");
+
+function openBinder(binder) {
+  openBinderId = binder.id;
+  scrollPositions.binder = 0;
+  showView("binder");
+}
+
+function updateBinderInfo() {
+  const binder = currentBinder();
+  if (!binder) return;
+
+  const count = Object.keys(binder.cards).length;
+  binderCount.textContent = countLabel(count);
+  binderMessage.textContent = count
+    ? ""
+    : "This binder is empty. Add cards from Home.";
+}
+
+function renderBinder() {
+  const binder = currentBinder();
+
+  if (!binder) {
+    showView("collection");
+    return;
+  }
+
+  binderTitle.textContent = binder.name;
+  binderHeadCover.replaceChildren(createCover(binder, "small"));
+  binderCards.replaceChildren();
+
+  // Newest first
+  Object.values(binder.cards)
+    .reverse()
+    .forEach((card) => binderCards.appendChild(createCard(card, { binder })));
+
+  updateBinderInfo();
+}
+
+// ---------- Binder picker ("Add +" on a card) ----------
+
+const pickerDialog = $("pickerDialog");
+const pickerList = $("pickerList");
+let pickerCard = null;
+
+function openPicker(card) {
+  pickerCard = card;
+  $("pickerCardName").textContent = card.name || "";
+  renderPicker();
+  pickerDialog.showModal();
+}
+
+function renderPicker() {
+  pickerList.replaceChildren();
+
+  if (!binders.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No binders yet. Make one to put this card in.";
+    pickerList.appendChild(empty);
+    return;
+  }
+
+  const key = cardKey(pickerCard);
+
+  binders.forEach((binder) => {
+    const inBinder = Boolean(binder.cards[key]);
+
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "picker-item";
+    item.setAttribute("aria-pressed", String(inBinder));
+
+    const name = document.createElement("span");
+    name.className = "picker-name";
+    name.textContent = binder.name;
+
+    const check = document.createElement("span");
+    check.className = "picker-check";
+    check.textContent = inBinder ? "✓" : "+";
+
+    item.append(createCover(binder, "small"), name, check);
+
+    item.addEventListener("click", async () => {
+      item.disabled = true;
+
+      await attempt(
+        () =>
+          inBinder ? removeCard(binder, key) : addCard(binder, pickerCard),
+        "Could not update the binder. Try again.",
+      );
+
+      renderPicker();
+    });
+
+    pickerList.appendChild(item);
+  });
+}
+
+// ---------- Binder editor (new / edit / delete) ----------
+
+const binderDialog = $("binderDialog");
+const binderNameInput = $("binderName");
+const binderPreview = $("binderPreview");
+const colorChoices = $("colorChoices");
+const iconChoices = $("iconChoices");
+const deleteBinderButton = $("deleteBinder");
+
+const editor = {
+  binder: null,
+  color: BINDER_COLORS[0],
+  icon: BINDER_ICONS[0],
+  onSaved: null,
+};
+
+function buildChoices() {
+  BINDER_COLORS.forEach((color) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "swatch";
+    button.dataset.value = color;
+    button.style.background = color;
+    button.setAttribute("aria-label", `Colour ${color}`);
+    button.addEventListener("click", () => {
+      editor.color = color;
+      refreshEditor();
+    });
+    colorChoices.appendChild(button);
+  });
+
+  BINDER_ICONS.forEach((icon) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-choice";
+    button.dataset.value = icon;
+    button.textContent = icon;
+    button.setAttribute("aria-label", `Icon ${icon}`);
+    button.addEventListener("click", () => {
+      editor.icon = icon;
+      refreshEditor();
+    });
+    iconChoices.appendChild(button);
+  });
+}
+
+function refreshEditor() {
+  colorChoices.querySelectorAll("button").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.value === editor.color),
+    );
+  });
+
+  iconChoices.querySelectorAll("button").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.value === editor.icon),
+    );
+  });
+
+  binderPreview.replaceChildren(createCover(editor));
+}
+
+// onSaved(binder) runs after a new binder is created
+function openBinderEditor(binder = null, onSaved = null) {
+  editor.binder = binder;
+  editor.onSaved = onSaved;
+  editor.color =
+    binder?.color || BINDER_COLORS[binders.length % BINDER_COLORS.length];
+  editor.icon = binder?.icon || BINDER_ICONS[0];
+
+  $("binderDialogTitle").textContent = binder ? "Edit binder" : "New binder";
+  binderNameInput.value = binder?.name || "";
+  deleteBinderButton.hidden = !binder;
+
+  refreshEditor();
+  binderDialog.showModal();
+}
+
+$("binderForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const fields = {
+    name: binderNameInput.value.trim(),
+    color: editor.color,
+    icon: editor.icon,
+  };
+
+  if (!fields.name) {
+    binderNameInput.focus();
+    return;
+  }
+
+  const { binder, onSaved } = editor;
+  let created = null;
+
+  const ok = await attempt(async () => {
+    if (binder) {
+      await updateBinder(binder, fields);
+    } else {
+      created = await createBinder(fields);
+    }
+  }, "Could not save the binder. Try again.");
+
+  if (!ok) return;
+
+  binderDialog.close();
+  if (created && onSaved) await onSaved(created);
+  renderCurrentView();
+});
+
+deleteBinderButton.addEventListener("click", async () => {
+  const { binder } = editor;
+  if (!binder) return;
+
+  const count = Object.keys(binder.cards).length;
+  const question = count
+    ? `Delete "${binder.name}" and the ${countLabel(count)} in it?`
+    : `Delete "${binder.name}"?`;
+
+  if (!confirm(question)) return;
+
+  const ok = await attempt(
+    () => deleteBinder(binder),
+    "Could not delete the binder.",
+  );
+  if (!ok) return;
+
+  binderDialog.close();
+  if (currentView === "binder") {
+    showView("collection");
+  } else {
+    renderCurrentView();
+  }
+});
+
+// ---------- Profile ----------
+
+const avatarButton = $("avatarButton");
+const avatarInput = $("avatarInput");
+const usernameForm = $("usernameForm");
+const usernameInput = $("usernameInput");
+const signInForm = $("signInForm");
+const authMessage = $("authMessage");
+
+function renderAvatar(image, placeholder) {
+  const url = profile?.avatar_url;
+  image.hidden = !url;
+  placeholder.hidden = Boolean(url);
+  if (url && image.src !== url) image.src = url;
+}
+
+function renderProfile() {
+  renderAvatar($("avatarImage"), $("avatarPlaceholder"));
+  $("avatarEditBadge").hidden = !user;
+
+  $("profileName").textContent = user
+    ? profile?.username || user.email?.split("@")[0] || "Trainer"
+    : "Guest";
+
+  $("profileEmail").textContent = user ? user.email || "" : "Not logged in";
+
+  usernameForm.hidden = !user;
+  if (user && document.activeElement !== usernameInput) {
+    usernameInput.value = profile?.username || "";
+  }
+
+  signInForm.hidden = Boolean(user) || !sb;
+  $("signOutButton").hidden = !user;
+
+  if (!sb) {
+    authMessage.textContent =
+      "Accounts aren't set up yet. Your binders are saved on this device.";
+  } else if (authMessage.dataset.sticky !== "true") {
+    authMessage.textContent = "";
+  }
+}
+
+// Small avatar on the Profile tab
+function renderTabAvatar() {
+  renderAvatar($("tabAvatar"), $("tabProfileIcon"));
+}
+
+function setAuthMessage(text) {
+  authMessage.textContent = text;
+  authMessage.dataset.sticky = text ? "true" : "false";
+}
+
+function buildOauthButtons() {
+  const holder = $("oauthButtons");
+  if (!sb) return;
+
+  CONFIG.oauthProviders.forEach((provider) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button";
+    button.textContent = `Continue with ${provider[0].toUpperCase()}${provider.slice(1)}`;
+    button.addEventListener("click", async () => {
+      const { error } = await sb.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: appUrl() },
+      });
+      if (error) setAuthMessage(error.message);
+    });
+    holder.appendChild(button);
+  });
+}
+
+const appUrl = () => location.href.split("#")[0].split("?")[0];
+
+async function withBusy(form, action) {
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    await action();
+  } finally {
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
+signInForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  withBusy(signInForm, async () => {
+    setAuthMessage("Logging in...");
+
+    const { error } = await sb.auth.signInWithPassword({
+      email: $("emailInput").value.trim(),
+      password: $("passwordInput").value,
+    });
+
+    setAuthMessage(error ? error.message : "");
+    if (!error) $("passwordInput").value = "";
+  });
+});
+
+$("signUpButton").addEventListener("click", () => {
+  if (!signInForm.reportValidity()) return;
+
+  withBusy(signInForm, async () => {
+    setAuthMessage("Creating account...");
+
+    const { data, error } = await sb.auth.signUp({
+      email: $("emailInput").value.trim(),
+      password: $("passwordInput").value,
+      options: { emailRedirectTo: appUrl() },
+    });
+
+    if (error) {
+      setAuthMessage(error.message);
+    } else if (!data.session) {
+      setAuthMessage(
+        "Check your email and tap the link to finish creating your account.",
+      );
+    } else {
+      setAuthMessage("");
+    }
+  });
+});
+
+$("signOutButton").addEventListener("click", async () => {
+  const { error } = await sb.auth.signOut();
+  if (error) showToast(error.message);
+});
+
+usernameForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const username = usernameInput.value.trim();
+
+  withBusy(usernameForm, async () => {
+    try {
+      await saveProfile({ username });
+      showToast("Username saved.");
+      renderProfile();
+    } catch (error) {
+      console.error(error);
+      // 23505 = unique constraint: someone else has this name
+      showToast(
+        error.code === "23505"
+          ? "That username is taken."
+          : "Could not save the username.",
+      );
+    }
+  });
+});
+
+avatarButton.addEventListener("click", () => {
+  if (!user) {
+    showToast("Log in to add a profile picture.");
+    return;
+  }
+  avatarInput.click();
+});
+
+avatarInput.addEventListener("change", async () => {
+  const file = avatarInput.files?.[0];
+  avatarInput.value = ""; // lets the same file be picked again
+  if (!file) return;
+
+  avatarButton.classList.add("busy");
+  const ok = await attempt(
+    () => uploadAvatar(file),
+    "Could not upload the picture.",
+  );
+  avatarButton.classList.remove("busy");
+
+  if (ok) {
+    renderProfile();
+    renderTabAvatar();
+  }
+});
+
+// ---------- Logging in / out ----------
+
+let authVersion = 0;
+
+async function setUser(newUser) {
+  const changed = (newUser?.id || null) !== (user?.id || null);
+  user = newUser;
+
+  if (!changed) {
+    renderProfile();
+    return;
+  }
+
+  const version = ++authVersion;
+
+  if (user) {
+    // Guest binders on this device move into the account
+    const guest = loadLocalBinders();
+
+    try {
+      if (guest.length) {
+        await uploadBinders(guest);
+        storageSet(BINDERS_KEY, "[]");
+      }
+
+      const [loadedBinders, loadedProfile] = await Promise.all([
+        loadCloudBinders(),
+        loadProfile(),
+      ]);
+
+      if (version !== authVersion) return;
+      binders = loadedBinders;
+      profile = loadedProfile;
+    } catch (error) {
+      console.error(error);
+      if (version !== authVersion) return;
+      binders = [];
+      profile = { username: "", avatar_url: "" };
+      showToast("Could not load your account data. Check your connection.");
+    }
+  } else {
+    profile = null;
+    binders = loadLocalBinders();
+  }
+
+  setAuthMessage("");
+  renderTabAvatar();
+  refreshSearchCards();
+  renderCurrentView();
+}
+
+// ---------- Tabs / views ----------
+
+const scrollPositions = {
+  home: 0,
+  collection: 0,
+  binder: 0,
+  profile: 0,
+  settings: 0,
+};
 let currentView = "home";
+
+function renderCurrentView() {
+  if (currentView === "collection") renderCollection();
+  if (currentView === "binder") renderBinder();
+  if (currentView === "profile") renderProfile();
+}
 
 function showView(name) {
   if (name === currentView) return;
@@ -360,13 +1227,15 @@ function showView(name) {
   scrollPositions[currentView] = window.scrollY;
   currentView = name;
 
-  homeView.hidden = name !== "home";
-  collectionView.hidden = name !== "collection";
+  Object.entries(views).forEach(([key, view]) => {
+    view.hidden = key !== name;
+  });
 
-  tabBar.dataset.active = name; // slides the highlight under the active tab
+  const tabName = tabOfView[name];
+  tabBar.dataset.active = tabName; // slides the highlight under the active tab
 
   tabs.forEach((tab) => {
-    const active = tab.dataset.view === name;
+    const active = tab.dataset.view === tabName;
 
     tab.classList.toggle("active", active);
 
@@ -377,9 +1246,9 @@ function showView(name) {
     }
   });
 
-  if (name === "collection") renderCollection();
+  renderCurrentView();
 
-  window.scrollTo(0, scrollPositions[name]);
+  window.scrollTo(0, scrollPositions[name] || 0);
 }
 
 // ---------- Card details ----------
@@ -510,6 +1379,40 @@ tabs.forEach((tab) => {
   tab.addEventListener("click", () => showView(tab.dataset.view));
 });
 
-document.getElementById("closeDialog").addEventListener("click", () => {
-  cardDialog.close();
+$("closeDialog").addEventListener("click", () => cardDialog.close());
+
+$("newBinder").addEventListener("click", () => openBinderEditor());
+$("binderBack").addEventListener("click", () => showView("collection"));
+$("editBinder").addEventListener("click", () => {
+  const binder = currentBinder();
+  if (binder) openBinderEditor(binder);
 });
+$("cancelBinder").addEventListener("click", () => binderDialog.close());
+
+$("pickerDone").addEventListener("click", () => pickerDialog.close());
+$("pickerNew").addEventListener("click", () => {
+  // New binder from the picker: the card goes straight into it
+  openBinderEditor(null, async (binder) => {
+    await attempt(() => addCard(binder, pickerCard), "Could not add the card.");
+    renderPicker();
+  });
+});
+pickerDialog.addEventListener("close", refreshSearchCards);
+
+$("openSettings").addEventListener("click", () => showView("settings"));
+$("settingsBack").addEventListener("click", () => showView("profile"));
+
+// ---------- Start ----------
+
+buildChoices();
+buildOauthButtons();
+binders = loadLocalBinders();
+renderTabAvatar();
+
+if (sb) {
+  // Fires once at start (saved session or none) and on every log in / out.
+  // Supabase calls must not run inside this callback, hence the setTimeout.
+  sb.auth.onAuthStateChange((_event, session) => {
+    setTimeout(() => setUser(session?.user || null), 0);
+  });
+}

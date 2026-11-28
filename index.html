@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- Change the ?v= number after editing these files, so phones fetch the new version -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=3" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=4" />
   </head>
 
   <body>
@@ -60,16 +60,125 @@
         </button>
       </section>
 
-      <!-- Collection -->
+      <!-- Collection: the list of binders -->
       <section id="collectionView" class="view" hidden>
-        <div class="collection-head">
-          <h2>Collection</h2>
-          <span id="collectionCount" class="muted"></span>
+        <div class="page-head">
+          <h2 class="page-title-grow">Collection</h2>
+          <button id="newBinder" class="pill-button" type="button">
+            + New binder
+          </button>
         </div>
 
-        <div id="collectionGrid" class="card-grid"></div>
+        <div id="binderGrid" class="binder-grid"></div>
 
         <p id="collectionMessage" class="status"></p>
+      </section>
+
+      <!-- One binder and its cards -->
+      <section id="binderView" class="view" hidden>
+        <div class="page-head">
+          <button id="binderBack" class="back-button" type="button" aria-label="Back to collection">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <div class="binder-heading">
+            <div id="binderHeadCover"></div>
+            <div class="binder-heading-text">
+              <h2 id="binderTitle"></h2>
+              <span id="binderCount" class="muted"></span>
+            </div>
+          </div>
+          <button id="editBinder" class="pill-button" type="button">Edit</button>
+        </div>
+
+        <div id="binderCards" class="card-grid"></div>
+
+        <p id="binderMessage" class="status"></p>
+      </section>
+
+      <!-- Profile -->
+      <section id="profileView" class="view" hidden>
+        <div class="page-head">
+          <h2 class="page-title-grow">Profile</h2>
+        </div>
+
+        <div class="profile-card">
+          <button id="avatarButton" class="avatar avatar-large" type="button" aria-label="Change profile picture">
+            <img id="avatarImage" alt="" hidden />
+            <svg id="avatarPlaceholder" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21a8 8 0 0 1 16 0" />
+            </svg>
+            <span id="avatarEditBadge" class="avatar-badge" hidden>Edit</span>
+          </button>
+          <input id="avatarInput" type="file" accept="image/*" hidden />
+
+          <div id="profileName" class="profile-name">Guest</div>
+          <div id="profileEmail" class="muted">Not logged in</div>
+        </div>
+
+        <!-- Logged in: change username -->
+        <form id="usernameForm" class="panel" hidden>
+          <label class="field">
+            <span>Username</span>
+            <input
+              id="usernameInput"
+              type="text"
+              minlength="2"
+              maxlength="24"
+              pattern="[A-Za-z0-9_.\-]+"
+              title="2 to 24 letters, numbers, _ . or -"
+              autocomplete="username"
+              autocapitalize="off"
+              spellcheck="false"
+              required
+            />
+          </label>
+          <button class="primary-button" type="submit">Save username</button>
+        </form>
+
+        <!-- Logged out: log in or create an account -->
+        <form id="signInForm" class="panel" hidden>
+          <p class="muted panel-note">
+            Log in to keep your binders and profile in sync on all your devices.
+          </p>
+          <label class="field">
+            <span>Email</span>
+            <input id="emailInput" type="email" autocomplete="email" required />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input id="passwordInput" type="password" minlength="6" autocomplete="current-password" required />
+          </label>
+          <button class="primary-button" type="submit">Log in</button>
+          <button id="signUpButton" class="secondary-button" type="button">
+            Create account
+          </button>
+          <div id="oauthButtons" class="oauth-buttons"></div>
+        </form>
+
+        <p id="authMessage" class="status" role="status"></p>
+
+        <div class="menu-list">
+          <button id="openSettings" class="menu-item" type="button">
+            <span>Settings</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+          </button>
+          <button id="signOutButton" class="menu-item danger" type="button" hidden>
+            <span>Log out</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Settings (empty for now) -->
+      <section id="settingsView" class="view" hidden>
+        <div class="page-head">
+          <button id="settingsBack" class="back-button" type="button" aria-label="Back to profile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 class="page-title-grow">Settings</h2>
+        </div>
+
+        <p class="status">No settings yet.</p>
       </section>
     </main>
 
@@ -89,6 +198,15 @@
         </svg>
         <span>Collection</span>
       </button>
+
+      <button class="tab" type="button" data-view="profile">
+        <img id="tabAvatar" class="tab-avatar" alt="" hidden />
+        <svg id="tabProfileIcon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+        <span>Profile</span>
+      </button>
     </nav>
 
     <dialog id="cardDialog">
@@ -98,6 +216,48 @@
       </div>
     </dialog>
 
-    <script src="./app.js?v=3" defer></script>
+    <!-- Pick which binders a card goes in -->
+    <dialog id="pickerDialog" class="small-dialog">
+      <h2 class="dialog-title">Add to binder</h2>
+      <p id="pickerCardName" class="muted"></p>
+      <div id="pickerList" class="picker-list"></div>
+      <div class="detail-actions">
+        <button id="pickerNew" class="secondary-button" type="button">+ New binder</button>
+        <button id="pickerDone" class="primary-button" type="button">Done</button>
+      </div>
+    </dialog>
+
+    <!-- Create / edit a binder -->
+    <dialog id="binderDialog" class="small-dialog">
+      <form id="binderForm">
+        <div class="binder-dialog-head">
+          <div id="binderPreview"></div>
+          <h2 id="binderDialogTitle" class="dialog-title">New binder</h2>
+        </div>
+
+        <label class="field">
+          <span>Name</span>
+          <input id="binderName" type="text" maxlength="40" required />
+        </label>
+
+        <div class="field-label">Color</div>
+        <div id="colorChoices" class="choices"></div>
+
+        <div class="field-label">Icon</div>
+        <div id="iconChoices" class="choices"></div>
+
+        <div class="detail-actions">
+          <button id="deleteBinder" class="danger-button" type="button" hidden>Delete</button>
+          <button id="cancelBinder" class="secondary-button" type="button">Cancel</button>
+          <button class="primary-button" type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="alert" hidden></div>
+
+    <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+    <script src="./app.js?v=4" defer></script>
   </body>
 </html>
