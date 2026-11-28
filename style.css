@@ -10,11 +10,21 @@
   --tab-height: 64px;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   background: #111827;
   color: #f9fafb;
   font-family: system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* No scrolling of the page behind the open card dialog */
+body:has(dialog[open]) {
+  overflow: hidden;
 }
 
 button,
@@ -24,16 +34,19 @@ input {
 
 button {
   cursor: pointer;
+  touch-action: manipulation; /* no double-tap zoom delay */
 }
 
 main {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0
+    max(16px, env(safe-area-inset-left));
 }
 
 /* Each view fills the screen above the tab bar */
 .view {
+  min-height: 100vh;
   min-height: 100dvh;
   padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 24px);
 }
@@ -61,7 +74,7 @@ main {
   width: 100%;
   max-width: 560px;
   margin: 0 auto;
-  padding: 16px 0 12px;
+  padding: calc(16px + env(safe-area-inset-top)) 0 12px;
   background: #111827;
 }
 
@@ -107,7 +120,7 @@ input:focus {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 24px 0 16px;
+  padding: calc(24px + env(safe-area-inset-top)) 0 16px;
 }
 
 .collection-head h1 {
@@ -129,6 +142,8 @@ input:focus {
 }
 
 .card {
+  display: flex;
+  flex-direction: column;
   background: #1f2937;
   border: 1px solid #374151;
   border-radius: 12px;
@@ -137,6 +152,7 @@ input:focus {
 }
 
 .card-image {
+  flex: none;
   width: 100%;
   aspect-ratio: 2.5 / 3.5;
   object-fit: contain;
@@ -145,6 +161,7 @@ input:focus {
 }
 
 .image-placeholder {
+  flex: none;
   width: 100%;
   aspect-ratio: 2.5 / 3.5;
   display: grid;
@@ -156,6 +173,9 @@ input:focus {
 }
 
 .card-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   padding: 12px;
 }
 
@@ -167,24 +187,27 @@ input:focus {
 
 .card-meta {
   color: #9ca3af;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
+/* Buttons stay at the bottom, so cards in a row line up */
 .card-actions {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: auto;
+  padding-top: 12px;
 }
 
 .card-actions button {
   flex: 1;
+  min-height: 44px;
   padding: 8px 6px;
   border: 1px solid #4b5563;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #374151;
   color: white;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .card-actions button.owned {
@@ -193,7 +216,8 @@ input:focus {
 }
 
 .primary-button {
-  padding: 11px 18px;
+  min-height: 46px;
+  padding: 11px 20px;
   border: 0;
   border-radius: 8px;
   background: #2563eb;
@@ -257,12 +281,14 @@ input:focus {
 dialog {
   width: min(600px, calc(100% - 24px));
   max-height: 85vh;
+  max-height: 85dvh;
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid #4b5563;
   border-radius: 14px;
   background: #1f2937;
   color: white;
-  padding: 22px;
+  padding: 22px 22px 0;
 }
 
 dialog::backdrop {
@@ -289,23 +315,53 @@ dialog::backdrop {
   min-width: 110px;
 }
 
+/* Close button stays visible however long the card text is */
 .detail-actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   gap: 10px;
-  margin-top: 20px;
+  margin-top: 12px;
+  padding: 12px 0 22px;
+  background: #1f2937;
 }
 
 .detail-actions button {
   flex: 1;
+  min-height: 48px;
 }
 
-@media (max-width: 650px) {
-  main {
-    padding: 0 12px;
-  }
+/* ---------- Phones ---------- */
 
+@media (max-width: 650px) {
   .card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+
+  /* The dialog becomes a full-screen sheet */
+  dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: calc(20px + env(safe-area-inset-top)) 16px 0;
+  }
+
+  .detail-actions {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  /* Label above value: easier to read on a narrow screen */
+  .detail-row strong {
+    display: block;
+    min-width: 0;
+    margin-bottom: 2px;
+    font-size: 13px;
   }
 }
