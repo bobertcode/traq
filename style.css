@@ -30,6 +30,8 @@ body:has(dialog[open]) {
 button,
 input {
   font: inherit;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 button {
