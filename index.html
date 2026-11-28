@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.010" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.011" />
   </head>
 
   <body>
@@ -66,6 +66,12 @@
               <circle cx="18" cy="18" r="2" />
             </svg>
             <span class="filter-badge" hidden></span>
+          </button>
+          <button id="selectButton" class="filter-button" type="button" aria-label="Select cards">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="4" />
+              <path d="m8.5 12 2.5 2.5 4.5-5" />
+            </svg>
           </button>
         </div>
 
@@ -312,12 +318,20 @@
       </div>
     </dialog>
 
+    <!-- Shown while selecting search results -->
+    <div id="selectionBar" class="selection-bar" hidden>
+      <button id="selectionCancel" class="selection-close" type="button" aria-label="Stop selecting">×</button>
+      <span id="selectionCount" class="selection-count">Tap cards to select</span>
+      <button id="selectionAll" class="pill-button" type="button">Select all</button>
+      <button id="selectionAdd" class="primary-button" type="button" disabled>Add to binder</button>
+    </div>
+
     <!-- The ⋯ menu on a card in a binder -->
     <div id="cardMenu" class="card-menu" role="menu" hidden></div>
 
     <!-- Pick which binders a card goes in -->
     <dialog id="pickerDialog" class="small-dialog">
-      <h2 class="dialog-title">Add to binder</h2>
+      <h2 id="pickerTitle" class="dialog-title">Add to binder</h2>
       <p id="pickerCardName" class="muted"></p>
       <div id="pickerList" class="picker-list"></div>
       <div class="detail-actions">
@@ -371,6 +385,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.010" defer></script>
+    <script src="./app.js?v=0.00.011" defer></script>
   </body>
 </html>

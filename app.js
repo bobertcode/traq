@@ -316,6 +316,33 @@ async function addCard(binder, card) {
   saveLocal();
 }
 
+// Adds many cards at once (one database request). Cards already in the
+// binder are left as they are. Returns how many were added.
+async function addCards(binder, cards) {
+  const records = cards
+    .filter((card) => !binder.cards[cardKey(card)])
+    .map((card) => [cardKey(card), cardRecord(card)]);
+
+  if (!records.length) return 0;
+
+  if (cloud()) {
+    await run(
+      sb.from("binder_cards").upsert(
+        records.map(([key, card]) => ({
+          binder_id: binder.id,
+          user_id: user.id,
+          card_key: key,
+          card,
+        })),
+      ),
+    );
+  }
+
+  records.forEach(([key, card]) => (binder.cards[key] = card));
+  saveLocal();
+  return records.length;
+}
+
 // Collected or not (stored inside the card record, so no database change needed)
 const setCardOwned = (binder, key, owned) => updateCardRecord(binder, key, { owned });
 
@@ -491,10 +518,24 @@ function createCard(card, { binder = null } = {}) {
   title.className = "card-title";
   title.textContent = card.name || "Unknown card";
 
-  const number = card.localId ? `#${card.localId}` : "";
+  // Line 1: set. Line 2: "20/189 · Holo" (the version is known for binder cards)
   const meta = document.createElement("div");
   meta.className = "card-meta";
-  meta.textContent = [setNameOf(card), number].filter(Boolean).join(" · ");
+
+  const setLine = document.createElement("span");
+  setLine.textContent = setNameOf(card);
+
+  const numberLine = document.createElement("span");
+  const refreshNumberLine = () => {
+    const record = binder?.cards[cardKey(card)] || card;
+    const variant = variantOf(record);
+    numberLine.textContent = [numberLabel(card), variant && VARIANT_NAMES[variant]]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  refreshNumberLine();
+
+  meta.append(setLine, numberLine);
 
   const actions = document.createElement("div");
   actions.className = "card-actions";
@@ -546,7 +587,28 @@ function createCard(card, { binder = null } = {}) {
     moreButton.textContent = "⋯";
     moreButton.setAttribute("aria-label", "More");
     moreButton.addEventListener("click", () => {
+      // Exists in more than one version: choose which one you have
+      const record = binder.cards[key] || card;
+      const versions =
+        record.variants?.length > 1
+          ? [
+              { heading: "Version" },
+              ...record.variants.map((variant) => ({
+                label: `${VARIANT_NAMES[variant]}${variantOf(record) === variant ? " ✓" : ""}`,
+                action: async () => {
+                  const ok = await attempt(
+                    () => updateCardRecord(binder, key, { variant }),
+                    "Could not save. Try again.",
+                  );
+                  if (ok) refreshNumberLine();
+                },
+              })),
+              { heading: "" },
+            ]
+          : [];
+
       openCardMenu(moreButton, [
+        ...versions,
         {
           label: binder.cards[key]?.owned ? "Mark as not collected" : "Mark as collected",
           action: toggleCollected,
@@ -569,18 +631,30 @@ function createCard(card, { binder = null } = {}) {
     });
 
     actions.append(detailsButton, moreButton);
+    element.classList.add("in-binder");
   } else {
     ownedButton.addEventListener("click", () => openPicker(card));
     actions.append(ownedButton);
+
+    // Search results can be selected (tick in the corner)
+    const tick = document.createElement("span");
+    tick.className = "select-tick";
+    tick.setAttribute("aria-hidden", "true");
+    element.appendChild(tick);
+
+    element.refreshSelected = () =>
+      element.classList.toggle("selected", selection.cards.has(key));
+    element.refreshSelected();
   }
 
   content.append(title, meta, actions);
   element.appendChild(content);
 
   addCardGestures(element, {
-    onTap: () => openCardDetails(card),
-    // Tap and hold inside a binder: collected <-> not collected
-    onHold: binder ? toggleCollected : null,
+    // While selecting, a tap selects / unselects instead of opening details
+    onTap: () => (!binder && selection.active ? toggleSelected(card) : openCardDetails(card)),
+    // Hold: in a binder = collected <-> not collected; in search = start selecting
+    onHold: binder ? toggleCollected : () => startSelecting(card),
   });
 
   return element;
@@ -595,11 +669,20 @@ function closeCardMenu() {
   cardMenu.replaceChildren();
 }
 
-// items: [{ label, action, danger }] — shown next to the anchor button
+// items: [{ label, action, danger }] or { heading } (a small title, or a
+// divider line when empty) — shown next to the anchor button
 function openCardMenu(anchor, items) {
   closeCardMenu();
 
-  items.forEach(({ label, action, danger }) => {
+  items.forEach(({ label, action, danger, heading }) => {
+    if (heading !== undefined) {
+      const title = document.createElement("div");
+      title.className = heading ? "menu-heading" : "menu-divider";
+      title.textContent = heading;
+      cardMenu.appendChild(title);
+      return;
+    }
+
     const item = document.createElement("button");
     item.type = "button";
     item.role = "menuitem";
@@ -724,7 +807,10 @@ function loadSets(language) {
     .then((list) => {
       // The list is oldest first, so the index is the release order
       setMaps[language] = new Map(
-        list.map((set, index) => [set.id, { name: set.name, order: index }]),
+        list.map((set, index) => [
+          set.id,
+          { name: set.name, order: index, official: set.cardCount?.official },
+        ]),
       );
     })
     .catch((error) => {
@@ -747,6 +833,26 @@ const setNameOf = (card) =>
 
 const setOrderOf = (card) =>
   setMaps[card.lang]?.get(setIdOf(card))?.order ?? Number.MAX_SAFE_INTEGER;
+
+// "20/189" like printed on the card (just "SWSH075" for promo-style numbers)
+function numberLabel(card) {
+  if (!card.localId) return "";
+  const official = setMaps[card.lang]?.get(setIdOf(card))?.official;
+  return official && /^\d+$/.test(card.localId)
+    ? `${card.localId}/${official}`
+    : `#${card.localId}`;
+}
+
+// Holo versions. card.variants = the versions this card exists in,
+// card.variant = the one you have (when there's a choice)
+const VARIANT_NAMES = { normal: "Non-holo", holo: "Holo", reverse: "Reverse holo" };
+
+// From TCGdex's { normal, holo, reverse, ... } to ["normal", "reverse"]
+const variantList = (variants) =>
+  Object.keys(VARIANT_NAMES).filter((name) => variants?.[name]);
+
+const variantOf = (card) =>
+  card.variants?.includes(card.variant) ? card.variant : card.variants?.[0];
 
 // Array of types ([] for trainers / energy), or null while not known yet
 const typesOf = (card) =>
@@ -1112,10 +1218,12 @@ async function runSearch() {
   const query = searchInput.value.trim();
 
   // A new search starts without the set filter (sets differ per search)
+  // and without selected cards
   if (query !== searchData.query) {
     filtersFor("search").sets = [];
     saveFilters();
     updateFilterBadges();
+    if (selection.active) setSelecting(false);
   }
 
   searchData.query = query;
@@ -1244,6 +1352,8 @@ function showMoreSearchResults() {
   const left = searchData.shownList.length - searchData.shown;
   loadMoreButton.hidden = left <= 0;
   loadMoreButton.textContent = `Load more (${left.toLocaleString()} left)`;
+
+  if (selection.active) refreshSelection();
 }
 
 // ---------- Collection: binder list ----------
@@ -1335,10 +1445,16 @@ function renderBinder() {
   updateFilterBadges();
   renderBinderCards();
 
-  // Set names and types for sorting / filtering, if any are missing
-  CONFIG.languages.forEach((language) =>
-    loadSets(language).then(() => enrichBinder(binder)),
-  );
+  // Set list (names, "20/189") on first visit: show the numbers once loaded.
+  // Then look up types and versions of cards that don't have them yet.
+  const setsMissing = CONFIG.languages.some((language) => !setMaps[language]);
+
+  Promise.all(CONFIG.languages.map(loadSets)).then(() => {
+    if (setsMissing && currentView === "binder" && openBinderId === binder.id) {
+      renderBinderCards();
+    }
+    enrichBinder(binder);
+  });
 }
 
 function renderBinderCards() {
@@ -1373,7 +1489,9 @@ const enriching = new Set();
 
 async function enrichBinder(binder) {
   const missing = Object.entries(binder.cards).filter(
-    ([key, card]) => !Array.isArray(card.types) && !enriching.has(`${binder.id}|${key}`),
+    ([key, card]) =>
+      (!Array.isArray(card.types) || !Array.isArray(card.variants)) &&
+      !enriching.has(`${binder.id}|${key}`),
   );
   if (!missing.length) return;
 
@@ -1389,6 +1507,7 @@ async function enrichBinder(binder) {
       );
       await updateCardRecord(binder, key, {
         types: full.types || [],
+        variants: variantList(full.variants),
         setName: full.set?.name || card.setName || "",
       });
       changed = true;
@@ -1404,17 +1523,101 @@ async function enrichBinder(binder) {
   }
 }
 
-// ---------- Binder picker ("Add +" on a card) ----------
+// ---------- Selecting several search results ----------
+// Hold a card (or tap Select) to start; tap cards to tick them; then
+// "Add to binder" puts them all in one binder.
+
+const selection = { active: false, cards: new Map() }; // key -> card
+const selectionBar = $("selectionBar");
+
+function setSelecting(active) {
+  selection.active = active;
+  if (!active) selection.cards.clear();
+  document.body.classList.toggle("selecting", active);
+  selectionBar.hidden = !active;
+  $("selectButton").classList.toggle("active", active);
+  refreshSelection();
+}
+
+function startSelecting(card) {
+  if (!selection.active) setSelecting(true);
+  navigator.vibrate?.(15);
+  if (card && !selection.cards.has(cardKey(card))) toggleSelected(card);
+}
+
+function toggleSelected(card) {
+  const key = cardKey(card);
+  if (selection.cards.has(key)) selection.cards.delete(key);
+  else selection.cards.set(key, card);
+  refreshSelection();
+}
+
+function refreshSelection() {
+  cardGrid.querySelectorAll(".card").forEach((card) => card.refreshSelected?.());
+
+  const count = selection.cards.size;
+  $("selectionCount").textContent = count ? `${count} selected` : "Tap cards to select";
+  $("selectionAdd").disabled = !count;
+
+  const all = searchData.shownList.length > 0 &&
+    searchData.shownList.every((card) => selection.cards.has(cardKey(card)));
+  $("selectionAll").textContent = all ? "Select none" : "Select all";
+}
+
+$("selectButton").addEventListener("click", () => setSelecting(!selection.active));
+$("selectionCancel").addEventListener("click", () => setSelecting(false));
+
+// All results that pass the filters (also the ones not loaded on screen yet)
+$("selectionAll").addEventListener("click", () => {
+  const all = searchData.shownList.every((card) => selection.cards.has(cardKey(card)));
+  if (all) selection.cards.clear();
+  else searchData.shownList.forEach((card) => selection.cards.set(cardKey(card), card));
+  refreshSelection();
+});
+
+$("selectionAdd").addEventListener("click", () => openPicker([...selection.cards.values()]));
+
+// ---------- Binder picker ("Add +" on a card, or several selected cards) ----------
 
 const pickerDialog = $("pickerDialog");
 const pickerList = $("pickerList");
-let pickerCard = null;
+let pickerCard = null; // one card: tap binders to add / remove it
+let pickerCards = null; // several cards: tap a binder to add them all
 
-function openPicker(card) {
-  pickerCard = card;
-  $("pickerCardName").textContent = card.name || "";
+// cardOrCards: one card, or an array of selected cards
+function openPicker(cardOrCards) {
+  const many = Array.isArray(cardOrCards);
+  pickerCards = many ? cardOrCards : null;
+  pickerCard = many ? null : cardOrCards;
+
+  $("pickerTitle").textContent = many
+    ? `Add ${countLabel(cardOrCards.length)} to…`
+    : "Add to binder";
+  $("pickerCardName").textContent = many ? "Choose a binder." : cardOrCards.name || "";
+  $("pickerDone").textContent = many ? "Cancel" : "Done";
+
   renderPicker();
   pickerDialog.showModal();
+}
+
+// Several cards: add them all to this binder, then stop selecting
+async function addSelectionTo(binder) {
+  let added = 0;
+  const ok = await attempt(async () => {
+    added = await addCards(binder, pickerCards);
+  }, "Could not add the cards. Try again.");
+
+  if (!ok) return;
+
+  const skipped = pickerCards.length - added;
+  showToast(
+    `Added ${countLabel(added)} to ${binder.name}` +
+      (skipped ? ` (${skipped} already in it)` : "") +
+      ".",
+  );
+
+  pickerDialog.close();
+  setSelecting(false);
 }
 
 function renderPicker() {
@@ -1423,8 +1626,34 @@ function renderPicker() {
   if (!binders.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
-    empty.textContent = "No binders yet. Make one to put this card in.";
+    empty.textContent = pickerCards
+      ? "No binders yet. Make one to put these cards in."
+      : "No binders yet. Make one to put this card in.";
     pickerList.appendChild(empty);
+    return;
+  }
+
+  if (pickerCards) {
+    binders.forEach((binder) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "picker-item";
+
+      const name = document.createElement("span");
+      name.className = "picker-name";
+      name.textContent = binder.name;
+
+      const count = document.createElement("span");
+      count.className = "muted picker-count";
+      count.textContent = countLabel(Object.keys(binder.cards).length);
+
+      item.append(createCover(binder, "small"), name, count);
+      item.addEventListener("click", () => {
+        item.disabled = true;
+        addSelectionTo(binder);
+      });
+      pickerList.appendChild(item);
+    });
     return;
   }
 
@@ -2219,6 +2448,13 @@ function renderCardDetails(fullCard, indexCard) {
       ),
     ],
     ["Retreat", fullCard.retreat],
+    [
+      "Versions",
+      [
+        ...variantList(fullCard.variants).map((variant) => VARIANT_NAMES[variant]),
+        ...(fullCard.variants?.firstEdition ? ["1st edition"] : []),
+      ],
+    ],
     ["Effect", fullCard.effect],
     ["Description", fullCard.description],
   ];
@@ -2236,7 +2472,7 @@ function renderCardDetails(fullCard, indexCard) {
     const content = document.createElement("span");
     content.style.whiteSpace = "pre-line";
     content.textContent = Array.isArray(value)
-      ? value.join(label === "Types" || label === "Weakness" ? ", " : "\n")
+      ? value.join(["Types", "Weakness", "Versions"].includes(label) ? ", " : "\n")
       : String(value);
 
     row.append(strong, content);
@@ -2290,8 +2526,12 @@ $("cancelBinder").addEventListener("click", () => binderDialog.close());
 
 $("pickerDone").addEventListener("click", () => pickerDialog.close());
 $("pickerNew").addEventListener("click", () => {
-  // New binder from the picker: the card goes straight into it
+  // New binder from the picker: the card(s) go straight into it
   openBinderEditor(null, async (binder) => {
+    if (pickerCards) {
+      await addSelectionTo(binder);
+      return;
+    }
     await attempt(() => addCard(binder, pickerCard), "Could not add the card.");
     renderPicker();
   });

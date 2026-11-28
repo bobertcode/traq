@@ -1276,3 +1276,161 @@ input.crop-zoom {
   color: #93c5fd;
   font-size: 14px;
 }
+
+/* ---------- Card text: set on line 1, "20/189 · Holo" on line 2 ---------- */
+
+.card-meta span {
+  display: block;
+}
+
+/* Smaller Details / ⋯ buttons on cards in a binder */
+.card.in-binder .card-actions {
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.card.in-binder .card-actions button {
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.card.in-binder .card-actions button.more-button {
+  width: 34px;
+  font-size: 16px;
+}
+
+/* ---------- ⋯ menu: headings and divider ---------- */
+
+.menu-heading {
+  padding: 8px 12px 4px;
+  color: #9ca3af;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: #374151;
+}
+
+/* ---------- Selecting search results ---------- */
+
+.select-tick {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 2px solid white;
+  border-radius: 999px;
+  background: rgb(17 24 39 / 55%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
+}
+
+.selecting #cardGrid .select-tick {
+  display: block;
+}
+
+.card.selected {
+  outline: 3px solid #2563eb;
+  outline-offset: -1px;
+}
+
+.card.selected .select-tick {
+  border-color: #2563eb;
+  background: #2563eb;
+}
+
+/* The tick mark */
+.card.selected .select-tick::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  width: 6px;
+  height: 11px;
+  border: solid white;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+/* While selecting, a tap on the card selects it: the buttons step back */
+.selecting #cardGrid .card-actions {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* Bar above the tab bar: "3 selected · Select all · Add to binder" */
+.selection-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tab-height) + var(--tab-gap) + env(safe-area-inset-bottom) + 10px);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, calc(100% - 24px));
+  margin: 0 auto;
+  padding: 8px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 16px;
+  background: rgb(31 41 55 / 92%);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+body:not([data-view="home"]) .selection-bar {
+  display: none;
+}
+
+.selection-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #374151;
+  color: white;
+  font-size: 20px;
+}
+
+.selection-count {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selection-bar .pill-button,
+.selection-bar .primary-button {
+  flex: none;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.selection-bar .primary-button {
+  border-radius: 999px;
+}
+
+/* Leave room so the last cards aren't hidden behind the bar */
+.selecting #homeView {
+  padding-bottom: calc(var(--tab-height) + var(--tab-gap) + env(safe-area-inset-bottom) + 90px);
+}
+
+.picker-count {
+  flex: none;
+  font-size: 13px;
+}
