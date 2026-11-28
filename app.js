@@ -140,6 +140,7 @@ const cardKey = (card) => `${card.lang}/${card.id}`;
 // types: filled in from the full card details if not known yet (see enrichBinder)
 function cardRecord(card, owned = false) {
   const types = card.types ?? searchData.types.get(cardKey(card));
+  const variants = card.variants ?? searchData.variants.get(cardKey(card));
 
   return {
     id: card.id,
@@ -149,6 +150,7 @@ function cardRecord(card, owned = false) {
     lang: card.lang,
     setName: card.setName,
     ...(Array.isArray(types) ? { types } : {}),
+    ...(Array.isArray(variants) ? { variants } : {}),
     owned,
   };
 }
@@ -380,6 +382,35 @@ async function removeCard(binder, key) {
   saveLocal();
 }
 
+// Removes many cards at once (one database request)
+async function removeCards(binder, keys) {
+  if (cloud()) {
+    await run(
+      sb
+        .from("binder_cards")
+        .delete()
+        .eq("binder_id", binder.id)
+        .in("card_key", keys),
+    );
+  }
+
+  keys.forEach((key) => delete binder.cards[key]);
+  saveLocal();
+}
+
+// Marks many cards collected / not collected (each card is its own row)
+async function setCardsOwned(binder, keys, owned) {
+  let failed = null;
+  await forEachLimited(keys, 6, async (key) => {
+    try {
+      await setCardOwned(binder, key, owned);
+    } catch (error) {
+      failed = error;
+    }
+  });
+  if (failed) throw failed;
+}
+
 // ---------- Profile data ----------
 
 async function loadProfile() {
@@ -518,7 +549,8 @@ function createCard(card, { binder = null } = {}) {
   title.className = "card-title";
   title.textContent = card.name || "Unknown card";
 
-  // Line 1: set. Line 2: "20/189 · Holo" (the version is known for binder cards)
+  // Line 1: set. Line 2: "20/189 · Holo". In a binder: the version you have;
+  // in search: every version the card exists in ("Non-holo / Reverse holo")
   const meta = document.createElement("div");
   meta.className = "card-meta";
 
@@ -527,13 +559,18 @@ function createCard(card, { binder = null } = {}) {
 
   const numberLine = document.createElement("span");
   const refreshNumberLine = () => {
-    const record = binder?.cards[cardKey(card)] || card;
-    const variant = variantOf(record);
-    numberLine.textContent = [numberLabel(card), variant && VARIANT_NAMES[variant]]
-      .filter(Boolean)
-      .join(" · ");
+    let versions = "";
+    if (binder) {
+      const variant = variantOf(binder.cards[cardKey(card)] || card);
+      versions = variant ? VARIANT_NAMES[variant] : "";
+    } else {
+      const list = card.variants || searchData.variants.get(cardKey(card)) || [];
+      versions = list.map((variant) => VARIANT_NAMES[variant]).join(" / ");
+    }
+    numberLine.textContent = [numberLabel(card), versions].filter(Boolean).join(" · ");
   };
   refreshNumberLine();
+  element.refreshNumberLine = refreshNumberLine;
 
   meta.append(setLine, numberLine);
 
@@ -635,26 +672,38 @@ function createCard(card, { binder = null } = {}) {
   } else {
     ownedButton.addEventListener("click", () => openPicker(card));
     actions.append(ownedButton);
-
-    // Search results can be selected (tick in the corner)
-    const tick = document.createElement("span");
-    tick.className = "select-tick";
-    tick.setAttribute("aria-hidden", "true");
-    element.appendChild(tick);
-
-    element.refreshSelected = () =>
-      element.classList.toggle("selected", selection.cards.has(key));
-    element.refreshSelected();
   }
+
+  // Cards can be selected (tick in the corner): search results to add them
+  // to a binder, binder cards to mark or remove them together
+  const place = binder ? binder.id : "search";
+  const tick = document.createElement("span");
+  tick.className = "select-tick";
+  tick.setAttribute("aria-hidden", "true");
+  element.appendChild(tick);
+
+  element.refreshSelected = () =>
+    element.classList.toggle(
+      "selected",
+      selection.place === place && selection.cards.has(key),
+    );
+  element.refreshSelected();
 
   content.append(title, meta, actions);
   element.appendChild(content);
 
+  const selecting = () => selection.place === place;
+
   addCardGestures(element, {
     // While selecting, a tap selects / unselects instead of opening details
-    onTap: () => (!binder && selection.active ? toggleSelected(card) : openCardDetails(card)),
-    // Hold: in a binder = collected <-> not collected; in search = start selecting
-    onHold: binder ? toggleCollected : () => startSelecting(card),
+    onTap: () => (selecting() ? toggleSelected(card) : openCardDetails(card)),
+    // Hold: while selecting = select; in a binder = collected <-> not
+    // collected; in search = start selecting
+    onHold: () => {
+      if (selecting()) toggleSelected(card);
+      else if (binder) toggleCollected();
+      else startSelecting("search", card);
+    },
   });
 
   return element;
@@ -799,17 +848,53 @@ const TYPE_ORDER = [
   "Darkness", "Metal", "Fairy", "Dragon", "Colorless",
 ];
 
-const setMaps = {}; // language -> Map(set id -> { name, order })
+const setMaps = {}; // language -> Map(set id -> { id, lang, name, date, order, official })
 const setRequests = {};
 
+// Release dates: data/set-dates.json (made by scripts/update-set-dates.mjs),
+// plus sets looked up later because they're newer than the file
+const SET_DATES_KEY = "setDatesV1";
+let setDatesRequest = null;
+
+function loadSetDates() {
+  setDatesRequest ||= fetch("./data/set-dates.json")
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}))
+    .then((file) => {
+      let extra = {};
+      try {
+        extra = JSON.parse(storageGet(SET_DATES_KEY) || "{}");
+      } catch {
+        extra = {};
+      }
+      return Object.fromEntries(
+        CONFIG.languages.map((language) => [
+          language,
+          { ...file[language], ...extra[language] },
+        ]),
+      );
+    });
+
+  return setDatesRequest;
+}
+
 function loadSets(language) {
-  setRequests[language] ||= fetchJson(`${CONFIG.apiBase}/${language}/sets`)
-    .then((list) => {
-      // The list is oldest first, so the index is the release order
+  setRequests[language] ||= Promise.all([
+    fetchJson(`${CONFIG.apiBase}/${language}/sets`),
+    loadSetDates(),
+  ])
+    .then(([list, dates]) => {
       setMaps[language] = new Map(
         list.map((set, index) => [
           set.id,
-          { name: set.name, order: index, official: set.cardCount?.official },
+          {
+            id: set.id,
+            lang: language,
+            name: set.name,
+            date: dates[language]?.[set.id] || "",
+            order: index,
+            official: set.cardCount?.official,
+          },
         ]),
       );
     })
@@ -819,6 +904,53 @@ function loadSets(language) {
     });
 
   return setRequests[language];
+}
+
+const loadAllSets = () => Promise.all(CONFIG.languages.map(loadSets));
+
+// Sets without a date (newer than the file): look them up and remember them
+const dateLookups = new Set();
+
+async function fillMissingDates(sets) {
+  const missing = sets.filter(
+    (set) => !set.date && !dateLookups.has(`${set.lang}/${set.id}`),
+  );
+  if (!missing.length) return false;
+
+  let extra = {};
+  try {
+    extra = JSON.parse(storageGet(SET_DATES_KEY) || "{}");
+  } catch {
+    extra = {};
+  }
+
+  await forEachLimited(missing.slice(0, 20), 4, async (set) => {
+    dateLookups.add(`${set.lang}/${set.id}`);
+    try {
+      const full = await fetchJson(
+        `${CONFIG.apiBase}/${set.lang}/sets/${encodeURIComponent(set.id)}`,
+      );
+      if (full.releaseDate) {
+        set.date = full.releaseDate;
+        (extra[set.lang] ||= {})[set.id] = full.releaseDate;
+      }
+    } catch (error) {
+      console.error("Could not look up set:", error);
+    }
+  });
+
+  storageSet(SET_DATES_KEY, JSON.stringify(extra));
+  return true;
+}
+
+const setInfoOf = (card) => setMaps[card.lang]?.get(setIdOf(card));
+
+// Oldest first: by release date, then by the API's order
+function compareSets(a, b) {
+  const dateA = a?.date || "9999";
+  const dateB = b?.date || "9999";
+  if (dateA !== dateB) return dateA < dateB ? -1 : 1;
+  return (a?.order ?? Infinity) - (b?.order ?? Infinity) || 0;
 }
 
 function setIdOf(card) {
@@ -831,8 +963,6 @@ function setIdOf(card) {
 const setNameOf = (card) =>
   card.setName || setMaps[card.lang]?.get(setIdOf(card))?.name || "";
 
-const setOrderOf = (card) =>
-  setMaps[card.lang]?.get(setIdOf(card))?.order ?? Number.MAX_SAFE_INTEGER;
 
 // "20/189" like printed on the card (just "SWSH075" for promo-style numbers)
 function numberLabel(card) {
@@ -902,7 +1032,7 @@ const SORT_FIELDS = {
   set: {
     label: "Set (release date)",
     compare: (a, b) =>
-      setOrderOf(a) - setOrderOf(b) || collator.compare(setNameOf(a), setNameOf(b)),
+      compareSets(setInfoOf(a), setInfoOf(b)) || collator.compare(setNameOf(a), setNameOf(b)),
   },
   number: { label: "Card number", compare: (a, b) => collator.compare(a.localId || "", b.localId || "") },
   type: { label: "Type", compare: (a, b) => typeRank(a) - typeRank(b) },
@@ -964,16 +1094,37 @@ function applyFilters(cards, filters) {
 const filterDialog = $("filterDialog");
 let filterPlace = "search"; // which list the dialog is changing
 
-// The cards of the list the dialog is for (to offer their sets)
-const filterSource = () =>
-  filterPlace === "search"
-    ? searchData.results
-    : Object.values(binders.find((binder) => binder.id === filterPlace)?.cards || {});
+// Sets the dialog offers: on Home every set (to browse a set without
+// typing), in a binder only the sets of its cards
+function filterSets() {
+  if (filterPlace === "search") {
+    return CONFIG.languages.flatMap((language) => [...(setMaps[language]?.values() || [])]);
+  }
 
-function openFilters(place) {
+  const binder = binders.find((item) => item.id === filterPlace);
+  const sets = new Map();
+  Object.values(binder?.cards || {}).forEach((card) => {
+    const value = `${card.lang}/${setIdOf(card)}`;
+    if (sets.has(value)) return;
+    sets.set(value, setInfoOf(card) || {
+      id: setIdOf(card),
+      lang: card.lang,
+      name: setNameOf(card) || setIdOf(card),
+      date: "",
+    });
+  });
+  return [...sets.values()];
+}
+
+async function openFilters(place) {
   filterPlace = place;
+  $("setSearch").value = "";
   renderFilterDialog();
   filterDialog.showModal();
+
+  // The full set list may still be loading
+  await loadAllSets();
+  if (filterDialog.open && filterPlace === place) renderSetList();
 }
 
 function createChip(label, active, onClick) {
@@ -1086,33 +1237,85 @@ function renderFilterDialog() {
     ),
   );
 
-  // Sets found in this list, newest first
-  const sets = new Map();
-  filterSource().forEach((card) => {
-    const value = `${card.lang}/${setIdOf(card)}`;
-    if (!sets.has(value)) sets.set(value, card);
+  renderSetList();
+}
+
+// Set list: "2023-09-22  151  EN". Selected sets first, then newest first.
+// The search box matches the name, the set code or the date.
+const SET_LIST_LIMIT = 150;
+
+function renderSetList() {
+  const filters = filtersFor(filterPlace);
+  const search = $("setSearch").value.trim().toLowerCase();
+  const all = filterSets();
+
+  const matches = all
+    .filter((set) =>
+      !search ||
+      `${set.name} ${set.id} ${set.date} ${set.lang}`.toLowerCase().includes(search),
+    )
+    .sort((a, b) => {
+      const selectedA = filters.sets.includes(`${a.lang}/${a.id}`);
+      const selectedB = filters.sets.includes(`${b.lang}/${b.id}`);
+      if (selectedA !== selectedB) return selectedA ? -1 : 1;
+      return compareSets(b, a); // newest first
+    });
+
+  $("setCount").textContent = filters.sets.length ? `· ${filters.sets.length} chosen` : "";
+
+  const list = $("setList");
+  list.replaceChildren();
+
+  if (!matches.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted set-empty";
+    empty.textContent = all.length ? "No set matches." : "No sets yet.";
+    list.appendChild(empty);
+    return;
+  }
+
+  matches.slice(0, SET_LIST_LIMIT).forEach((set) => {
+    const value = `${set.lang}/${set.id}`;
+
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "set-row";
+    row.setAttribute("aria-pressed", String(filters.sets.includes(value)));
+
+    const date = document.createElement("span");
+    date.className = "set-date";
+    date.textContent = set.date || "—";
+
+    const name = document.createElement("span");
+    name.className = "set-name";
+    name.textContent = set.name;
+
+    const language = document.createElement("span");
+    language.className = "set-lang";
+    language.textContent = set.lang.toUpperCase();
+
+    row.append(date, name, language);
+    row.addEventListener("click", () => {
+      toggleInList(filters.sets, value);
+      filtersChanged();
+    });
+    list.appendChild(row);
   });
 
-  const setChips = [...sets.entries()]
-    .sort(([, a], [, b]) => setOrderOf(b) - setOrderOf(a))
-    .map(([value, card]) =>
-      createChip(
-        `${setNameOf(card) || setIdOf(card)} · ${card.lang.toUpperCase()}`,
-        filters.sets.includes(value),
-        () => {
-          toggleInList(filters.sets, value);
-          filtersChanged();
-        },
-      ),
-    );
+  if (matches.length > SET_LIST_LIMIT) {
+    const more = document.createElement("p");
+    more.className = "muted set-empty";
+    more.textContent = `${matches.length - SET_LIST_LIMIT} more — type to narrow it down.`;
+    list.appendChild(more);
+  }
 
-  $("setChips").replaceChildren(
-    ...(setChips.length ? setChips : [Object.assign(document.createElement("span"), {
-      className: "muted",
-      textContent: "No cards yet.",
-    })]),
-  );
+  // Newer sets than the dates file: look up their dates, then show them
+  fillMissingDates(matches.slice(0, SET_LIST_LIMIT)).then((looked) => {
+    if (looked && filterDialog.open) renderSetList();
+  });
 }
+
+$("setSearch").addEventListener("input", renderSetList);
 
 function filtersChanged() {
   saveFilters();
@@ -1120,7 +1323,11 @@ function filtersChanged() {
   updateFilterBadges();
 
   if (filterPlace === "search") {
-    showSearchResults();
+    // Choosing sets changes which cards are loaded; other filters don't
+    const sets = filtersFor("search").sets;
+    const setsChanged = sets.join() !== searchData.source.sets.join();
+    if (setsChanged) runSearch();
+    else showSearchResults();
   } else if (currentView === "binder") {
     renderBinderCards();
   }
@@ -1166,15 +1373,18 @@ $("filterDone").addEventListener("click", () => filterDialog.close());
 const SEARCH_CHUNK = 60;
 
 const searchData = {
-  query: "",
+  source: { query: "", sets: [] }, // what was searched: a name and/or sets
   requestId: 0, // used to ignore outdated responses
   results: [], // every card found, in the default order
   shownList: [], // results after filters and sorting
   shown: 0, // how many of shownList are on screen
-  failed: 0, // languages that could not be loaded
+  failed: 0, // requests that could not be loaded
   types: new Map(), // "<language>/<id>" -> types, for this search
   typesLoaded: false,
+  variants: new Map(), // "<language>/<id>" -> ["normal", "reverse"...]
 };
+
+const searchInfo = $("searchInfo");
 
 // Logo big + centred before a search, small at the top after it
 function setIdle(idle) {
@@ -1193,14 +1403,33 @@ function setIdle(idle) {
   }
 }
 
-async function fetchCards(language, query, type = "") {
-  const results = await fetchJson(
-    `${CONFIG.apiBase}/${language}/cards?name=${encodeURIComponent(query)}` +
-      (type ? `&types=${encodeURIComponent(type)}` : ""),
-  );
+// The requests for the current search: one per language for a name search,
+// or one per chosen set (with the name too, if one is typed). extra adds a
+// filter, e.g. "&types=Fire" or "&variants.holo=true".
+function searchRequests(extra = "") {
+  const { query, sets } = searchData.source;
+  const name = query ? `&name=${encodeURIComponent(query)}` : "";
 
+  if (sets.length) {
+    return sets.map((value) => {
+      const [language, ...rest] = value.split("/");
+      const id = rest.join("/");
+      return {
+        language,
+        url: `${CONFIG.apiBase}/${language}/cards?set.id=eq:${encodeURIComponent(id)}${name}${extra}`,
+      };
+    });
+  }
+
+  return CONFIG.languages.map((language) => ({
+    language,
+    url: `${CONFIG.apiBase}/${language}/cards?${name.slice(1)}${extra}`,
+  }));
+}
+
+async function fetchList(url) {
+  const results = await fetchJson(url);
   if (!Array.isArray(results)) throw new Error("Unexpected response");
-
   return results;
 }
 
@@ -1213,40 +1442,43 @@ function interleave(lists, block = 30) {
   return mixed;
 }
 
+// Runs a search for the typed name and / or the sets chosen in Sort & filter.
+// With neither, Home shows just the logo and the search bar.
 async function runSearch() {
   const requestId = ++searchData.requestId;
   const query = searchInput.value.trim();
+  const sets = [...filtersFor("search").sets];
 
-  // A new search starts without the set filter (sets differ per search)
-  // and without selected cards
-  if (query !== searchData.query) {
-    filtersFor("search").sets = [];
-    saveFilters();
-    updateFilterBadges();
-    if (selection.active) setSelecting(false);
+  // Something else is shown now: stop selecting
+  if (query !== searchData.source.query || sets.join() !== searchData.source.sets.join()) {
+    if (selection.place === "search") setSelecting(null);
   }
 
-  searchData.query = query;
+  searchData.source = { query, sets };
   searchData.results = [];
+  searchData.shownList = [];
   searchData.types = new Map();
   searchData.typesLoaded = false;
+  searchData.variants = new Map();
   cardGrid.replaceChildren();
   loadMoreButton.hidden = true;
+  searchInfo.textContent = "";
 
-  // No query: back to the logo and plain search bar in the middle
-  setIdle(!query);
+  setIdle(!query && !sets.length);
 
-  if (!query) {
-    statusLine.textContent = "";
+  if (!query && !sets.length) {
+    statusLine.textContent = activeFilterCount(filtersFor("search"))
+      ? "Type a name, or choose a set in Sort & filter."
+      : "";
     return;
   }
 
-  statusLine.textContent = "Searching...";
+  statusLine.textContent = sets.length && !query ? "Loading set..." : "Searching...";
 
-  const languages = CONFIG.languages;
+  const requests = searchRequests();
   const [settled] = await Promise.all([
-    Promise.allSettled(languages.map((language) => fetchCards(language, query))),
-    Promise.all(languages.map(loadSets)), // set names, for the cards and sorting
+    Promise.allSettled(requests.map(({ url }) => fetchList(url))),
+    loadAllSets(), // set names, for the cards and sorting
   ]);
 
   if (requestId !== searchData.requestId) return;
@@ -1260,7 +1492,7 @@ async function runSearch() {
       return [];
     }
 
-    const language = languages[index];
+    const { language } = requests[index];
     return result.value.map((card) => {
       const full = { ...card, lang: language };
       full.setName = setNameOf(full);
@@ -1268,38 +1500,44 @@ async function runSearch() {
     });
   });
 
-  searchData.results = interleave(lists);
+  searchData.results = sets.length ? lists.flat() : interleave(lists);
   await showSearchResults();
+
+  loadSearchVariants(); // holo / non-holo, shown on the cards when ready
 }
 
-// Types of every result: one search per type and language (only when needed)
-async function loadSearchTypes() {
-  const { query, requestId } = searchData;
-  const jobs = CONFIG.languages.flatMap((language) =>
-    TYPE_ORDER.map((type) => ({ language, type })),
+// Builds "<language>/<id>" -> [values] from one extra search per value
+async function loadPerValue(values, param) {
+  const { requestId } = searchData;
+  const jobs = values.flatMap((value) =>
+    searchRequests(param(value)).map((request) => ({ ...request, value })),
   );
 
-  const settled = await Promise.allSettled(
-    jobs.map(({ language, type }) => fetchCards(language, query, type)),
-  );
+  const settled = await Promise.allSettled(jobs.map(({ url }) => fetchList(url)));
+  if (requestId !== searchData.requestId) return null;
 
-  if (requestId !== searchData.requestId) return false;
-
-  const types = new Map();
+  const found = new Map();
   settled.forEach((result, index) => {
     if (result.status !== "fulfilled") return;
-    const { language, type } = jobs[index];
+    const { language, value } = jobs[index];
     result.value.forEach((card) => {
       const key = `${language}/${card.id}`;
-      if (!types.has(key)) types.set(key, []);
-      types.get(key).push(type);
+      if (!found.has(key)) found.set(key, []);
+      found.get(key).push(value);
     });
   });
 
+  return found;
+}
+
+// Types of every result: one search per type (only when sorting / filtering by type)
+async function loadSearchTypes() {
+  const types = await loadPerValue(TYPE_ORDER, (type) => `&types=${encodeURIComponent(type)}`);
+  if (!types) return false;
+
   // Cards found by no type search are trainers / energy
   searchData.results.forEach((card) => {
-    const key = cardKey(card);
-    if (!types.has(key)) types.set(key, []);
+    if (!types.has(cardKey(card))) types.set(cardKey(card), []);
   });
 
   searchData.types = types;
@@ -1307,9 +1545,34 @@ async function loadSearchTypes() {
   return true;
 }
 
+// Which versions (non-holo, holo, reverse holo) each result exists in
+async function loadSearchVariants() {
+  if (!searchData.results.length) return;
+
+  const variants = await loadPerValue(
+    Object.keys(VARIANT_NAMES),
+    (variant) => `&variants.${variant}=true`,
+  );
+  if (!variants) return;
+
+  // Same order everywhere: non-holo, holo, reverse holo
+  variants.forEach((list) => list.sort((a, b) =>
+    Object.keys(VARIANT_NAMES).indexOf(a) - Object.keys(VARIANT_NAMES).indexOf(b),
+  ));
+
+  searchData.variants = variants;
+  cardGrid.querySelectorAll(".card").forEach((card) => card.refreshNumberLine?.());
+}
+
 // Applies the filters and shows the first cards (after a search or a change)
 async function showSearchResults() {
-  if (!searchData.query) return;
+  if (!searchData.source.query && !searchData.source.sets.length) {
+    // Nothing searched yet: a hint if filters are set, otherwise nothing
+    statusLine.textContent = activeFilterCount(filtersFor("search"))
+      ? "Type a name, or choose a set in Sort & filter."
+      : "";
+    return;
+  }
 
   const filters = filtersFor("search");
   const { requestId } = searchData;
@@ -1330,6 +1593,12 @@ async function showSearchResults() {
 
   const total = searchData.results.length;
   const shown = searchData.shownList.length;
+
+  searchInfo.textContent = !total
+    ? ""
+    : shown < total
+      ? `${shown.toLocaleString()} of ${countLabel(total)}`
+      : countLabel(total);
 
   if (!total) {
     statusLine.textContent = searchData.failed
@@ -1353,7 +1622,7 @@ function showMoreSearchResults() {
   loadMoreButton.hidden = left <= 0;
   loadMoreButton.textContent = `Load more (${left.toLocaleString()} left)`;
 
-  if (selection.active) refreshSelection();
+  if (selection.place === "search") refreshSelection();
 }
 
 // ---------- Collection: binder list ----------
@@ -1425,11 +1694,12 @@ function updateBinderInfo() {
   const shown = binderCards.children.length;
 
   binderCount.textContent = collectedLabel(binder);
+  // Same style as on Home: "3 cards", "2 of 3 cards"
   binderMessage.textContent = !count
-    ? "This binder is empty. Add cards from Home."
+    ? "Empty. Add cards from Home."
     : shown < count
-      ? `Showing ${shown} of ${countLabel(count)}.`
-      : "Hold a card to mark it collected.";
+      ? `${shown} of ${countLabel(count)}`
+      : `${countLabel(count)} · hold to collect`;
 }
 
 function renderBinder() {
@@ -1466,14 +1736,16 @@ function renderBinderCards() {
     .map((card, index) => ({ ...card, _index: index }))
     .reverse();
 
+  binderShownList = applyFilters(cards, filtersFor(binder.id));
   binderCards.replaceChildren(
-    ...applyFilters(cards, filtersFor(binder.id)).map((card) =>
-      createCard(card, { binder }),
-    ),
+    ...binderShownList.map((card) => createCard(card, { binder })),
   );
 
   updateBinderInfo();
+  if (selection.place === binder.id) refreshSelection();
 }
+
+let binderShownList = []; // the open binder's cards after filters, in order
 
 // Runs a few at a time, so a big binder doesn't send hundreds of requests at once
 async function forEachLimited(items, limit, task) {
@@ -1524,66 +1796,96 @@ async function enrichBinder(binder) {
 }
 
 // ---------- View: cards per row, card only ----------
-// One setting for search and binders, saved on this device.
+// Separate for Home and for Collection (all binders), saved on this device.
 
-const LAYOUT_KEY = "layoutV1";
+const LAYOUT_KEY = "layoutV2";
+const defaultLayout = () => ({ columns: 2, minimal: false });
 
-let layout = (() => {
+let layouts = (() => {
   try {
-    return { columns: 2, minimal: false, ...JSON.parse(storageGet(LAYOUT_KEY) || "{}") };
+    const saved = JSON.parse(storageGet(LAYOUT_KEY) || "null");
+    if (saved) return { home: { ...defaultLayout(), ...saved.home }, collection: { ...defaultLayout(), ...saved.collection } };
+
+    // Before: one setting for both. Both start from it.
+    const old = { ...defaultLayout(), ...JSON.parse(storageGet("layoutV1") || "{}") };
+    return { home: { ...old }, collection: { ...old } };
   } catch {
-    return { columns: 2, minimal: false };
+    return { home: defaultLayout(), collection: defaultLayout() };
   }
 })();
 
+const layoutViews = { home: views.home, collection: views.binder };
+
 function applyLayout() {
-  document.body.classList.toggle("cols-3", layout.columns === 3);
-  document.body.classList.toggle("minimal", layout.minimal);
+  Object.entries(layoutViews).forEach(([place, view]) => {
+    view.classList.toggle("cols-3", layouts[place].columns === 3);
+    view.classList.toggle("minimal", layouts[place].minimal);
+  });
 }
 
-function setLayout(change) {
-  layout = { ...layout, ...change };
-  storageSet(LAYOUT_KEY, JSON.stringify(layout));
+function setLayout(place, change) {
+  layouts[place] = { ...layouts[place], ...change };
+  storageSet(LAYOUT_KEY, JSON.stringify(layouts));
   applyLayout();
 }
 
 const tick = (on) => (on ? " ✓" : "");
 
-function openViewMenu(anchor) {
+function openViewMenu(anchor, place) {
+  const layout = layouts[place];
   openCardMenu(anchor, [
     { heading: "Cards per row" },
-    { label: `2 per row${tick(layout.columns === 2)}`, action: () => setLayout({ columns: 2 }) },
-    { label: `3 per row${tick(layout.columns === 3)}`, action: () => setLayout({ columns: 3 }) },
+    { label: `2 per row${tick(layout.columns === 2)}`, action: () => setLayout(place, { columns: 2 }) },
+    { label: `3 per row${tick(layout.columns === 3)}`, action: () => setLayout(place, { columns: 3 }) },
     { heading: "Show" },
-    { label: `Full cards${tick(!layout.minimal)}`, action: () => setLayout({ minimal: false }) },
-    { label: `Card only${tick(layout.minimal)}`, action: () => setLayout({ minimal: true }) },
+    { label: `Full cards${tick(!layout.minimal)}`, action: () => setLayout(place, { minimal: false }) },
+    { label: `Card only${tick(layout.minimal)}`, action: () => setLayout(place, { minimal: true }) },
   ]);
 }
 
 document.querySelectorAll(".view-button").forEach((button) => {
-  button.addEventListener("click", () => openViewMenu(button));
+  button.addEventListener("click", () => openViewMenu(button, button.dataset.place));
 });
 
 applyLayout();
 
-// ---------- Selecting several search results ----------
-// Hold a card (or tap Select) to start; tap cards to tick them; then
-// "Add to binder" puts them all in one binder.
+// ---------- Selecting several cards ----------
+// Hold a card (search) or tap the Select button; tap cards to tick them.
+// Search: "Add to binder" puts them all in one binder.
+// Binder: ⋯ marks them collected / not collected, "Remove" takes them out.
 
-const selection = { active: false, cards: new Map() }; // key -> card
+const selection = { place: null, cards: new Map() }; // place: "search" / binder id
 const selectionBar = $("selectionBar");
 
-function setSelecting(active) {
-  selection.active = active;
-  if (!active) selection.cards.clear();
-  document.body.classList.toggle("selecting", active);
-  selectionBar.hidden = !active;
-  $("selectButton").classList.toggle("active", active);
+// The grid and the cards (after filters) of the place being selected in
+const selectionGrid = () => (selection.place === "search" ? cardGrid : binderCards);
+const selectionList = () =>
+  selection.place === "search" ? searchData.shownList : binderShownList;
+
+// place: "search", a binder id, or null to stop
+function setSelecting(place) {
+  selection.place = place;
+  selection.cards.clear();
+
+  views.home.classList.toggle("selecting", place === "search");
+  views.binder.classList.toggle("selecting", Boolean(place) && place !== "search");
+  selectionBar.hidden = !place;
+
+  $("searchSelect").classList.toggle("active", place === "search");
+  $("binderSelect").classList.toggle("active", Boolean(place) && place !== "search");
+
+  // Search: Add to binder. Binder: ⋯ (collected) and Remove.
+  $("selectionAdd").hidden = place !== "search";
+  $("selectionMore").hidden = !place || place === "search";
+  $("selectionRemove").hidden = !place || place === "search";
+
   refreshSelection();
+  cardGrid.querySelectorAll(".card").forEach((card) => card.refreshSelected?.());
+  binderCards.querySelectorAll(".card").forEach((card) => card.refreshSelected?.());
 }
 
-function startSelecting(card) {
-  if (!selection.active) setSelecting(true);
+function startSelecting(place, card) {
+  if (selection.place !== place) setSelecting(place);
   navigator.vibrate?.(15);
   if (card && !selection.cards.has(cardKey(card))) toggleSelected(card);
 }
@@ -1596,29 +1898,73 @@ function toggleSelected(card) {
 }
 
 function refreshSelection() {
-  cardGrid.querySelectorAll(".card").forEach((card) => card.refreshSelected?.());
+  if (!selection.place) return;
+
+  selectionGrid().querySelectorAll(".card").forEach((card) => card.refreshSelected?.());
 
   const count = selection.cards.size;
   $("selectionCount").textContent = count ? `${count} selected` : "Tap cards to select";
-  $("selectionAdd").disabled = !count;
+  ["selectionAdd", "selectionMore", "selectionRemove"].forEach((id) => ($(id).disabled = !count));
 
-  const all = searchData.shownList.length > 0 &&
-    searchData.shownList.every((card) => selection.cards.has(cardKey(card)));
+  const list = selectionList();
+  const all = list.length > 0 && list.every((card) => selection.cards.has(cardKey(card)));
   $("selectionAll").textContent = all ? "Select none" : "Select all";
 }
 
-$("selectButton").addEventListener("click", () => setSelecting(!selection.active));
-$("selectionCancel").addEventListener("click", () => setSelecting(false));
+$("searchSelect").addEventListener("click", () =>
+  setSelecting(selection.place === "search" ? null : "search"),
+);
+$("binderSelect").addEventListener("click", () =>
+  setSelecting(selection.place === openBinderId ? null : openBinderId),
+);
+$("selectionCancel").addEventListener("click", () => setSelecting(null));
 
-// All results that pass the filters (also the ones not loaded on screen yet)
+// Every card that passes the filters (also the ones not loaded on screen yet)
 $("selectionAll").addEventListener("click", () => {
-  const all = searchData.shownList.every((card) => selection.cards.has(cardKey(card)));
+  const list = selectionList();
+  const all = list.every((card) => selection.cards.has(cardKey(card)));
   if (all) selection.cards.clear();
-  else searchData.shownList.forEach((card) => selection.cards.set(cardKey(card), card));
+  else list.forEach((card) => selection.cards.set(cardKey(card), card));
   refreshSelection();
 });
 
 $("selectionAdd").addEventListener("click", () => openPicker([...selection.cards.values()]));
+
+// Binder: mark the selected cards collected / not collected
+$("selectionMore").addEventListener("click", () => {
+  const binder = currentBinder();
+  if (!binder) return;
+  const keys = [...selection.cards.keys()];
+
+  const mark = (owned) => async () => {
+    const ok = await attempt(() => setCardsOwned(binder, keys, owned), "Could not save. Try again.");
+    if (!ok) return;
+    showToast(`${countLabel(keys.length)} marked as ${owned ? "collected" : "not collected"}.`);
+    setSelecting(null);
+    renderBinderCards();
+  };
+
+  openCardMenu($("selectionMore"), [
+    { label: "Mark as collected", action: mark(true) },
+    { label: "Mark as not collected", action: mark(false) },
+  ]);
+});
+
+// Binder: remove the selected cards
+$("selectionRemove").addEventListener("click", async () => {
+  const binder = currentBinder();
+  if (!binder) return;
+  const keys = [...selection.cards.keys()];
+
+  if (!confirm(`Remove ${countLabel(keys.length)} from "${binder.name}"?`)) return;
+
+  const ok = await attempt(() => removeCards(binder, keys), "Could not remove the cards. Try again.");
+  if (!ok) return;
+
+  showToast(`Removed ${countLabel(keys.length)} from ${binder.name}.`);
+  setSelecting(null);
+  renderBinderCards();
+});
 
 // ---------- Binder picker ("Add +" on a card, or several selected cards) ----------
 
@@ -1660,7 +2006,7 @@ async function addSelectionTo(binder) {
   );
 
   pickerDialog.close();
-  setSelecting(false);
+  setSelecting(null);
 }
 
 function renderPicker() {
@@ -2383,6 +2729,8 @@ function renderCurrentView() {
 
 function showView(name) {
   if (name === currentView) return;
+
+  if (selection.place) setSelecting(null); // selecting is per page
 
   scrollPositions[currentView] = window.scrollY;
   if (tabOfView[currentView] !== "profile") lastMainView = currentView;

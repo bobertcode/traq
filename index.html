@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.012" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.013" />
   </head>
 
   <body>
@@ -58,29 +58,34 @@
             autocomplete="off"
             enterkeyhint="search"
           />
-          <button id="searchFilter" class="filter-button" type="button" aria-label="Sort and filter">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
-              <circle cx="16" cy="6" r="2" />
-              <circle cx="10" cy="12" r="2" />
-              <circle cx="18" cy="18" r="2" />
-            </svg>
-            <span class="filter-badge" hidden></span>
-          </button>
-          <button id="selectButton" class="filter-button" type="button" aria-label="Select cards">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="4" y="4" width="16" height="16" rx="4" />
-              <path d="m8.5 12 2.5 2.5 4.5-5" />
-            </svg>
-          </button>
-          <button class="filter-button view-button" type="button" aria-label="View: cards per row, card only">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
-              <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
-              <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
-              <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
-            </svg>
-          </button>
+
+          <!-- Same toolbar as in a binder: info, Sort & filter, Select, View -->
+          <div class="list-toolbar">
+            <span id="searchInfo" class="toolbar-info muted"></span>
+            <button id="searchFilter" class="tool-button" type="button" aria-label="Sort and filter">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+                <circle cx="16" cy="6" r="2" />
+                <circle cx="10" cy="12" r="2" />
+                <circle cx="18" cy="18" r="2" />
+              </svg>
+              <span class="filter-badge" hidden></span>
+            </button>
+            <button id="searchSelect" class="tool-button" type="button" aria-label="Select cards">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="4" />
+                <path d="m8.5 12 2.5 2.5 4.5-5" />
+              </svg>
+            </button>
+            <button class="tool-button view-button" data-place="home" type="button" aria-label="View: cards per row, card only">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+                <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+                <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+                <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div id="cardGrid" class="card-grid"></div>
@@ -123,18 +128,23 @@
         </div>
 
         <div class="list-toolbar">
-          <p id="binderMessage" class="binder-hint muted"></p>
-          <button id="binderFilter" class="pill-button filter-pill" type="button">
+          <span id="binderMessage" class="toolbar-info muted"></span>
+          <button id="binderFilter" class="tool-button" type="button" aria-label="Sort and filter">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
               <circle cx="16" cy="6" r="2" />
               <circle cx="10" cy="12" r="2" />
               <circle cx="18" cy="18" r="2" />
             </svg>
-            <span>Sort &amp; filter</span>
             <span class="filter-badge" hidden></span>
           </button>
-          <button class="pill-button filter-pill view-button" type="button" aria-label="View: cards per row, card only">
+          <button id="binderSelect" class="tool-button" type="button" aria-label="Select cards">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="4" />
+              <path d="m8.5 12 2.5 2.5 4.5-5" />
+            </svg>
+          </button>
+          <button class="tool-button view-button" data-place="collection" type="button" aria-label="View: cards per row, card only">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
               <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
@@ -325,8 +335,9 @@
       <div class="field-label">Language</div>
       <div id="langChips" class="chips"></div>
 
-      <div class="field-label">Set</div>
-      <div id="setChips" class="chips chips-scroll"></div>
+      <div class="field-label">Set <span id="setCount" class="muted"></span></div>
+      <input id="setSearch" class="set-search" type="search" placeholder="Search sets" aria-label="Search sets" autocomplete="off" />
+      <div id="setList" class="set-list"></div>
 
       <div class="detail-actions">
         <button id="filterReset" class="secondary-button" type="button">Reset</button>
@@ -334,12 +345,14 @@
       </div>
     </dialog>
 
-    <!-- Shown while selecting search results -->
+    <!-- Shown while selecting cards (search: add to binder; binder: collect / remove) -->
     <div id="selectionBar" class="selection-bar" hidden>
       <button id="selectionCancel" class="selection-close" type="button" aria-label="Stop selecting">×</button>
       <span id="selectionCount" class="selection-count">Tap cards to select</span>
       <button id="selectionAll" class="pill-button" type="button">Select all</button>
       <button id="selectionAdd" class="primary-button" type="button" disabled>Add to binder</button>
+      <button id="selectionMore" class="pill-button selection-more" type="button" aria-label="More" disabled>⋯</button>
+      <button id="selectionRemove" class="danger-button" type="button" disabled>Remove</button>
     </div>
 
     <!-- The ⋯ menu on a card in a binder -->
@@ -401,6 +414,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.012" defer></script>
+    <script src="./app.js?v=0.00.013" defer></script>
   </body>
 </html>
