@@ -1,6 +1,6 @@
 {
-  "name": "My First PWA",
-  "short_name": "My PWA",
+  "name": "traq",
+  "short_name": "traq",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

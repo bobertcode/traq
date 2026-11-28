@@ -1,59 +1,311 @@
-
 * {
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  --tab-height: 64px;
+}
+
 body {
   margin: 0;
-  min-height: 100vh;
   background: #111827;
-  color: white;
-  font-family: -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  color: #f9fafb;
+  font-family: system-ui, sans-serif;
 }
 
-.container {
-  width: 90%;
-  max-width: 420px;
-  padding: 32px;
-  text-align: center;
-  background: #1f2937;
-  border-radius: 20px;
-}
-
-h1 {
-  font-size: 28px;
-}
-
-.counter {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 30px;
-}
-
-#count {
-  font-size: 64px;
-  font-weight: bold;
+button,
+input {
+  font: inherit;
 }
 
 button {
-  padding: 14px;
-  border: none;
-  border-radius: 10px;
-  background: #3b82f6;
-  color: white;
-  font-size: 16px;
   cursor: pointer;
 }
 
-button:active {
-  opacity: 0.7;
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 16px;
 }
 
-#reset {
+/* Each view fills the screen above the tab bar */
+.view {
+  min-height: 100dvh;
+  padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 24px);
+}
+
+.muted {
+  color: #9ca3af;
+}
+
+/* ---------- Home ---------- */
+
+.home {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Nothing typed yet: the search bar sits in the middle of the screen */
+.home.idle {
+  justify-content: center;
+}
+
+.search-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px 0 12px;
+  background: #111827;
+}
+
+.home.idle .search-wrap {
+  position: static;
+  padding: 0;
+  background: none;
+}
+
+input {
+  width: 100%;
+  padding: 14px 20px;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  background: #1f2937;
+  color: white;
+  font-size: 16px; /* 16px stops iOS from zooming in */
+  outline: none;
+}
+
+input::placeholder {
+  color: #6b7280;
+}
+
+input:focus {
+  border-color: #2563eb;
+}
+
+.status {
+  margin: 24px 0;
+  text-align: center;
+  color: #9ca3af;
+}
+
+.status:empty {
+  display: none;
+}
+
+/* ---------- Collection ---------- */
+
+.collection-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 0 16px;
+}
+
+.collection-head h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+/* ---------- Cards ---------- */
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.card-grid:empty {
+  display: none;
+}
+
+.card {
+  background: #1f2937;
+  border: 1px solid #374151;
+  border-radius: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.card-image {
+  width: 100%;
+  aspect-ratio: 2.5 / 3.5;
+  object-fit: contain;
+  background: #273449;
+  display: block;
+}
+
+.image-placeholder {
+  width: 100%;
+  aspect-ratio: 2.5 / 3.5;
+  display: grid;
+  place-items: center;
+  background: #273449;
+  color: #9ca3af;
+  padding: 16px;
+  text-align: center;
+}
+
+.card-content {
+  padding: 12px;
+}
+
+.card-title {
+  font-weight: 650;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.card-meta {
+  color: #9ca3af;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.card-actions button {
+  flex: 1;
+  padding: 8px 6px;
+  border: 1px solid #4b5563;
+  border-radius: 7px;
   background: #374151;
+  color: white;
+  font-size: 12px;
+}
+
+.card-actions button.owned {
+  background: #14532d;
+  border-color: #166534;
+}
+
+.primary-button {
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: white;
+}
+
+.primary-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.load-more {
+  display: block;
+  margin: 28px auto;
+}
+
+/* ---------- Tab bar ---------- */
+
+.tab-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #1f2937;
+  border-top: 1px solid #374151;
+}
+
+.tab {
+  flex: 1;
+  height: var(--tab-height);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.tab svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tab.active {
+  color: #60a5fa;
+}
+
+/* ---------- Card details dialog ---------- */
+
+dialog {
+  width: min(600px, calc(100% - 24px));
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid #4b5563;
+  border-radius: 14px;
+  background: #1f2937;
+  color: white;
+  padding: 22px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 75%);
+}
+
+.detail-image {
+  display: block;
+  width: min(240px, 100%);
+  max-height: 340px;
+  object-fit: contain;
+  margin: 0 auto 20px;
+}
+
+.detail-row {
+  padding: 9px 0;
+  border-bottom: 1px solid #374151;
+  overflow-wrap: anywhere;
+}
+
+.detail-row strong {
+  color: #9ca3af;
+  display: inline-block;
+  min-width: 110px;
+}
+
+.detail-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.detail-actions button {
+  flex: 1;
+}
+
+@media (max-width: 650px) {
+  main {
+    padding: 0 12px;
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
