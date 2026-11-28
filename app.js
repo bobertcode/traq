@@ -9,7 +9,7 @@ const CONFIG = {
   // Supabase project: Project Settings → API. The anon / publishable key is
   // meant to be public; row level security (supabase/schema.sql) protects the data.
   // Leave empty to run in guest mode only (everything saved on this device).
-  supabaseUrl: "https://supabase.com/dashboard/project/kkosnacbejakusymsddf",
+  supabaseUrl: "https://kkosnacbejakusymsddf.supabase.co/rest/v1/",
   supabaseKey: "sb_publishable_F5wIGrXsXhHEfx3zjO41xw_mfX1HTMr",
 
   // Extra login buttons for providers turned on in Supabase → Authentication →
