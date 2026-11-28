@@ -136,8 +136,9 @@ let binders = [];
 
 const cardKey = (card) => `${card.lang}/${card.id}`;
 
-// The small record kept for each card, so binders work without any API call
-function cardRecord(card) {
+// The small record kept for each card, so binders work without any API call.
+// Binders hold the cards you want; owned = you have collected it.
+function cardRecord(card, owned = false) {
   return {
     id: card.id,
     localId: card.localId,
@@ -145,10 +146,15 @@ function cardRecord(card) {
     image: card.image,
     lang: card.lang,
     setName: card.setName,
+    owned,
   };
 }
 
-const isOwned = (card) => binders.some((binder) => binder.cards[cardKey(card)]);
+const inAnyBinder = (card) =>
+  binders.some((binder) => binder.cards[cardKey(card)]);
+
+const ownedCount = (binder) =>
+  Object.values(binder.cards).filter((card) => card.owned).length;
 
 function loadLocalBinders() {
   try {
@@ -174,7 +180,10 @@ function loadLocalBinders() {
           color: BINDER_COLORS[0],
           icon: BINDER_ICONS[0],
           createdAt: new Date().toISOString(),
-          cards: old,
+          // These were cards you owned, so they start as collected
+          cards: Object.fromEntries(
+            Object.entries(old).map(([key, card]) => [key, cardRecord(card, true)]),
+          ),
         },
       ]
     : [];
@@ -304,6 +313,24 @@ async function addCard(binder, card) {
   saveLocal();
 }
 
+// Collected or not (stored inside the card record, so no database change needed)
+async function setCardOwned(binder, key, owned) {
+  const record = { ...binder.cards[key], owned };
+
+  if (cloud()) {
+    await run(
+      sb
+        .from("binder_cards")
+        .update({ card: record })
+        .eq("binder_id", binder.id)
+        .eq("card_key", key),
+    );
+  }
+
+  binder.cards[key] = record;
+  saveLocal();
+}
+
 async function removeCard(binder, key) {
   if (cloud()) {
     await run(
@@ -371,13 +398,13 @@ const views = {
   settings: $("settingsView"),
 };
 
-// Which tab is highlighted for each view (Profile and Settings have none)
+// Which tab is highlighted for each view
 const tabOfView = {
   home: "home",
   collection: "collection",
   binder: "collection",
-  profile: "none",
-  settings: "none",
+  profile: "profile",
+  settings: "profile",
 };
 
 const homeView = views.home;
@@ -467,22 +494,20 @@ function createCard(card, { binder = null } = {}) {
   const actions = document.createElement("div");
   actions.className = "card-actions";
 
-  const detailsButton = document.createElement("button");
-  detailsButton.textContent = "Details";
-  detailsButton.addEventListener("click", () => openCardDetails(card));
-
   const ownedButton = document.createElement("button");
 
   const refreshOwnedButton = () => {
     if (binder) {
       ownedButton.textContent = "Remove";
       ownedButton.className = "";
+      // Not collected yet: shown in grey
+      element.classList.toggle("missing", !binder.cards[cardKey(card)]?.owned);
       return;
     }
 
-    const owned = isOwned(card);
-    ownedButton.textContent = owned ? "Owned ✓" : "Add +";
-    ownedButton.className = owned ? "owned" : "";
+    const added = inAnyBinder(card);
+    ownedButton.textContent = added ? "In binder ✓" : "Add +";
+    ownedButton.className = added ? "owned" : "";
   };
 
   refreshOwnedButton();
@@ -509,11 +534,99 @@ function createCard(card, { binder = null } = {}) {
     }
   });
 
-  actions.append(detailsButton, ownedButton);
+  actions.append(ownedButton);
   content.append(title, meta, actions);
   element.appendChild(content);
 
+  addCardGestures(element, {
+    onTap: () => openCardDetails(card),
+    // Tap and hold inside a binder: collected <-> not collected
+    onHold: binder
+      ? async () => {
+          const key = cardKey(card);
+          const owned = !binder.cards[key]?.owned;
+
+          element.classList.toggle("missing", !owned); // show it right away
+          navigator.vibrate?.(15);
+
+          const ok = await attempt(
+            () => setCardOwned(binder, key, owned),
+            "Could not save. Try again.",
+          );
+
+          refreshOwnedButton();
+          if (ok) {
+            updateBinderInfo();
+            showToast(owned ? `Collected ${card.name || "card"} ✓` : "Marked as not collected");
+          }
+        }
+      : null,
+  });
+
   return element;
+}
+
+// Tap = onTap, tap and hold (half a second) = onHold. Buttons on the card
+// keep working normally; moving the finger (scrolling) cancels both.
+const HOLD_MS = 500;
+
+function addCardGestures(element, { onTap, onHold }) {
+  let timer = null;
+  let start = null;
+  let held = false;
+
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = null;
+    element.classList.remove("pressing");
+  };
+
+  element.addEventListener("pointerdown", (event) => {
+    if (event.button > 0 || event.target.closest("button")) return;
+
+    held = false;
+    start = { x: event.clientX, y: event.clientY };
+
+    if (onHold) {
+      element.classList.add("pressing");
+      timer = setTimeout(() => {
+        timer = null;
+        held = true;
+        element.classList.remove("pressing");
+        onHold();
+      }, HOLD_MS);
+    }
+  });
+
+  element.addEventListener("pointermove", (event) => {
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+      start = null;
+      cancel();
+    }
+  });
+
+  element.addEventListener("pointerup", cancel);
+  element.addEventListener("pointercancel", () => {
+    start = null;
+    cancel();
+  });
+  element.addEventListener("pointerleave", cancel);
+
+  element.addEventListener("click", (event) => {
+    if (event.target.closest("button")) return;
+
+    // The click that follows a hold must not also open the details
+    if (held) {
+      held = false;
+      return;
+    }
+
+    if (start) onTap();
+    start = null;
+  });
+
+  // No "save image" menu when holding the card
+  if (onHold) element.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
 function refreshSearchCards() {
@@ -669,6 +782,14 @@ const collectionMessage = $("collectionMessage");
 const countLabel = (count) =>
   `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`;
 
+// e.g. "3 / 10 collected", or "No cards yet"
+function collectedLabel(binder) {
+  const total = Object.keys(binder.cards).length;
+  return total
+    ? `${ownedCount(binder).toLocaleString()} / ${total.toLocaleString()} collected`
+    : "No cards yet";
+}
+
 function renderCollection() {
   binderGrid.replaceChildren();
 
@@ -683,7 +804,7 @@ function renderCollection() {
 
     const count = document.createElement("div");
     count.className = "muted binder-count";
-    count.textContent = countLabel(Object.keys(binder.cards).length);
+    count.textContent = collectedLabel(binder);
 
     tile.append(createCover(binder), name, count);
     tile.addEventListener("click", () => openBinder(binder));
@@ -719,9 +840,9 @@ function updateBinderInfo() {
   if (!binder) return;
 
   const count = Object.keys(binder.cards).length;
-  binderCount.textContent = countLabel(count);
+  binderCount.textContent = collectedLabel(binder);
   binderMessage.textContent = count
-    ? ""
+    ? "Tap a card for details. Tap and hold to mark it collected."
     : "This binder is empty. Add cards from Home.";
 }
 
@@ -1403,7 +1524,7 @@ function showView(name) {
   if (name === currentView) return;
 
   scrollPositions[currentView] = window.scrollY;
-  if (tabOfView[currentView] !== "none") lastMainView = currentView;
+  if (tabOfView[currentView] !== "profile") lastMainView = currentView;
   currentView = name;
   document.body.dataset.view = name; // CSS hides the top-right picture on Profile
 

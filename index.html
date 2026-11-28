@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- Change the ?v= number after editing these files, so phones fetch the new version -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=7" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=8" />
   </head>
 
   <body>
@@ -99,9 +99,9 @@
           <button id="editBinder" class="pill-button" type="button">Edit</button>
         </div>
 
-        <div id="binderCards" class="card-grid"></div>
+        <p id="binderMessage" class="status binder-hint"></p>
 
-        <p id="binderMessage" class="status"></p>
+        <div id="binderCards" class="card-grid"></div>
       </section>
 
       <!-- Profile -->
@@ -216,6 +216,14 @@
         </svg>
         <span>Collection</span>
       </button>
+
+      <button class="tab" type="button" data-view="profile">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+        <span>Profile</span>
+      </button>
     </nav>
 
     <dialog id="cardDialog">
@@ -281,6 +289,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=7" defer></script>
+    <script src="./app.js?v=8" defer></script>
   </body>
 </html>

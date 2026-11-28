@@ -13,6 +13,9 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Space for the scrollbar is always kept, so the page doesn't shift
+     sideways between short and long pages on a computer */
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -113,7 +116,8 @@ main {
   justify-content: center;
   gap: 8px;
   margin: 0;
-  padding-top: calc(14px + env(safe-area-inset-top));
+  /* Centre of the small logo = centre of the profile picture (26px + 18px) */
+  padding-top: calc(30px + env(safe-area-inset-top));
 }
 
 .home:not(.idle) .brand-logo {
@@ -247,6 +251,38 @@ input:focus {
   object-fit: contain;
   background: #273449;
   display: block;
+  transition: filter 0.3s;
+}
+
+/* Tap the card for details; hold it (in a binder) to mark it collected */
+.card {
+  cursor: pointer;
+  -webkit-touch-callout: none; /* no "save image" pop-up when holding */
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 0.15s;
+}
+
+.card img {
+  -webkit-user-drag: none;
+}
+
+/* Slowly shrinks while holding, so you can feel the hold working */
+.card.pressing {
+  transform: scale(0.96);
+  transition: transform 0.5s ease-out;
+}
+
+/* In a binder, cards not collected yet are almost black and white
+   (a little colour is left so the type is still recognisable) */
+.card.missing .card-image,
+.card.missing .image-placeholder {
+  filter: grayscale(0.85) brightness(0.8);
+}
+
+.binder-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
 }
 
 .image-placeholder {
@@ -333,7 +369,7 @@ input:focus {
   z-index: 10;
   display: flex;
   gap: 4px;
-  width: min(320px, calc(100% - 32px));
+  width: min(380px, calc(100% - 32px));
   margin: 0 auto;
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 14%);
@@ -359,7 +395,7 @@ input:focus {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 16px) / 2); /* 2 tabs, 6px padding each side, 4px gap */
+  width: calc((100% - 20px) / 3); /* 3 tabs, 6px padding each side, 4px gaps */
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
@@ -375,8 +411,8 @@ input:focus {
 }
 
 /* On Profile / Settings no tab is selected */
-.tab-bar[data-active="none"]::before {
-  opacity: 0;
+.tab-bar[data-active="profile"]::before {
+  transform: translateX(calc(200% + 8px));
 }
 
 .tab {
@@ -917,8 +953,8 @@ dialog::backdrop {
   cursor: default;
 }
 
-/* Profile picture at the top right: lines up with the page headers,
-   and sits higher on Home so it stays clear of the search bar */
+/* Profile picture at the top right: the same spot on every page, lined up
+   with the page headers (and with the small logo on Home after a search) */
 .profile-button {
   position: absolute;
   z-index: 3;
@@ -926,10 +962,6 @@ dialog::backdrop {
   right: max(16px, env(safe-area-inset-right));
   width: 36px;
   height: 36px;
-}
-
-body[data-view="home"] .profile-button {
-  top: calc(10px + env(safe-area-inset-top));
 }
 
 body[data-view="profile"] .profile-button,
