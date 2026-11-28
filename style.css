@@ -1488,52 +1488,52 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
   gap: 10px;
 }
 
-.cols-3 .card-content {
+.dense .card-content {
   padding: 8px;
 }
 
-.cols-3 .card-title {
+.dense .card-title {
   margin-bottom: 4px;
   font-size: 13px;
 }
 
-.cols-3 .card-meta {
+.dense .card-meta {
   font-size: 11px;
   line-height: 1.45;
 }
 
-.cols-3 .card-actions,
-.cols-3 .card.in-binder .card-actions {
+.dense .card-actions,
+.dense .card.in-binder .card-actions {
   gap: 4px;
   padding-top: 8px;
 }
 
-.cols-3 .card-actions button,
-.cols-3 .card.in-binder .card-actions button {
+.dense .card-actions button,
+.dense .card.in-binder .card-actions button {
   min-height: 30px;
   padding: 2px 4px;
   font-size: 12px;
 }
 
-.cols-3 .card.in-binder .card-actions button.more-button {
+.dense .card.in-binder .card-actions button.more-button {
   width: 28px;
 }
 
-.cols-3 .lang-tag {
+.dense .lang-tag {
   top: 5px;
   left: 5px;
   padding: 1px 6px;
   font-size: 10px;
 }
 
-.cols-3 .select-tick {
+.dense .select-tick {
   top: 5px;
   right: 5px;
   width: 22px;
   height: 22px;
 }
 
-.cols-3 .card.selected .select-tick::after {
+.dense .card.selected .select-tick::after {
   left: 6px;
   top: 2px;
   width: 5px;
@@ -1557,7 +1557,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
     gap: 8px;
   }
 
-  .minimal.cols-3 .card-grid {
+  .minimal.dense .card-grid {
     gap: 6px;
   }
 
@@ -1575,4 +1575,125 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 
 .selection-bar button:disabled {
   opacity: 0.5;
+}
+
+/* ---------- 4 and 5 per row ---------- */
+
+.cols-4 .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+  gap: 8px;
+}
+
+.cols-5 .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(85px, 1fr));
+  gap: 6px;
+}
+
+/* Too narrow for the set line and buttons: just the name (tap = details
+   with "Add to binder", hold = select / collect) */
+.cols-4 .card-meta,
+.cols-5 .card-meta,
+.cols-4 .card-actions,
+.cols-5 .card-actions {
+  display: none;
+}
+
+.cols-4 .card-content,
+.cols-5 .card-content {
+  padding: 6px;
+}
+
+.cols-4 .card-title,
+.cols-5 .card-title {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cols-5 .lang-tag {
+  display: none;
+}
+
+@media (max-width: 650px) {
+  .cols-4 .card-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .cols-5 .card-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+}
+
+/* ---------- Set divider in a binder sorted by set ----------
+   ● 151 ───────────── 2023-09-22 · EN · 3 */
+
+.set-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 2px;
+  color: #d1d5db;
+  font-size: 13px;
+}
+
+.set-divider:first-child {
+  margin-top: 0;
+}
+
+.set-divider-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The indicator: a small dot in the set's own colour */
+.set-divider-name::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--set-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-color) 25%, transparent);
+}
+
+.set-divider-line {
+  flex: 1;
+  min-width: 16px;
+  height: 1px;
+  background: #374151;
+}
+
+.set-divider-meta {
+  flex: none;
+  color: #6b7280;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cards without a picture keep the card shape, however narrow */
+.image-placeholder {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.dense .image-placeholder {
+  padding: 6px;
+  font-size: 12px;
+}
+
+.cols-4 .image-placeholder,
+.cols-5 .image-placeholder {
+  font-size: 10px;
 }

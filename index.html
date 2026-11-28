@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.013" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.014" />
   </head>
 
   <body>
@@ -312,6 +312,7 @@
     <dialog id="cardDialog">
       <div id="cardDetails"></div>
       <div class="detail-actions">
+        <button id="detailAdd" class="secondary-button" type="button" hidden>Add to binder</button>
         <button id="closeDialog" class="primary-button">Close</button>
       </div>
     </dialog>
@@ -414,6 +415,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.013" defer></script>
+    <script src="./app.js?v=0.00.014" defer></script>
   </body>
 </html>

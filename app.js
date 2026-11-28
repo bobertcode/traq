@@ -696,7 +696,8 @@ function createCard(card, { binder = null } = {}) {
 
   addCardGestures(element, {
     // While selecting, a tap selects / unselects instead of opening details
-    onTap: () => (selecting() ? toggleSelected(card) : openCardDetails(card)),
+    onTap: () =>
+      selecting() ? toggleSelected(card) : openCardDetails(card, { canAdd: !binder }),
     // Hold: while selecting = select; in a binder = collected <-> not
     // collected; in search = start selecting
     onHold: () => {
@@ -1323,10 +1324,9 @@ function filtersChanged() {
   updateFilterBadges();
 
   if (filterPlace === "search") {
-    // Choosing sets changes which cards are loaded; other filters don't
-    const sets = filtersFor("search").sets;
-    const setsChanged = sets.join() !== searchData.source.sets.join();
-    if (setsChanged) runSearch();
+    // Some filters change which cards are loaded (sets, languages, types
+    // without a name); the others only filter / sort what's loaded
+    if (sourceKey(currentSearchSource()) !== searchData.sourceKey) runSearch();
     else showSearchResults();
   } else if (currentView === "binder") {
     renderBinderCards();
@@ -1373,7 +1373,8 @@ $("filterDone").addEventListener("click", () => filterDialog.close());
 const SEARCH_CHUNK = 60;
 
 const searchData = {
-  source: { query: "", sets: [] }, // what was searched: a name and/or sets
+  source: { query: "", sets: [], langs: [], types: [], dexIds: [], active: false }, // what was loaded
+  sourceKey: "",
   requestId: 0, // used to ignore outdated responses
   results: [], // every card found, in the default order
   shownList: [], // results after filters and sorting
@@ -1403,28 +1404,106 @@ function setIdle(idle) {
   }
 }
 
-// The requests for the current search: one per language for a name search,
-// or one per chosen set (with the name too, if one is typed). extra adds a
-// filter, e.g. "&types=Fire" or "&variants.holo=true".
-function searchRequests(extra = "") {
-  const { query, sets } = searchData.source;
-  const name = query ? `&name=${encodeURIComponent(query)}` : "";
+// ---------- What to load ----------
+// A search loads cards from TCGdex based on the typed name and the filters:
+//  - chosen sets: only those sets (with the name too, if one is typed)
+//  - a name: cards with that name, in the chosen languages
+//  - only filters (no name, no set): every card of the chosen types, or
+//    every card of the chosen languages if no type is chosen
+// The other filters and sorting then work on what was loaded.
 
-  if (sets.length) {
-    return sets.map((value) => {
-      const [language, ...rest] = value.split("/");
-      const id = rest.join("/");
-      return {
-        language,
-        url: `${CONFIG.apiBase}/${language}/cards?set.id=eq:${encodeURIComponent(id)}${name}${extra}`,
-      };
+const hasJapanese = (text) => /[぀-ヿ㐀-鿿ｦ-ﾟ]/.test(text);
+
+// Words after a Pokémon's name that Japanese cards also have in Latin letters
+const NAME_SUFFIXES = ["ex", "gx", "v", "vmax", "vstar", "v-union", "break", "prime", "lv.x", "star"];
+
+function currentSearchSource() {
+  const query = searchInput.value.trim();
+  const filters = filtersFor("search");
+  const browsing = !query && !filters.sets.length; // only filters
+
+  return {
+    query,
+    sets: [...filters.sets],
+    langs: filters.langs.length ? [...filters.langs] : [...CONFIG.languages],
+    // Without a name or set, chosen types decide what is loaded
+    // ("No type" can't be asked for, so then everything is loaded)
+    types: browsing && !filters.types.includes("none") ? [...filters.types] : [],
+    active: Boolean(query || filters.sets.length || activeFilterCount(filters)),
+  };
+}
+
+const sourceKey = (source) =>
+  JSON.stringify([source.query, source.sets, source.langs, source.types, source.active]);
+
+// English name -> Pokédex numbers, so Japanese cards of the same Pokémon are
+// found too ("Dragapult" -> 887 -> ドラパルト). Uses TCGdex's English GraphQL.
+const dexCache = new Map();
+
+async function dexIdsFor(query) {
+  const key = query.toLowerCase();
+  if (dexCache.has(key)) return dexCache.get(key);
+
+  let ids = [];
+  try {
+    const response = await fetch(`${CONFIG.apiBase}/graphql`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query: "query ($name: String) { cards(filters: { name: $name }) { dexId } }",
+        variables: { name: query },
+      }),
     });
+    const cards = (await response.json())?.data?.cards || [];
+
+    // Cards of one Pokémon only (tag teams would add their partner too)
+    const single = cards.filter((card) => card.dexId?.length === 1);
+    ids = [...new Set((single.length ? single : cards).flatMap((card) => card.dexId || []))];
+  } catch (error) {
+    console.error("Could not look up the Pokédex number:", error);
   }
 
-  return CONFIG.languages.map((language) => ({
-    language,
-    url: `${CONFIG.apiBase}/${language}/cards?${name.slice(1)}${extra}`,
-  }));
+  ids = ids.slice(0, 10);
+  dexCache.set(key, ids);
+  return ids;
+}
+
+// The requests for the current search. extra adds a filter, e.g.
+// "types=Fire" or "variants.holo=true" (used to find types / versions).
+function searchRequests(extra = "") {
+  const { query, sets, langs, types, dexIds } = searchData.source;
+
+  // Where to look: each chosen set, or each chosen language
+  const places = sets.length
+    ? sets.map((value) => {
+        const [language, ...rest] = value.split("/");
+        return { language, params: [`set.id=eq:${encodeURIComponent(rest.join("/"))}`] };
+      })
+    : langs.map((language) => ({ language, params: [] }));
+
+  const requests = [];
+
+  places.forEach(({ language, params }) => {
+    // The name: as typed, or for Japanese with a Latin name, by Pokédex number
+    let names = [""];
+    if (query) {
+      names =
+        language === "ja" && !hasJapanese(query) && dexIds.length
+          ? dexIds.map((id) => `dexId=eq:${id}`)
+          : [`name=${encodeURIComponent(query)}`];
+    }
+
+    const typeParams = types.length ? types.map((type) => `types=${encodeURIComponent(type)}`) : [""];
+
+    names.forEach((name) => {
+      typeParams.forEach((type) => {
+        const all = [...params, name, type, extra].filter(Boolean).join("&");
+        requests.push({ language, url: `${CONFIG.apiBase}/${language}/cards?${all}` });
+      });
+    });
+  });
+
+  return requests;
 }
 
 async function fetchList(url) {
@@ -1442,19 +1521,26 @@ function interleave(lists, block = 30) {
   return mixed;
 }
 
-// Runs a search for the typed name and / or the sets chosen in Sort & filter.
-// With neither, Home shows just the logo and the search bar.
+// Japanese cards found by Pokédex number: keep "ex", "V"... from the typed name
+function matchesSuffixes(card, query) {
+  const wanted = query.toLowerCase().split(/\s+/).filter((word) => NAME_SUFFIXES.includes(word));
+  const name = (card.name || "").toLowerCase();
+  return wanted.every((word) => name.includes(word));
+}
+
+// Runs the search for the typed name and the filters. Shows just the logo
+// and the search bar only when there's no name and no filter at all.
 async function runSearch() {
   const requestId = ++searchData.requestId;
-  const query = searchInput.value.trim();
-  const sets = [...filtersFor("search").sets];
+  const source = currentSearchSource();
 
   // Something else is shown now: stop selecting
-  if (query !== searchData.source.query || sets.join() !== searchData.source.sets.join()) {
-    if (selection.place === "search") setSelecting(null);
+  if (sourceKey(source) !== searchData.sourceKey && selection.place === "search") {
+    setSelecting(null);
   }
 
-  searchData.source = { query, sets };
+  searchData.sourceKey = sourceKey(source);
+  searchData.source = { ...source, dexIds: [] };
   searchData.results = [];
   searchData.shownList = [];
   searchData.types = new Map();
@@ -1464,16 +1550,25 @@ async function runSearch() {
   loadMoreButton.hidden = true;
   searchInfo.textContent = "";
 
-  setIdle(!query && !sets.length);
+  setIdle(!source.active);
 
-  if (!query && !sets.length) {
-    statusLine.textContent = activeFilterCount(filtersFor("search"))
-      ? "Type a name, or choose a set in Sort & filter."
-      : "";
+  if (!source.active) {
+    statusLine.textContent = "";
     return;
   }
 
-  statusLine.textContent = sets.length && !query ? "Loading set..." : "Searching...";
+  const everything = !source.query && !source.sets.length && !source.types.length;
+  statusLine.textContent = everything
+    ? "Loading all cards..."
+    : source.sets.length && !source.query
+      ? "Loading set..."
+      : "Searching...";
+
+  // An English name also finds the Japanese cards of that Pokémon
+  if (source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
+    searchData.source.dexIds = await dexIdsFor(source.query);
+    if (requestId !== searchData.requestId) return;
+  }
 
   const requests = searchRequests();
   const [settled] = await Promise.all([
@@ -1485,22 +1580,34 @@ async function runSearch() {
 
   searchData.failed = 0;
 
-  const lists = settled.map((result, index) => {
+  // One list per language, without duplicates (types / numbers can overlap)
+  const seen = new Set();
+  const byLanguage = new Map();
+
+  settled.forEach((result, index) => {
     if (result.status === "rejected") {
       searchData.failed += 1;
       console.error(result.reason);
-      return [];
+      return;
     }
 
     const { language } = requests[index];
-    return result.value.map((card) => {
+    const byDex = language === "ja" && searchData.source.dexIds.length && !hasJapanese(source.query);
+
+    result.value.forEach((card) => {
       const full = { ...card, lang: language };
+      const key = cardKey(full);
+      if (seen.has(key)) return;
+      if (byDex && source.query && !matchesSuffixes(full, source.query)) return;
+      seen.add(key);
       full.setName = setNameOf(full);
-      return full;
+      if (!byLanguage.has(language)) byLanguage.set(language, []);
+      byLanguage.get(language).push(full);
     });
   });
 
-  searchData.results = sets.length ? lists.flat() : interleave(lists);
+  const lists = [...byLanguage.values()];
+  searchData.results = source.sets.length ? lists.flat() : interleave(lists);
   await showSearchResults();
 
   loadSearchVariants(); // holo / non-holo, shown on the cards when ready
@@ -1523,7 +1630,7 @@ async function loadPerValue(values, param) {
     result.value.forEach((card) => {
       const key = `${language}/${card.id}`;
       if (!found.has(key)) found.set(key, []);
-      found.get(key).push(value);
+      if (!found.get(key).includes(value)) found.get(key).push(value);
     });
   });
 
@@ -1532,7 +1639,7 @@ async function loadPerValue(values, param) {
 
 // Types of every result: one search per type (only when sorting / filtering by type)
 async function loadSearchTypes() {
-  const types = await loadPerValue(TYPE_ORDER, (type) => `&types=${encodeURIComponent(type)}`);
+  const types = await loadPerValue(TYPE_ORDER, (type) => `types=${encodeURIComponent(type)}`);
   if (!types) return false;
 
   // Cards found by no type search are trainers / energy
@@ -1545,13 +1652,16 @@ async function loadSearchTypes() {
   return true;
 }
 
-// Which versions (non-holo, holo, reverse holo) each result exists in
+// Which versions (non-holo, holo, reverse holo) each result exists in.
+// Skipped for huge lists (all cards), where it would mean megabytes.
+const VARIANTS_MAX = 3000;
+
 async function loadSearchVariants() {
-  if (!searchData.results.length) return;
+  if (!searchData.results.length || searchData.results.length > VARIANTS_MAX) return;
 
   const variants = await loadPerValue(
     Object.keys(VARIANT_NAMES),
-    (variant) => `&variants.${variant}=true`,
+    (variant) => `variants.${variant}=true`,
   );
   if (!variants) return;
 
@@ -1566,11 +1676,8 @@ async function loadSearchVariants() {
 
 // Applies the filters and shows the first cards (after a search or a change)
 async function showSearchResults() {
-  if (!searchData.source.query && !searchData.source.sets.length) {
-    // Nothing searched yet: a hint if filters are set, otherwise nothing
-    statusLine.textContent = activeFilterCount(filtersFor("search"))
-      ? "Type a name, or choose a set in Sort & filter."
-      : "";
+  if (!searchData.source.active) {
+    statusLine.textContent = "";
     return;
   }
 
@@ -1691,7 +1798,7 @@ function updateBinderInfo() {
   if (!binder) return;
 
   const count = Object.keys(binder.cards).length;
-  const shown = binderCards.children.length;
+  const shown = binderCards.querySelectorAll(".card").length;
 
   binderCount.textContent = collectedLabel(binder);
   // Same style as on Home: "3 cards", "2 of 3 cards"
@@ -1736,16 +1843,62 @@ function renderBinderCards() {
     .map((card, index) => ({ ...card, _index: index }))
     .reverse();
 
-  binderShownList = applyFilters(cards, filtersFor(binder.id));
-  binderCards.replaceChildren(
-    ...binderShownList.map((card) => createCard(card, { binder })),
-  );
+  const filters = filtersFor(binder.id);
+  binderShownList = applyFilters(cards, filters);
+
+  // Sorted by set first: a thin divider with the set's name where a new set starts
+  const bySet = filters.sort[0]?.field === "set";
+  const elements = [];
+  let lastSet = null;
+
+  binderShownList.forEach((card) => {
+    const setKey = `${card.lang}/${setIdOf(card)}`;
+    if (bySet && setKey !== lastSet) {
+      const count = binderShownList.filter(
+        (other) => `${other.lang}/${setIdOf(other)}` === setKey,
+      ).length;
+      elements.push(createSetDivider(card, count));
+      lastSet = setKey;
+    }
+    elements.push(createCard(card, { binder }));
+  });
+
+  binderCards.replaceChildren(...elements);
 
   updateBinderInfo();
   if (selection.place === binder.id) refreshSelection();
 }
 
 let binderShownList = []; // the open binder's cards after filters, in order
+
+// A set's own colour for its marker (same set = same colour every time)
+function setColor(key) {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  return `hsl(${Math.abs(hash) % 360} 70% 60%)`;
+}
+
+// ● 151 ─────────── 2023-09-22 · EN · 3
+function createSetDivider(card, count) {
+  const info = setInfoOf(card);
+  const divider = document.createElement("div");
+  divider.className = "set-divider";
+  divider.style.setProperty("--set-color", setColor(`${card.lang}/${setIdOf(card)}`));
+
+  const name = document.createElement("span");
+  name.className = "set-divider-name";
+  name.textContent = setNameOf(card) || setIdOf(card);
+
+  const line = document.createElement("span");
+  line.className = "set-divider-line";
+
+  const meta = document.createElement("span");
+  meta.className = "set-divider-meta";
+  meta.textContent = [info?.date, card.lang?.toUpperCase(), count].filter(Boolean).join(" · ");
+
+  divider.append(name, line, meta);
+  return divider;
+}
 
 // Runs a few at a time, so a big binder doesn't send hundreds of requests at once
 async function forEachLimited(items, limit, task) {
@@ -1816,10 +1969,15 @@ let layouts = (() => {
 
 const layoutViews = { home: views.home, collection: views.binder };
 
+const COLUMN_CHOICES = [2, 3, 4, 5];
+
+// cols-N sets the grid; "dense" (3 or more) makes the card text smaller
 function applyLayout() {
   Object.entries(layoutViews).forEach(([place, view]) => {
-    view.classList.toggle("cols-3", layouts[place].columns === 3);
-    view.classList.toggle("minimal", layouts[place].minimal);
+    const { columns, minimal } = layouts[place];
+    COLUMN_CHOICES.forEach((count) => view.classList.toggle(`cols-${count}`, columns === count));
+    view.classList.toggle("dense", columns >= 3);
+    view.classList.toggle("minimal", minimal);
   });
 }
 
@@ -1835,8 +1993,10 @@ function openViewMenu(anchor, place) {
   const layout = layouts[place];
   openCardMenu(anchor, [
     { heading: "Cards per row" },
-    { label: `2 per row${tick(layout.columns === 2)}`, action: () => setLayout(place, { columns: 2 }) },
-    { label: `3 per row${tick(layout.columns === 3)}`, action: () => setLayout(place, { columns: 3 }) },
+    ...COLUMN_CHOICES.map((count) => ({
+      label: `${count} per row${tick(layout.columns === count)}`,
+      action: () => setLayout(place, { columns: count }),
+    })),
     { heading: "Show" },
     { label: `Full cards${tick(!layout.minimal)}`, action: () => setLayout(place, { minimal: false }) },
     { label: `Card only${tick(layout.minimal)}`, action: () => setLayout(place, { minimal: true }) },
@@ -2764,7 +2924,13 @@ function showView(name) {
 
 // ---------- Card details ----------
 
-async function openCardDetails(card) {
+// Search results get an "Add to binder" button in the details too (handy
+// with 4 or 5 per row, or Card only, where the card has no buttons)
+let detailCard = null;
+
+async function openCardDetails(card, { canAdd = false } = {}) {
+  detailCard = card;
+  $("detailAdd").hidden = !canAdd;
   cardDialog.showModal();
   cardDetails.textContent = "Loading card details...";
 
@@ -2906,6 +3072,9 @@ tabs.forEach((tab) => {
 });
 
 $("closeDialog").addEventListener("click", () => cardDialog.close());
+$("detailAdd").addEventListener("click", () => {
+  if (detailCard) openPicker(detailCard);
+});
 
 $("newBinder").addEventListener("click", () => openBinderEditor());
 $("binderBack").addEventListener("click", () => showView("collection"));
@@ -2943,6 +3112,9 @@ binders = loadLocalBinders();
 renderHeadAvatar();
 updateFilterBadges();
 document.body.dataset.view = currentView;
+
+// Filters saved from last time: show their cards right away
+if (currentSearchSource().active) runSearch();
 
 if (sb) {
   // Fires once at start (saved session or none) and on every log in / out.
