@@ -19,6 +19,10 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+-- Usernames are unique, also ignoring upper / lower case ("Ash" = "ash")
+create unique index if not exists profiles_username_lower_idx
+  on public.profiles (lower(username));
+
 -- ---------- Binders ----------
 
 create table if not exists public.binders (

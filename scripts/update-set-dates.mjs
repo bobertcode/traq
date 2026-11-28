@@ -1,6 +1,7 @@
-// Builds data/set-dates.json: the release date of every set, per language.
-// The app shows these in the set filter and sorts sets by them. Japanese
-// sets need one request each, so phones get them from this file instead.
+// Builds data/set-dates.json: the release date of every set, per language,
+// and the official abbreviation of English sets ("MEW" = 151), so a card can
+// be found as "MEW 006". The app shows the dates in the set filter and sorts
+// sets by them. Both need one request per set, so phones get them from here.
 //
 //   node scripts/update-set-dates.mjs
 //
@@ -30,17 +31,19 @@ async function forEachLimited(items, limit, task) {
   );
 }
 
-const result = { updated: new Date().toISOString().slice(0, 10) };
+const result = { updated: new Date().toISOString().slice(0, 10), abbr: {} };
 
 for (const language of LANGUAGES) {
   const sets = await getJson(`${API}/${language}/sets`);
   const dates = {};
+  const abbreviations = {};
   let done = 0;
 
   await forEachLimited(sets, 8, async (set) => {
     try {
       const full = await getJson(`${API}/${language}/sets/${encodeURIComponent(set.id)}`);
       if (full.releaseDate) dates[set.id] = full.releaseDate;
+      if (full.abbreviation?.official) abbreviations[set.id] = full.abbreviation.official;
     } catch (error) {
       console.warn(`Skipped ${language}/${set.id}: ${error.message}`);
     }
@@ -49,9 +52,10 @@ for (const language of LANGUAGES) {
   });
 
   // Same order every time, so git only shows real changes
-  result[language] = Object.fromEntries(
-    Object.entries(dates).sort(([a], [b]) => a.localeCompare(b)),
-  );
+  const sorted = (object) =>
+    Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
+  result[language] = sorted(dates);
+  result.abbr[language] = sorted(abbreviations);
   console.log(`${language}: ${Object.keys(dates).length} of ${sets.length} sets have a date`);
 }
 

@@ -20,16 +20,16 @@
     <link rel="manifest" href="./manifest.json" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
-    <!-- Binder icons: Google Material Symbols, only the icons traq uses (~40 KB).
+    <!-- Binder icons: Google Material Symbols, only the icons traq uses (~70 KB).
          The list must match BINDER_ICONS in app.js and stay in A-Z order. -->
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&icon_names=ac_unit,anchor,auto_awesome,bolt,bookmark,bug_report,cake,casino,castle,chess,cloud,collections_bookmark,crisis_alert,crown,cruelty_free,cyclone,dark_mode,diamond,eco,egg,electric_bolt,extension,favorite,flutter_dash,forest,globe_asia,hexagon,hiking,icecream,inventory_2,kid_star,landscape,local_fire_department,local_florist,menu_book,military_tech,mountain_flag,music_note,mystery,new_releases,nights_stay,owl,palette,pest_control,pets,psychiatry,psychology,ramen_dining,raven,robot_2,rocket_launch,sailing,savings,science,sell,severe_cold,shield,skull,smart_toy,spa,sports_esports,sports_martial_arts,star,sunny,swords,temple_buddhist,thunderstorm,toys,trophy,tsunami,verified,volcano,water_drop,waves,whatshot,workspace_premium&display=block"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&icon_names=ac_unit,agriculture,air,album,anchor,auto_awesome,auto_fix_high,bedtime,bolt,bomb,bookmark,bug_report,cake,card_giftcard,casino,castle,celebration,chess,chess_knight,chess_queen,cloud,coffee,collections_bookmark,confirmation_number,cookie,cottage,crisis_alert,crown,cruelty_free,cyclone,dark_mode,deployed_code,diamond,diamond_shine,directions_car,eco,egg,electric_bolt,emoji_nature,explore,extension,face,favorite,festival,flight,flood,flutter_dash,foggy,forest,fort,globe_asia,headphones,heart_plus,hexagon,hiking,hive,hotel_class,icecream,ink_pen,inventory_2,joystick,kid_star,landscape,local_fire_department,local_florist,local_police,lunch_dining,map,menu_book,military_tech,mountain_flag,music_note,mystery,nature,new_releases,nights_stay,owl,palette,pest_control,pet_supplies,pets,photo_camera,piano,planet,psychiatry,psychology,ramen_dining,raven,redeem,robot_2,rocket,rocket_launch,sailing,satellite_alt,savings,science,scuba_diving,sell,severe_cold,shield,shield_moon,skull,smart_toy,snowboarding,spa,sports_basketball,sports_esports,sports_martial_arts,sports_motorsports,sports_soccer,stadium,star,stars,sunny,sunny_snowing,surfing,sword_rose,swords,temple_buddhist,thunderstorm,token,toys,train,trophy,tsunami,verified,videogame_asset,volcano,wand_stars,water_drop,waves,whatshot,wind_power,workspace_premium&display=block"
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.016" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.017" />
   </head>
 
   <body>
@@ -58,14 +58,20 @@
         </header>
 
         <div class="search-wrap">
-          <input
-            id="searchInput"
-            type="search"
-            placeholder="Search cards"
-            aria-label="Search cards"
-            autocomplete="off"
-            enterkeyhint="search"
-          />
+          <div class="search-field">
+            <input
+              id="searchInput"
+              type="search"
+              placeholder="Search cards or MEW 006"
+              aria-label="Search cards by name, or by set code and number"
+              autocomplete="off"
+              enterkeyhint="search"
+            />
+            <!-- Clears the search in one tap -->
+            <button id="searchClear" class="search-clear" type="button" aria-label="Clear search" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          </div>
 
           <!-- Same toolbar as in a binder: info, Sort & filter, Select, View -->
           <div class="list-toolbar">
@@ -373,9 +379,18 @@
     <!-- Search a card for one pocket of a binder -->
     <dialog id="slotDialog" class="small-dialog slot-dialog">
       <h2 id="slotTitle" class="dialog-title">Card for pocket</h2>
-      <input id="slotQuery" type="search" placeholder="Card name" aria-label="Card name" autocomplete="off" enterkeyhint="search" />
-      <input id="slotSet" class="slot-set" type="search" list="slotSetOptions" placeholder="Set (optional, start typing)" aria-label="Set" autocomplete="off" />
-      <datalist id="slotSetOptions"></datalist>
+      <div class="slot-search-row">
+        <input id="slotQuery" type="search" placeholder="Name or MEW 006" aria-label="Card name, or set code and number" autocomplete="off" enterkeyhint="search" />
+        <button id="slotFilter" class="tool-button" type="button" aria-label="Sort and filter">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+            <circle cx="16" cy="6" r="2" />
+            <circle cx="10" cy="12" r="2" />
+            <circle cx="18" cy="18" r="2" />
+          </svg>
+          <span class="filter-badge" hidden></span>
+        </button>
+      </div>
       <p id="slotStatus" class="muted slot-status"></p>
       <div id="slotResults" class="slot-results"></div>
       <button id="slotMore" class="pill-button slot-more" type="button" hidden>Load more</button>
@@ -452,6 +467,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.016" defer></script>
+    <script src="./app.js?v=0.00.017" defer></script>
   </body>
 </html>

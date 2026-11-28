@@ -2230,3 +2230,116 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
   display: block;
   margin: 10px auto 0;
 }
+
+/* ---------- Colours in rows (pastel → dark), icons readable on light colours ---------- */
+
+#colorChoices {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  justify-content: start;
+  gap: 6px;
+  max-height: 196px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.swatch {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+}
+
+.binder-cover .material-symbols-rounded,
+.binder-cover {
+  color: var(--cover-ink, white);
+}
+
+.binder-cover .material-symbols-rounded {
+  text-shadow: none;
+}
+
+/* ---------- Home search: × to clear ---------- */
+
+.search-field {
+  position: relative;
+}
+
+.search-field input {
+  padding-right: 48px;
+}
+
+/* Our own × instead of the browser's (which not every phone shows) */
+#searchInput::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #374151;
+  color: #e5e7eb;
+  transform: translateY(-50%);
+}
+
+.search-clear svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* ---------- Pocket search: name + filter button ---------- */
+
+.slot-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.slot-search-row input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.slot-search-row .tool-button {
+  width: 46px;
+  height: 46px;
+}
+
+/* ---------- Page names: tap to rename ---------- */
+
+button.binder-page-title {
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #e5e7eb;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.binder-page-title:hover,
+button.binder-page-title:focus-visible {
+  background: #273449;
+}
+
+.binder-page-number {
+  flex: none;
+}

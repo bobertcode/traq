@@ -26,16 +26,40 @@ const CONFIG = {
 const BINDERS_KEY = "bindersV1"; // guest binders on this device
 const OLD_OWNED_KEY = "ownedCardsV2"; // the single collection from before binders
 
-const BINDER_COLORS = [
-  // blues and purples
-  "#1d4ed8", "#2563eb", "#0284c7", "#0891b2", "#4f46e5", "#7c3aed", "#9333ea", "#c026d3",
-  // reds, pinks, oranges, yellows
-  "#db2777", "#e11d48", "#dc2626", "#b91c1c", "#ea580c", "#f97316", "#d97706", "#ca8a04",
-  // greens
-  "#65a30d", "#16a34a", "#059669", "#0d9488", "#166534", "#3f6212",
-  // neutrals and metals
-  "#78350f", "#57534e", "#4b5563", "#64748b", "#b45309", "#a3a3a3",
+// Each row: one colour from pastel to dark (the editor shows them in rows)
+const COLOR_FAMILIES = [
+  ["#fecaca", "#fca5a5", "#f87171", "#ef4444", "#b91c1c", "#7f1d1d"], // red
+  ["#fecdd3", "#fda4af", "#fb7185", "#f43f5e", "#be123c", "#881337"], // rose
+  ["#fbcfe8", "#f9a8d4", "#f472b6", "#ec4899", "#be185d", "#831843"], // pink
+  ["#f5d0fe", "#f0abfc", "#e879f9", "#d946ef", "#a21caf", "#701a75"], // fuchsia
+  ["#e9d5ff", "#d8b4fe", "#c084fc", "#a855f7", "#7e22ce", "#581c87"], // purple
+  ["#ddd6fe", "#c4b5fd", "#a78bfa", "#8b5cf6", "#6d28d9", "#4c1d95"], // violet
+  ["#c7d2fe", "#a5b4fc", "#818cf8", "#6366f1", "#4338ca", "#312e81"], // indigo
+  ["#bfdbfe", "#93c5fd", "#60a5fa", "#3b82f6", "#1d4ed8", "#1e3a8a"], // blue
+  ["#bae6fd", "#7dd3fc", "#38bdf8", "#0ea5e9", "#0369a1", "#0c4a6e"], // sky
+  ["#a5f3fc", "#67e8f9", "#22d3ee", "#06b6d4", "#0e7490", "#164e63"], // cyan
+  ["#99f6e4", "#5eead4", "#2dd4bf", "#14b8a6", "#0f766e", "#134e4a"], // teal
+  ["#a7f3d0", "#6ee7b7", "#34d399", "#10b981", "#047857", "#064e3b"], // emerald
+  ["#bbf7d0", "#86efac", "#4ade80", "#22c55e", "#15803d", "#14532d"], // green
+  ["#d9f99d", "#bef264", "#a3e635", "#84cc16", "#4d7c0f", "#365314"], // lime
+  ["#fef08a", "#fde047", "#facc15", "#eab308", "#a16207", "#713f12"], // yellow
+  ["#fde68a", "#fcd34d", "#fbbf24", "#f59e0b", "#b45309", "#78350f"], // amber
+  ["#fed7aa", "#fdba74", "#fb923c", "#f97316", "#c2410c", "#7c2d12"], // orange
+  ["#e7e5e4", "#d6d3d1", "#a8a29e", "#78716c", "#44403c", "#292524"], // stone
+  ["#e2e8f0", "#cbd5e1", "#94a3b8", "#64748b", "#334155", "#1e293b"], // slate
 ];
+const BINDER_COLORS = COLOR_FAMILIES.flat();
+// New binders take turns through the strong (middle) shades
+const DEFAULT_COLORS = COLOR_FAMILIES.map((family) => family[3]);
+
+// Light colours get a dark icon on the cover, dark colours a white one
+function inkFor(color) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color || "")?.[1];
+  if (!hex) return "white";
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.62 ? "#1f2937" : "white";
+}
 
 // Google Material Symbols names (the font in index.html has exactly these).
 // Binders made before still have an emoji, which keeps working.
@@ -52,7 +76,17 @@ const BINDER_ICONS = [
   "castle", "shield", "swords", "sports_martial_arts", "crisis_alert", "hexagon",
   "chess", "casino", "sports_esports", "smart_toy", "robot_2", "extension",
   "toys", "rocket_launch", "science", "sailing", "anchor", "music_note",
-  "palette", "cake", "icecream", "ramen_dining",
+  "palette", "cake", "icecream", "ramen_dining", "cookie", "coffee",
+  "lunch_dining", "nature", "wind_power", "air", "scuba_diving", "surfing",
+  "snowboarding", "sports_soccer", "sports_basketball", "sports_motorsports", "directions_car", "train",
+  "flight", "rocket", "satellite_alt", "planet", "map", "explore",
+  "cottage", "fort", "stadium", "festival", "celebration", "redeem",
+  "card_giftcard", "confirmation_number", "auto_fix_high", "wand_stars", "heart_plus", "emoji_nature",
+  "hive", "agriculture", "sunny_snowing", "foggy", "flood", "bedtime",
+  "hotel_class", "stars", "token", "deployed_code", "diamond_shine", "bomb",
+  "local_police", "sword_rose", "shield_moon", "ink_pen", "photo_camera", "headphones",
+  "piano", "album", "videogame_asset", "joystick", "chess_knight", "chess_queen",
+  "face", "pet_supplies",
 ];
 
 // A Material Symbols name ("star"), or an emoji from older binders
@@ -243,7 +277,7 @@ function loadLocalBinders() {
           id: uuid(),
           kind: "collection",
           name: "My cards",
-          color: BINDER_COLORS[0],
+          color: DEFAULT_COLORS[7],
           icon: BINDER_ICONS[0],
           createdAt: new Date().toISOString(),
           // These were cards you owned, so they start as collected
@@ -377,6 +411,7 @@ async function createBinder({ name, color, icon, kind = "collection", layout = "
 // All pockets in page order, cut into pages of the new size
 function relayoutPages(binder, layout) {
   const entries = binder.pages.flatMap((page) => page.slots);
+  const names = binder.pages.map((page) => page.name); // kept in page order
   binder.layout = layout;
   const size = pocketsPerPage(binder);
 
@@ -387,6 +422,8 @@ function relayoutPages(binder, layout) {
   for (let start = 0; start < Math.max(entries.length, 1); start += size) {
     const page = newPage(size);
     entries.slice(start, start + size).forEach((entry, index) => (page.slots[index] = entry));
+    const name = names[binder.pages.length];
+    if (name) page.name = name;
     binder.pages.push(page);
   }
 }
@@ -1091,7 +1128,8 @@ function refreshSearchCards() {
 function createCover(binder, size = "") {
   const cover = document.createElement("div");
   cover.className = `binder-cover ${size}`.trim();
-  cover.style.setProperty("--binder-color", binder.color || BINDER_COLORS[0]);
+  cover.style.setProperty("--binder-color", binder.color || DEFAULT_COLORS[7]);
+  cover.style.setProperty("--cover-ink", inkFor(binder.color || DEFAULT_COLORS[7]));
   setIcon(cover, binder.icon);
   cover.setAttribute("aria-hidden", "true");
   return cover;
@@ -1127,12 +1165,14 @@ function loadSetDates() {
       } catch {
         extra = {};
       }
-      return Object.fromEntries(
+      const dates = Object.fromEntries(
         CONFIG.languages.map((language) => [
           language,
           { ...file[language], ...extra[language] },
         ]),
       );
+      dates.abbr = file.abbr || {}; // official abbreviations: { en: { "sv03.5": "MEW" } }
+      return dates;
     });
 
   return setDatesRequest;
@@ -1152,6 +1192,8 @@ function loadSets(language) {
             lang: language,
             name: set.name,
             date: dates[language]?.[set.id] || "",
+            // Code printed on cards: "MEW" (English), the set id for Japanese ("SV2a")
+            abbr: dates.abbr?.[language]?.[set.id] || "",
             order: index,
             official: set.cardCount?.official,
           },
@@ -1204,6 +1246,34 @@ async function fillMissingDates(sets) {
 }
 
 const setInfoOf = (card) => setMaps[card.lang]?.get(setIdOf(card));
+
+// "MEW 006", "mew 6", "SV2a 006/165", "sv03.5-006": a set code and a card
+// number. Returns { sets: ["en/sv03.5"], number: "006" }, or null when the
+// text isn't like that (then it's searched as a name). Needs the sets loaded.
+function parseSetNumber(text, langs = CONFIG.languages) {
+  const match = text.trim().match(/^([a-z0-9.\-]+?)[\s\-#]+([a-z]*\d+[a-z]*)(?:\s*\/\s*\d+)?$/i);
+  if (!match) return null;
+
+  const code = match[1].toLowerCase();
+  const sets = [];
+  langs.forEach((language) => {
+    setMaps[language]?.forEach((set) => {
+      if (set.id.toLowerCase() === code || set.abbr.toLowerCase() === code) {
+        sets.push(`${language}/${set.id}`);
+      }
+    });
+  });
+
+  return sets.length ? { sets, number: match[2] } : null;
+}
+
+// Card number "006" matches "6", "06" and "006"
+function sameNumber(localId, number) {
+  const a = String(localId || "").toLowerCase();
+  const b = String(number || "").toLowerCase();
+  if (/^\d+$/.test(a) && /^\d+$/.test(b)) return Number(a) === Number(b);
+  return a === b;
+}
 
 // Oldest first: by release date, then by the API's order
 function compareSets(a, b) {
@@ -1354,10 +1424,13 @@ function applyFilters(cards, filters) {
 const filterDialog = $("filterDialog");
 let filterPlace = "search"; // which list the dialog is changing
 
-// Sets the dialog offers: on Home every set (to browse a set without
-// typing), in a binder only the sets of its cards
+// Home and the pocket search: lists of TCGdex cards (not a collection)
+const isSearchPlace = (place) => place === "search" || place === "slot";
+
+// Sets the dialog offers: on Home / in the pocket search every set (to browse
+// a set without typing), in a collection only the sets of its cards
 function filterSets() {
-  if (filterPlace === "search") {
+  if (isSearchPlace(filterPlace)) {
     return CONFIG.languages.flatMap((language) => [...(setMaps[language]?.values() || [])]);
   }
 
@@ -1405,7 +1478,7 @@ function toggleInList(list, value) {
 
 function renderFilterDialog() {
   const filters = filtersFor(filterPlace);
-  const inBinder = filterPlace !== "search";
+  const inBinder = !isSearchPlace(filterPlace);
 
   // Sort levels: [field] [direction] [×]
   const levels = $("sortLevels");
@@ -1583,10 +1656,13 @@ function filtersChanged() {
   updateFilterBadges();
 
   if (filterPlace === "search") {
-    // Some filters change which cards are loaded (sets, languages, types
-    // without a name); the others only filter / sort what's loaded
+    // Some filters change which cards are loaded (sets, languages); the
+    // others only filter / sort what's loaded
     if (sourceKey(currentSearchSource()) !== searchData.sourceKey) runSearch();
     else showSearchResults();
+  } else if (filterPlace === "slot") {
+    if (sourceKey(slotSource()) !== slotSearch.sourceKey) runSlotSearch();
+    else showSlotResults();
   } else if (currentView === "binder") {
     renderBinderCards();
   }
@@ -1601,12 +1677,14 @@ function updateFilterBadges() {
   };
 
   set($("searchFilter"), activeFilterCount(filtersFor("search")));
+  // (not created here: the first time, the pocket search copies Home's languages)
+  set($("slotFilter"), allFilters.slot ? activeFilterCount(filtersFor("slot")) : 0);
   if (openBinderId) set($("binderFilter"), activeFilterCount(filtersFor(openBinderId)));
 }
 
 $("addSort").addEventListener("click", () => {
   const filters = filtersFor(filterPlace);
-  const inBinder = filterPlace !== "search";
+  const inBinder = !isSearchPlace(filterPlace);
   const next = Object.entries(SORT_FIELDS).find(
     ([value, field]) =>
       (inBinder || !field.binderOnly) && !filters.sort.some((level) => level.field === value),
@@ -1820,8 +1898,16 @@ async function runSearch() {
 
   statusLine.textContent = source.sets.length && !source.query ? "Loading set..." : "Searching...";
 
+  // "MEW 006": a set code and a number -> load that set, keep that number
+  await loadAllSets();
+  if (requestId !== searchData.requestId) return;
+  const setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  if (setNumber) {
+    searchData.source = { ...searchData.source, query: "", sets: setNumber.sets, number: setNumber.number };
+  }
+
   // An English name also finds the Japanese cards of that Pokémon
-  if (source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
+  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
     searchData.source.dexIds = await dexIdsFor(source.query);
     if (requestId !== searchData.requestId) return;
   }
@@ -1855,6 +1941,7 @@ async function runSearch() {
       const key = cardKey(full);
       if (seen.has(key)) return;
       if (byDex && source.query && !matchesSuffixes(full, source.query)) return;
+      if (setNumber && !sameNumber(full.localId, setNumber.number)) return;
       seen.add(key);
       full.setName = setNameOf(full);
       if (!byLanguage.has(language)) byLanguage.set(language, []);
@@ -1863,7 +1950,7 @@ async function runSearch() {
   });
 
   const lists = [...byLanguage.values()];
-  searchData.results = source.sets.length ? lists.flat() : interleave(lists);
+  searchData.results = searchData.source.sets.length ? lists.flat() : interleave(lists);
   await showSearchResults();
 
   loadSearchVariants(); // holo / non-holo, shown on the cards when ready
@@ -2152,9 +2239,13 @@ function renderSlotBinder(binder) {
     handle.innerHTML = PAGE_HANDLE_SVG;
     handle.addEventListener("pointerdown", (event) => startPageDrag(event, binder, pageIndex, section));
 
-    const title = document.createElement("span");
+    // "Page 2" unless you named it; tap the name to change it
+    const title = document.createElement("button");
+    title.type = "button";
     title.className = "binder-page-title";
-    title.textContent = `Page ${pageIndex + 1}`;
+    title.textContent = pageLabel(page, pageIndex);
+    title.title = "Rename page";
+    title.addEventListener("click", () => renamePage(binder, pageIndex));
 
     const range = document.createElement("span");
     range.className = "binder-page-number";
@@ -2280,6 +2371,26 @@ async function togglePocketCollected(binder, entry) {
   showToast(owned ? "Collected ✓" : "Marked as not collected");
 }
 
+const pageLabel = (page, pageIndex) => page.name || `Page ${pageIndex + 1}`;
+
+// Empty name = back to "Page N" (which follows the page's position)
+async function renamePage(binder, pageIndex) {
+  const page = binder.pages[pageIndex];
+  const answer = prompt(
+    `Name for page ${pageIndex + 1} (leave empty for "Page ${pageIndex + 1}")`,
+    page.name || "",
+  );
+  if (answer === null) return;
+
+  const pages = copyPages(binder);
+  const name = answer.trim().slice(0, 40);
+  if (name) pages[pageIndex].name = name;
+  else delete pages[pageIndex].name;
+
+  const ok = await attempt(() => saveBinderPages(binder, pages), "Could not rename the page.");
+  if (ok) renderSlotBinder(binder);
+}
+
 function openPageMenu(anchor, binder, pageIndex) {
   const last = binder.pages.length - 1;
   const run = (action, message) => async () => {
@@ -2288,6 +2399,7 @@ function openPageMenu(anchor, binder, pageIndex) {
   };
 
   openCardMenu(anchor, [
+    { label: "Rename page…", action: () => renamePage(binder, pageIndex) },
     { label: "Add page before", action: run(() => addPage(binder, pageIndex), "Could not add the page.") },
     { label: "Add page after", action: run(() => addPage(binder, pageIndex + 1), "Could not add the page.") },
     ...(pageIndex > 0
@@ -2302,8 +2414,8 @@ function openPageMenu(anchor, binder, pageIndex) {
       action: async () => {
         const cards = binder.pages[pageIndex].slots.filter(Boolean).length;
         const question = cards
-          ? `Delete page ${pageIndex + 1} and the ${countLabel(cards)} in it?`
-          : `Delete page ${pageIndex + 1}?`;
+          ? `Delete "${pageLabel(binder.pages[pageIndex], pageIndex)}" and the ${countLabel(cards)} in it?`
+          : `Delete "${pageLabel(binder.pages[pageIndex], pageIndex)}"?`;
         if (!confirm(question)) return;
         await run(() => deletePage(binder, pageIndex), "Could not delete the page.")();
       },
@@ -2360,7 +2472,7 @@ function startPageDrag(event, binder, pageIndex, section) {
   drag.start = { x: event.clientX, y: event.clientY };
   drag.pointerId = event.pointerId;
   section.classList.add("page-dragging");
-  makeGhost(event, `Page ${pageIndex + 1}`);
+  makeGhost(event, pageLabel(binder.pages[pageIndex], pageIndex));
   addDragListeners();
 }
 
@@ -2511,8 +2623,9 @@ function cleanupDrag() {
 }
 
 // ---------- Searching a card for a pocket ----------
-// Like the Home search, but the card you tap goes straight into the pocket.
-// Uses Home's language preset; the set you pick is remembered per binder.
+// Like the Home search (name, "MEW 006", or a set chosen in Sort & filter,
+// with the same filters), but the card you tap goes straight into the pocket.
+// Its filters are its own; the first time they start from Home's languages.
 
 const slotDialog = $("slotDialog");
 const slotSearch = {
@@ -2520,93 +2633,81 @@ const slotSearch = {
   pageIndex: 0,
   slotIndex: 0,
   requestId: 0,
+  sourceKey: "",
+  source: null, // what was loaded (for type lookups)
   results: [],
+  shownList: [],
   shown: 0,
+  typesLoaded: false,
   timer: null,
-  lastSet: {}, // binder id -> set value, for filling a binder set by set
 };
+
+function slotFilters() {
+  if (!allFilters.slot) {
+    allFilters.slot = { ...emptyFilters(), langs: [...filtersFor("search").langs] };
+    saveFilters();
+  }
+  return filtersFor("slot");
+}
+
+function slotSource() {
+  const filters = slotFilters();
+  const query = $("slotQuery").value.trim();
+  return {
+    query,
+    sets: [...filters.sets],
+    langs: filters.langs.length ? [...filters.langs] : [...CONFIG.languages],
+    types: [],
+    dexIds: [],
+    active: Boolean(query || filters.sets.length),
+  };
+}
 
 function openSlotSearch(binder, pageIndex, slotIndex) {
   Object.assign(slotSearch, { binder, pageIndex, slotIndex });
   const number = pageIndex * pocketsPerPage(binder) + slotIndex + 1;
   $("slotTitle").textContent = `Card for pocket ${number}`;
   $("slotQuery").value = "";
-  $("slotSet").value = slotSearch.lastSet[binder.id] || "";
 
-  loadAllSets().then(fillSlotSets);
-  fillSlotSets();
+  slotFilters();
+  updateFilterBadges();
   slotDialog.showModal();
   runSlotSearch();
-  if (!$("slotSet").value) $("slotQuery").focus();
-}
-
-// Set suggestions: "2023-09-22 · 151 · EN"
-const setOptionLabel = (set) => `${set.date || "????"} · ${set.name} · ${set.lang.toUpperCase()}`;
-
-function fillSlotSets() {
-  const langs = filtersFor("search").langs;
-  const sets = CONFIG.languages
-    .filter((language) => !langs.length || langs.includes(language))
-    .flatMap((language) => [...(setMaps[language]?.values() || [])])
-    .sort((a, b) => compareSets(b, a));
-
-  $("slotSetOptions").replaceChildren(
-    ...sets.map((set) => Object.assign(document.createElement("option"), { value: setOptionLabel(set) })),
-  );
-}
-
-// The typed set: a suggestion picked from the list (or "" = any set)
-function chosenSlotSet() {
-  const text = $("slotSet").value.trim();
-  if (!text) return "";
-  for (const language of CONFIG.languages) {
-    for (const set of setMaps[language]?.values() || []) {
-      if (setOptionLabel(set) === text) return `${set.lang}/${set.id}`;
-    }
-  }
-  return null; // typed but not (yet) a known set
+  if (!slotFilters().sets.length) $("slotQuery").focus();
 }
 
 async function runSlotSearch() {
   const requestId = ++slotSearch.requestId;
-  const query = $("slotQuery").value.trim();
-  const set = chosenSlotSet();
-  const grid = $("slotResults");
+  const source = slotSource();
   const status = $("slotStatus");
 
-  grid.replaceChildren();
-  $("slotMore").hidden = true;
+  slotSearch.sourceKey = sourceKey(source);
   slotSearch.results = [];
+  slotSearch.shownList = [];
+  slotSearch.typesLoaded = false;
+  $("slotResults").replaceChildren();
+  $("slotMore").hidden = true;
 
-  if (set === null) {
-    status.textContent = "Pick a set from the list.";
+  if (!source.active) {
+    status.textContent = "Type a name or a set code and number (MEW 006), or choose a set in the filters.";
     return;
   }
-  if (!query && !set) {
-    status.textContent = "Type a name or pick a set.";
-    return;
-  }
 
-  slotSearch.lastSet[slotSearch.binder.id] = $("slotSet").value.trim();
   status.textContent = "Searching...";
+  await loadAllSets();
+  if (requestId !== slotSearch.requestId) return;
 
-  const langs = filtersFor("search").langs;
-  const source = {
-    query,
-    sets: set ? [set] : [],
-    langs: langs.length ? [...langs] : [...CONFIG.languages],
-    types: [],
-    dexIds: [],
-  };
+  // "MEW 006": that set, that number
+  const setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  const request = setNumber ? { ...source, query: "", sets: setNumber.sets } : { ...source };
 
-  if (query && !hasJapanese(query) && source.langs.includes("ja")) {
-    source.dexIds = await dexIdsFor(query);
+  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
+    request.dexIds = await dexIdsFor(source.query);
     if (requestId !== slotSearch.requestId) return;
   }
 
-  const requests = buildRequests(source);
+  const requests = buildRequests(request);
   const settled = await Promise.allSettled(requests.map(({ url }) => fetchList(url)));
-  await loadAllSets();
   if (requestId !== slotSearch.requestId) return;
 
   const seen = new Set();
@@ -2614,25 +2715,77 @@ async function runSlotSearch() {
   settled.forEach((result, index) => {
     if (result.status !== "fulfilled") return;
     const { language } = requests[index];
-    const byDex = language === "ja" && source.dexIds.length && query && !hasJapanese(query);
+    const byDex = language === "ja" && request.dexIds.length && request.query && !hasJapanese(request.query);
     result.value.forEach((card) => {
       const full = { ...card, lang: language };
-      if (seen.has(cardKey(full)) || (byDex && !matchesSuffixes(full, query))) return;
+      if (seen.has(cardKey(full))) return;
+      if (byDex && !matchesSuffixes(full, request.query)) return;
+      if (setNumber && !sameNumber(full.localId, setNumber.number)) return;
       seen.add(cardKey(full));
       full.setName = setNameOf(full);
       results.push(full);
     });
   });
 
+  slotSearch.source = request;
   slotSearch.results = results;
+  await showSlotResults();
+}
+
+// Types of the results (only when filtering / sorting by type)
+async function loadSlotTypes() {
+  const { requestId } = slotSearch;
+  const jobs = TYPE_ORDER.flatMap((type) =>
+    buildRequests(slotSearch.source, `types=${encodeURIComponent(type)}`).map((request) => ({ ...request, type })),
+  );
+  const settled = await Promise.allSettled(jobs.map(({ url }) => fetchList(url)));
+  if (requestId !== slotSearch.requestId) return false;
+
+  const types = new Map();
+  settled.forEach((result, index) => {
+    if (result.status !== "fulfilled") return;
+    const { language, type } = jobs[index];
+    result.value.forEach((card) => {
+      const key = `${language}/${card.id}`;
+      if (!types.has(key)) types.set(key, []);
+      types.get(key).push(type);
+    });
+  });
+
+  slotSearch.results.forEach((card) => (card.types = types.get(cardKey(card)) || []));
+  slotSearch.typesLoaded = true;
+  return true;
+}
+
+async function showSlotResults() {
+  const filters = slotFilters();
+  const status = $("slotStatus");
+  const { requestId } = slotSearch;
+  if (!slotSearch.source) return;
+
+  if (needsTypes(filters) && !slotSearch.typesLoaded && slotSearch.results.length) {
+    status.textContent = "Loading types...";
+    if (!(await loadSlotTypes())) return;
+  }
+  if (requestId !== slotSearch.requestId) return;
+
+  slotSearch.shownList = applyFilters(slotSearch.results, filters);
   slotSearch.shown = 0;
-  status.textContent = results.length ? `${countLabel(results.length)} · tap one to put it in the pocket` : "No cards found.";
+  $("slotResults").replaceChildren();
   showMoreSlotResults();
+
+  const total = slotSearch.results.length;
+  const shown = slotSearch.shownList.length;
+  status.textContent = !total
+    ? "No cards found."
+    : !shown
+      ? "No cards match your filters."
+      : `${shown < total ? `${shown} of ` : ""}${countLabel(total)} · tap one to put it in the pocket`;
 }
 
 function showMoreSlotResults() {
   const grid = $("slotResults");
-  const next = slotSearch.results.slice(slotSearch.shown, slotSearch.shown + 60);
+  const next = slotSearch.shownList.slice(slotSearch.shown, slotSearch.shown + 60);
 
   next.forEach((card) => {
     const button = document.createElement("button");
@@ -2652,8 +2805,12 @@ function showMoreSlotResults() {
       button.appendChild(Object.assign(document.createElement("span"), { textContent: card.name }));
     }
 
+    // "MEW 6/165" style label: set code (or name) and number
     const label = document.createElement("small");
-    label.textContent = numberLabel(card) || card.name;
+    const info = setInfoOf(card);
+    label.textContent = [info?.abbr || (card.lang === "ja" ? info?.id : ""), numberLabel(card)]
+      .filter(Boolean)
+      .join(" ") || card.name;
     button.appendChild(label);
 
     button.addEventListener("click", () => putInSlot(card));
@@ -2661,7 +2818,7 @@ function showMoreSlotResults() {
   });
 
   slotSearch.shown += next.length;
-  const left = slotSearch.results.length - slotSearch.shown;
+  const left = slotSearch.shownList.length - slotSearch.shown;
   $("slotMore").hidden = left <= 0;
   $("slotMore").textContent = `Load more (${left} left)`;
 }
@@ -2679,12 +2836,10 @@ $("slotQuery").addEventListener("input", () => {
   clearTimeout(slotSearch.timer);
   slotSearch.timer = setTimeout(runSlotSearch, 300);
 });
-$("slotSet").addEventListener("change", runSlotSearch);
-$("slotSet").addEventListener("input", () => {
-  if (chosenSlotSet() !== null) runSlotSearch(); // picked a suggestion or cleared it
-});
+$("slotFilter").addEventListener("click", () => openFilters("slot"));
 $("slotMore").addEventListener("click", showMoreSlotResults);
 $("slotClose").addEventListener("click", () => slotDialog.close());
+
 
 const setKeyOf = (card) => `${card.lang}/${setIdOf(card)}`;
 
@@ -3227,7 +3382,7 @@ const editor = {
   binder: null,
   kind: "collection", // or "binder"
   layout: "3x3", // binders: pockets per page
-  color: BINDER_COLORS[0],
+  color: DEFAULT_COLORS[7],
   icon: BINDER_ICONS[0],
   onSaved: null,
 };
@@ -3300,7 +3455,7 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
   editor.kind = binder ? binder.kind || "collection" : kind;
   editor.layout = binder?.layout || "3x3";
   editor.color =
-    binder?.color || BINDER_COLORS[binders.length % BINDER_COLORS.length];
+    binder?.color || DEFAULT_COLORS[binders.length % DEFAULT_COLORS.length];
   editor.icon = binder?.icon || (editor.kind === "binder" ? "menu_book" : BINDER_ICONS[0]);
 
   const what = editor.kind === "binder" ? "binder" : "collection";
@@ -4035,8 +4190,17 @@ function renderCardDetails(fullCard, indexCard) {
 let searchTimer;
 
 searchInput.addEventListener("input", () => {
+  $("searchClear").hidden = !searchInput.value;
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => runSearch(), 300);
+});
+
+// × : empty the search right away (back to the start, or to the chosen set)
+$("searchClear").addEventListener("click", () => {
+  searchInput.value = "";
+  $("searchClear").hidden = true;
+  clearTimeout(searchTimer);
+  runSearch();
 });
 
 // Enter searches right away
