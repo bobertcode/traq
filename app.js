@@ -205,6 +205,7 @@ function cardRecord(card, owned = false) {
     setName: card.setName,
     ...(Array.isArray(types) ? { types } : {}),
     ...(Array.isArray(variants) ? { variants } : {}),
+    ...(card.rarity ? { rarity: card.rarity } : {}),
     owned,
   };
 }
@@ -853,13 +854,16 @@ function createCard(card, { binder = null } = {}) {
 
   const numberLine = document.createElement("span");
   const refreshNumberLine = () => {
+    // Only when there's a choice: a card that exists in one version only
+    // (e.g. a special illustration rare) shows nothing here
     let versions = "";
     if (binder) {
-      const variant = variantOf(binder.cards[cardKey(card)] || card);
-      versions = variant ? VARIANT_NAMES[variant] : "";
+      const record = binder.cards[cardKey(card)] || card;
+      const variant = variantOf(record);
+      versions = record.variants?.length > 1 && variant ? VARIANT_NAMES[variant] : "";
     } else {
       const list = card.variants || searchData.variants.get(cardKey(card)) || [];
-      versions = list.map((variant) => VARIANT_NAMES[variant]).join(" / ");
+      versions = list.length > 1 ? list.map((variant) => VARIANT_NAMES[variant]).join(" / ") : "";
     }
     numberLine.textContent = [numberLabel(card), versions].filter(Boolean).join(" · ");
   };
@@ -1247,24 +1251,59 @@ async function fillMissingDates(sets) {
 
 const setInfoOf = (card) => setMaps[card.lang]?.get(setIdOf(card));
 
-// "MEW 006", "mew 6", "SV2a 006/165", "sv03.5-006": a set code and a card
-// number. Returns { sets: ["en/sv03.5"], number: "006" }, or null when the
-// text isn't like that (then it's searched as a name). Needs the sets loaded.
+// Finds a set by what's typed:
+//   "PAF"                      -> the whole set (number: null)
+//   "PAF 234", "paf234",
+//   "SV2a 006/165", "sv03.5-6" -> that set, that card number
+// Codes are the official abbreviation (English: "MEW") or the set id
+// (Japanese: "SV2a"). Returns { sets: ["en/sv04.5"], number, code } or null
+// when the text isn't a set code (then it's searched as a name).
 function parseSetNumber(text, langs = CONFIG.languages) {
-  const match = text.trim().match(/^([a-z0-9.\-]+?)[\s\-#]+([a-z]*\d+[a-z]*)(?:\s*\/\s*\d+)?$/i);
-  if (!match) return null;
+  const raw = text.trim();
+  if (!raw) return null;
 
-  const code = match[1].toLowerCase();
-  const sets = [];
-  langs.forEach((language) => {
-    setMaps[language]?.forEach((set) => {
-      if (set.id.toLowerCase() === code || set.abbr.toLowerCase() === code) {
-        sets.push(`${language}/${set.id}`);
-      }
+  const setsFor = (code) => {
+    const wanted = code.toLowerCase();
+    const sets = [];
+    langs.forEach((language) => {
+      setMaps[language]?.forEach((set) => {
+        if (set.id.toLowerCase() === wanted || set.abbr.toLowerCase() === wanted) {
+          sets.push(`${language}/${set.id}`);
+        }
+      });
     });
-  });
+    return sets;
+  };
 
-  return sets.length ? { sets, number: match[2] } : null;
+  const found = (code, number) => {
+    const sets = setsFor(code);
+    return sets.length ? { sets, number, code } : null;
+  };
+
+  // Just a code
+  if (/^[a-z0-9.\-]+$/i.test(raw)) {
+    const whole = found(raw, null);
+    if (whole) return whole;
+  }
+
+  // Code, then a space / - / #, then the number (and maybe "/165")
+  const spaced = raw.match(/^([a-z0-9.\-]+?)[\s\-#]+([a-z]*\d+[a-z]*)(?:\s*\/\s*\d+)?$/i);
+  if (spaced) {
+    const result = found(spaced[1], spaced[2]);
+    if (result) return result;
+  }
+
+  // No space: "PAF234" - try the longest code first
+  const compact = raw.replace(/\s*\/\s*\d+$/, "");
+  for (let split = compact.length - 1; split > 0; split--) {
+    const code = compact.slice(0, split);
+    const number = compact.slice(split);
+    if (!/^\d+$/.test(number) || !/[a-z]/i.test(code)) continue;
+    const result = found(code, number);
+    if (result) return result;
+  }
+
+  return null;
 }
 
 // Card number "006" matches "6", "06" and "006"
@@ -1314,6 +1353,10 @@ const variantList = (variants) =>
 const variantOf = (card) =>
   card.variants?.includes(card.variant) ? card.variant : card.variants?.[0];
 
+// A card's rarity: stored on binder cards, looked up for search results
+// (only for the rarities chosen in the filter, see loadSearchRarities)
+const rarityOf = (card) => card.rarity ?? searchData.rarities.get(cardKey(card));
+
 // Array of types ([] for trainers / energy), or null while not known yet
 const typesOf = (card) =>
   Array.isArray(card.types) ? card.types : searchData.types.get(cardKey(card)) ?? null;
@@ -1329,6 +1372,7 @@ const emptyFilters = () => ({
   types: [],
   langs: [],
   sets: [], // "<language>/<set id>"
+  rarities: [], // "Special illustration rare", ...
   collected: "all", // all | yes | no (binders only)
 });
 
@@ -1375,12 +1419,33 @@ const SORT_FIELDS = {
   },
 };
 
+// All rarities TCGdex knows (for Home / the pocket search), most common first
+const RARITY_ORDER = [
+  "Common", "Uncommon", "Rare", "Rare Holo", "Holo Rare", "Double rare", "Triple Rare",
+  "Illustration rare", "Special illustration rare", "Ultra Rare", "Hyper rare",
+  "Secret Rare", "Shiny rare", "Shiny Ultra Rare", "ACE SPEC Rare", "Character Rare",
+  "Character Super Rare", "Promo",
+];
+let allRarities = [];
+
+async function loadRarities() {
+  if (allRarities.length) return allRarities;
+  const lists = await Promise.allSettled(
+    CONFIG.languages.map((language) => fetchJson(`${CONFIG.apiBase}/${language}/rarities`)),
+  );
+  const found = new Set(lists.flatMap((result) => (result.status === "fulfilled" ? result.value : [])));
+  found.delete("None");
+  const rank = (rarity) => (RARITY_ORDER.includes(rarity) ? RARITY_ORDER.indexOf(rarity) : 999);
+  allRarities = [...found].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return allRarities;
+}
+
 const needsTypes = (filters) =>
   filters.types.length > 0 || filters.sort.some((level) => level.field === "type");
 
 const activeFilterCount = (filters) =>
   filters.sort.length +
-  [filters.types, filters.langs, filters.sets].filter((list) => list.length).length +
+  [filters.types, filters.langs, filters.sets, filters.rarities].filter((list) => list.length).length +
   (filters.collected !== "all" ? 1 : 0);
 
 // cards: in their default order. Returns the cards to show, in order.
@@ -1398,6 +1463,8 @@ function applyFilters(cards, filters) {
         : filters.types.includes("none");
       if (!matches) return false;
     }
+
+    if (filters.rarities.length && !filters.rarities.includes(rarityOf(card))) return false;
 
     if (filters.collected === "yes" && !card.owned) return false;
     if (filters.collected === "no" && card.owned) return false;
@@ -1449,11 +1516,27 @@ function filterSets() {
   return [...sets.values()];
 }
 
+// The cards of the collection the dialog is for
+const filterSource = () =>
+  Object.values(binders.find((binder) => binder.id === filterPlace)?.cards || {});
+
 async function openFilters(place) {
   filterPlace = place;
   $("setSearch").value = "";
+
+  // Sections open when something is chosen in them (Set always on Home)
+  const filters = filtersFor(place);
+  $("typeSection").open = filters.types.length > 0;
+  $("raritySection").open = filters.rarities.length > 0;
+  $("langSection").open = filters.langs.length > 0;
+  $("setSection").open = filters.sets.length > 0 || isSearchPlace(place);
+
   renderFilterDialog();
   filterDialog.showModal();
+
+  if (isSearchPlace(place) && !allRarities.length) {
+    loadRarities().then(() => filterDialog.open && renderFilterDialog());
+  }
 
   // The full set list may still be loading
   await loadAllSets();
@@ -1560,6 +1643,31 @@ function renderFilterDialog() {
     ),
   );
 
+  // Rarities: every rarity on Home / in the pocket search, a collection's own otherwise
+  const rarities = isSearchPlace(filterPlace)
+    ? allRarities
+    : [...new Set(filterSource().map((card) => card.rarity).filter(Boolean))].sort();
+  const shownRarities = [...new Set([...filters.rarities, ...rarities])];
+  $("rarityChips").replaceChildren(
+    ...(shownRarities.length
+      ? shownRarities.map((rarity) =>
+          createChip(rarity, filters.rarities.includes(rarity), () => {
+            toggleInList(filters.rarities, rarity);
+            filtersChanged();
+          }),
+        )
+      : [Object.assign(document.createElement("span"), {
+          className: "muted",
+          textContent: isSearchPlace(filterPlace) ? "Loading..." : "No rarities yet.",
+        })]),
+  );
+
+  // How many are chosen, shown on each folded section
+  const chosen = (list) => (list.length ? `${list.length} chosen` : "");
+  $("typeCount").textContent = chosen(filters.types);
+  $("rarityCount").textContent = chosen(filters.rarities);
+  $("langCount").textContent = filters.langs.map((language) => language.toUpperCase()).join(", ");
+
   // Languages
   $("langChips").replaceChildren(
     ...CONFIG.languages.map((language) =>
@@ -1594,7 +1702,7 @@ function renderSetList() {
       return compareSets(b, a); // newest first
     });
 
-  $("setCount").textContent = filters.sets.length ? `· ${filters.sets.length} chosen` : "";
+  $("setCount").textContent = filters.sets.length ? `${filters.sets.length} chosen` : "";
 
   const list = $("setList");
   list.replaceChildren();
@@ -1720,6 +1828,9 @@ const searchData = {
   types: new Map(), // "<language>/<id>" -> types, for this search
   typesLoaded: false,
   variants: new Map(), // "<language>/<id>" -> ["normal", "reverse"...]
+  rarities: new Map(), // "<language>/<id>" -> rarity (for the chosen rarities)
+  raritiesLoaded: new Set(), // rarities already looked up for this search
+  forceName: "", // "MEW" searched as a name instead of the set MEW
 };
 
 const searchInfo = $("searchInfo");
@@ -1867,6 +1978,25 @@ function matchesSuffixes(card, query) {
   return wanted.every((word) => name.includes(word));
 }
 
+// "Set Paldean Fates (PAF) · Search "PAF" as a name"
+function showSetHint(element, setNumber, query, asName) {
+  const names = setNumber.sets
+    .map((value) => {
+      const [language, ...rest] = value.split("/");
+      return setMaps[language]?.get(rest.join("/"))?.name || rest.join("/");
+    })
+    .join(", ");
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "link-button";
+  button.textContent = `Search "${query}" as a name`;
+  button.addEventListener("click", asName);
+
+  element.replaceChildren(`Set ${names} (${setNumber.code.toUpperCase()}) · `, button);
+  element.hidden = false;
+}
+
 // Runs the search for the typed name and the filters. Shows just the logo
 // and the search bar only when there's no name and no filter at all.
 async function runSearch() {
@@ -1885,6 +2015,10 @@ async function runSearch() {
   searchData.types = new Map();
   searchData.typesLoaded = false;
   searchData.variants = new Map();
+  searchData.rarities = new Map();
+  searchData.raritiesLoaded = new Set();
+  if (searchData.forceName !== source.query) searchData.forceName = "";
+  $("searchHint").hidden = true;
   cardGrid.replaceChildren();
   loadMoreButton.hidden = true;
   searchInfo.textContent = "";
@@ -1901,9 +2035,15 @@ async function runSearch() {
   // "MEW 006": a set code and a number -> load that set, keep that number
   await loadAllSets();
   if (requestId !== searchData.requestId) return;
-  const setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  let setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  // "MEW" is also a Pokémon: after "Search as a name", it's a name search
+  if (setNumber && !setNumber.number && searchData.forceName === source.query) setNumber = null;
   if (setNumber) {
     searchData.source = { ...searchData.source, query: "", sets: setNumber.sets, number: setNumber.number };
+    if (!setNumber.number) showSetHint($("searchHint"), setNumber, source.query, () => {
+      searchData.forceName = source.query;
+      runSearch();
+    });
   }
 
   // An English name also finds the Japanese cards of that Pokémon
@@ -1941,7 +2081,7 @@ async function runSearch() {
       const key = cardKey(full);
       if (seen.has(key)) return;
       if (byDex && source.query && !matchesSuffixes(full, source.query)) return;
-      if (setNumber && !sameNumber(full.localId, setNumber.number)) return;
+      if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
       seen.add(key);
       full.setName = setNameOf(full);
       if (!byLanguage.has(language)) byLanguage.set(language, []);
@@ -1995,6 +2135,15 @@ async function loadSearchTypes() {
   return true;
 }
 
+// Rarity of the results, for the chosen rarities only (one search each)
+async function loadSearchRarities(rarities) {
+  const found = await loadPerValue(rarities, (rarity) => `rarity=eq:${encodeURIComponent(rarity)}`);
+  if (!found) return false;
+  found.forEach(([rarity], key) => searchData.rarities.set(key, rarity));
+  rarities.forEach((rarity) => searchData.raritiesLoaded.add(rarity));
+  return true;
+}
+
 // Which versions (non-holo, holo, reverse holo) each result exists in.
 // Skipped for huge lists (all cards), where it would mean megabytes.
 const VARIANTS_MAX = 3000;
@@ -2032,6 +2181,14 @@ async function showSearchResults() {
     cardGrid.replaceChildren();
     loadMoreButton.hidden = true;
     if (!(await loadSearchTypes())) return;
+  }
+
+  const missingRarities = filters.rarities.filter((rarity) => !searchData.raritiesLoaded.has(rarity));
+  if (missingRarities.length && searchData.results.length) {
+    statusLine.textContent = "Loading rarities...";
+    cardGrid.replaceChildren();
+    loadMoreButton.hidden = true;
+    if (!(await loadSearchRarities(missingRarities))) return;
   }
 
   if (requestId !== searchData.requestId) return;
@@ -2091,10 +2248,51 @@ function collectedLabel(binder) {
     : "No cards yet";
 }
 
+// ---------- Sorting the Collection page ----------
+
+const COLLECTION_SORT_KEY = "collectionSortV1";
+const progress = (binder) => {
+  const total = Object.keys(binder.cards).length;
+  return total ? ownedCount(binder) / total : -1;
+};
+
+const COLLECTION_SORTS = {
+  newest: { label: "Newest first", compare: (a, b) => (b.createdAt || "").localeCompare(a.createdAt || "") },
+  oldest: { label: "Oldest first", compare: (a, b) => (a.createdAt || "").localeCompare(b.createdAt || "") },
+  nameAsc: { label: "Name A → Z", compare: (a, b) => collator.compare(a.name, b.name) },
+  nameDesc: { label: "Name Z → A", compare: (a, b) => collator.compare(b.name, a.name) },
+  most: { label: "Most cards", compare: (a, b) => Object.keys(b.cards).length - Object.keys(a.cards).length },
+  progress: { label: "Most collected (%)", compare: (a, b) => progress(b) - progress(a) },
+  collections: { label: "Collections first", compare: (a, b) => Number(isSlotBinder(a)) - Number(isSlotBinder(b)) },
+  binders: { label: "Binders first", compare: (a, b) => Number(isSlotBinder(b)) - Number(isSlotBinder(a)) },
+};
+
+let collectionSort = COLLECTION_SORTS[storageGet(COLLECTION_SORT_KEY)] ? storageGet(COLLECTION_SORT_KEY) : "oldest";
+
+$("collectionSort").addEventListener("click", () => {
+  openCardMenu($("collectionSort"), [
+    { heading: "Sort by" },
+    ...Object.entries(COLLECTION_SORTS).map(([value, sort]) => ({
+      label: `${sort.label}${value === collectionSort ? " ✓" : ""}`,
+      action: () => {
+        collectionSort = value;
+        storageSet(COLLECTION_SORT_KEY, value);
+        renderCollection();
+      },
+    })),
+  ]);
+});
+
 function renderCollection() {
   binderGrid.replaceChildren();
+  $("collectionSort").classList.toggle("active", collectionSort !== "oldest");
 
-  binders.forEach((binder) => {
+  // Ties keep the order they were made in
+  const sorted = [...binders].sort(
+    (a, b) => COLLECTION_SORTS[collectionSort].compare(a, b) || binders.indexOf(a) - binders.indexOf(b),
+  );
+
+  sorted.forEach((binder) => {
     const tile = document.createElement("button");
     tile.type = "button";
     tile.className = "binder-tile";
@@ -2639,6 +2837,8 @@ const slotSearch = {
   shownList: [],
   shown: 0,
   typesLoaded: false,
+  raritiesLoaded: new Set(),
+  forceName: "", // a set code searched as a name instead
   timer: null,
 };
 
@@ -2685,10 +2885,13 @@ async function runSlotSearch() {
   slotSearch.results = [];
   slotSearch.shownList = [];
   slotSearch.typesLoaded = false;
+  slotSearch.raritiesLoaded = new Set();
+  if (slotSearch.forceName !== source.query) slotSearch.forceName = "";
   $("slotResults").replaceChildren();
   $("slotMore").hidden = true;
 
   if (!source.active) {
+    $("slotHint").hidden = true;
     status.textContent = "Type a name or a set code and number (MEW 006), or choose a set in the filters.";
     return;
   }
@@ -2697,9 +2900,17 @@ async function runSlotSearch() {
   await loadAllSets();
   if (requestId !== slotSearch.requestId) return;
 
-  // "MEW 006": that set, that number
-  const setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  // "MEW 006": that set, that number. "PAF": the whole set.
+  let setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  if (setNumber && !setNumber.number && slotSearch.forceName === source.query) setNumber = null;
   const request = setNumber ? { ...source, query: "", sets: setNumber.sets } : { ...source };
+  $("slotHint").hidden = true;
+  if (setNumber && !setNumber.number) {
+    showSetHint($("slotHint"), setNumber, source.query, () => {
+      slotSearch.forceName = source.query;
+      runSlotSearch();
+    });
+  }
 
   if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
     request.dexIds = await dexIdsFor(source.query);
@@ -2720,7 +2931,7 @@ async function runSlotSearch() {
       const full = { ...card, lang: language };
       if (seen.has(cardKey(full))) return;
       if (byDex && !matchesSuffixes(full, request.query)) return;
-      if (setNumber && !sameNumber(full.localId, setNumber.number)) return;
+      if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
       seen.add(cardKey(full));
       full.setName = setNameOf(full);
       results.push(full);
@@ -2757,6 +2968,29 @@ async function loadSlotTypes() {
   return true;
 }
 
+// Rarity of the results, for the chosen rarities only
+async function loadSlotRarities(rarities) {
+  const { requestId } = slotSearch;
+  const jobs = rarities.flatMap((rarity) =>
+    buildRequests(slotSearch.source, `rarity=eq:${encodeURIComponent(rarity)}`).map((request) => ({ ...request, rarity })),
+  );
+  const settled = await Promise.allSettled(jobs.map(({ url }) => fetchList(url)));
+  if (requestId !== slotSearch.requestId) return false;
+
+  const found = new Map();
+  settled.forEach((result, index) => {
+    if (result.status !== "fulfilled") return;
+    const { language, rarity } = jobs[index];
+    result.value.forEach((card) => found.set(`${language}/${card.id}`, rarity));
+  });
+
+  slotSearch.results.forEach((card) => {
+    if (found.has(cardKey(card))) card.rarity = found.get(cardKey(card));
+  });
+  rarities.forEach((rarity) => slotSearch.raritiesLoaded.add(rarity));
+  return true;
+}
+
 async function showSlotResults() {
   const filters = slotFilters();
   const status = $("slotStatus");
@@ -2766,6 +3000,12 @@ async function showSlotResults() {
   if (needsTypes(filters) && !slotSearch.typesLoaded && slotSearch.results.length) {
     status.textContent = "Loading types...";
     if (!(await loadSlotTypes())) return;
+  }
+
+  const missingRarities = filters.rarities.filter((rarity) => !slotSearch.raritiesLoaded.has(rarity));
+  if (missingRarities.length && slotSearch.results.length) {
+    status.textContent = "Loading rarities...";
+    if (!(await loadSlotRarities(missingRarities))) return;
   }
   if (requestId !== slotSearch.requestId) return;
 
@@ -3024,7 +3264,7 @@ const enriching = new Set();
 async function enrichBinder(binder) {
   const missing = Object.entries(binder.cards).filter(
     ([key, card]) =>
-      (!Array.isArray(card.types) || !Array.isArray(card.variants)) &&
+      (!Array.isArray(card.types) || !Array.isArray(card.variants) || !("rarity" in card)) &&
       !enriching.has(`${binder.id}|${key}`),
   );
   if (!missing.length) return;
@@ -3042,6 +3282,7 @@ async function enrichBinder(binder) {
       await updateCardRecord(binder, key, {
         types: full.types || [],
         variants: variantList(full.variants),
+        rarity: full.rarity && full.rarity !== "None" ? full.rarity : "",
         setName: full.set?.name || card.setName || "",
       });
       changed = true;
@@ -4236,7 +4477,7 @@ $("detailAdd").addEventListener("click", () => {
 $("newBinder").addEventListener("click", () => {
   openCardMenu($("newBinder"), [
     { label: "New collection", action: () => openBinderEditor(null, null, "collection") },
-    { label: "New binder (pages)", action: () => openBinderEditor(null, null, "binder") },
+    { label: "New binder", action: () => openBinderEditor(null, null, "binder") },
   ]);
 });
 $("binderBack").addEventListener("click", () => showView("collection"));

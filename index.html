@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.017" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.018" />
   </head>
 
   <body>
@@ -102,6 +102,8 @@
           </div>
         </div>
 
+        <p id="searchHint" class="search-hint muted" hidden></p>
+
         <div id="cardGrid" class="card-grid"></div>
 
         <p id="status" class="status" role="status"></p>
@@ -115,6 +117,11 @@
       <section id="collectionView" class="view" hidden>
         <div class="page-head">
           <h2 class="page-title-grow">Collection</h2>
+          <button id="collectionSort" class="tool-button" type="button" aria-label="Sort">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />
+            </svg>
+          </button>
           <button id="newBinder" class="pill-button" type="button">
             + New
           </button>
@@ -350,15 +357,27 @@
         <div id="collectedChoices" class="segmented"></div>
       </div>
 
-      <div class="field-label">Type</div>
-      <div id="typeChips" class="chips"></div>
+      <!-- Foldable sections; the summary shows what's chosen -->
+      <details id="typeSection" class="filter-section">
+        <summary>Type <span id="typeCount" class="section-count"></span></summary>
+        <div id="typeChips" class="chips"></div>
+      </details>
 
-      <div class="field-label">Language</div>
-      <div id="langChips" class="chips"></div>
+      <details id="raritySection" class="filter-section">
+        <summary>Rarity <span id="rarityCount" class="section-count"></span></summary>
+        <div id="rarityChips" class="chips"></div>
+      </details>
 
-      <div class="field-label">Set <span id="setCount" class="muted"></span></div>
-      <input id="setSearch" class="set-search" type="search" placeholder="Search sets" aria-label="Search sets" autocomplete="off" />
-      <div id="setList" class="set-list"></div>
+      <details id="langSection" class="filter-section">
+        <summary>Language <span id="langCount" class="section-count"></span></summary>
+        <div id="langChips" class="chips"></div>
+      </details>
+
+      <details id="setSection" class="filter-section">
+        <summary>Set <span id="setCount" class="section-count"></span></summary>
+        <input id="setSearch" class="set-search" type="search" placeholder="Search sets" aria-label="Search sets" autocomplete="off" />
+        <div id="setList" class="set-list"></div>
+      </details>
 
       <div class="detail-actions">
         <button id="filterReset" class="secondary-button" type="button">Reset</button>
@@ -391,6 +410,7 @@
           <span class="filter-badge" hidden></span>
         </button>
       </div>
+      <p id="slotHint" class="search-hint muted" hidden></p>
       <p id="slotStatus" class="muted slot-status"></p>
       <div id="slotResults" class="slot-results"></div>
       <button id="slotMore" class="pill-button slot-more" type="button" hidden>Load more</button>
@@ -467,6 +487,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.017" defer></script>
+    <script src="./app.js?v=0.00.018" defer></script>
   </body>
 </html>

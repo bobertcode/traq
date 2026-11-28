@@ -2343,3 +2343,88 @@ button.binder-page-title:focus-visible {
 .binder-page-number {
   flex: none;
 }
+
+/* ---------- Foldable filter sections ---------- */
+
+.filter-section {
+  margin-top: 10px;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  background: #182131;
+}
+
+.filter-section summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  color: #d1d5db;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.filter-section summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Arrow that turns when the section opens */
+.filter-section summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 2px solid #9ca3af;
+  border-bottom: 2px solid #9ca3af;
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.filter-section[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+.section-count {
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.filter-section > .chips,
+.filter-section > .set-search,
+.filter-section > .set-list {
+  margin: 0 10px 10px;
+}
+
+.filter-section > .set-search {
+  width: calc(100% - 20px);
+}
+
+.filter-section > .set-list {
+  width: auto;
+}
+
+/* "Set Paldean Fates (PAF) · Search "PAF" as a name" */
+.search-hint {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.search-hint .link-button {
+  padding: 0;
+  font-size: 13px;
+}
+
+/* Sort rows: the first row has no "then" label, so its dropdown gets the room */
+.sort-level {
+  grid-template-columns: auto minmax(0, 1fr) auto 36px;
+}
+
+.sort-step:empty {
+  display: none;
+}
+
+.sort-level:has(.sort-step:empty) {
+  grid-template-columns: minmax(0, 1fr) auto 36px;
+}
