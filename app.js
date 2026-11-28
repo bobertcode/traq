@@ -9,7 +9,7 @@ const CONFIG = {
   // Supabase project: Project Settings → API. The anon / publishable key is
   // meant to be public; row level security (supabase/schema.sql) protects the data.
   // Leave empty to run in guest mode only (everything saved on this device).
-  supabaseUrl: "https://kkosnacbejakusymsddf.supabase.co/rest/v1/",
+  supabaseUrl: "https://kkosnacbejakusymsddf.supabase.co", // just the project address, nothing after .co
   supabaseKey: "sb_publishable_F5wIGrXsXhHEfx3zjO41xw_mfX1HTMr",
 
   // Extra login buttons for providers turned on in Supabase → Authentication →
@@ -17,6 +17,10 @@ const CONFIG = {
   oauthProviders: [],
 
   avatarBucket: "avatars",
+
+  // The version shown on the Profile page = the name of the latest commit here
+  githubRepo: "bobertcode/traq",
+  githubBranch: "main",
 };
 
 const PAGE_SIZE = 30; // cards per language, per request
@@ -1101,6 +1105,33 @@ $("signUpButton").addEventListener("click", () => {
   });
 });
 
+// ---------- Version (latest commit on GitHub) ----------
+
+const VERSION_KEY = "appVersion";
+
+async function showVersion() {
+  const label = $("appVersion");
+  label.textContent = storageGet(VERSION_KEY) || "…"; // last known, while loading
+
+  try {
+    const commit = await fetchJson(
+      `https://api.github.com/repos/${CONFIG.githubRepo}/commits/${CONFIG.githubBranch}`,
+    );
+
+    // First line of the commit message, e.g. "v0.00.005"; short commit id if empty
+    const version =
+      commit.commit?.message?.split("\n")[0].trim() || commit.sha?.slice(0, 7);
+
+    if (version) {
+      label.textContent = version;
+      storageSet(VERSION_KEY, version);
+    }
+  } catch (error) {
+    console.error("Could not load the version:", error);
+    if (label.textContent === "…") label.textContent = "Unknown";
+  }
+}
+
 $("signOutButton").addEventListener("click", async () => {
   const { error } = await sb.auth.signOut();
   if (error) showToast(error.message);
@@ -1406,6 +1437,7 @@ $("settingsBack").addEventListener("click", () => showView("profile"));
 
 buildChoices();
 buildOauthButtons();
+showVersion();
 binders = loadLocalBinders();
 renderTabAvatar();
 

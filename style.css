@@ -908,6 +908,11 @@ dialog::backdrop {
   color: #f87171;
 }
 
+/* Info row (not tappable), e.g. the version number */
+.menu-info {
+  cursor: default;
+}
+
 /* Profile picture on the tab bar */
 .tab-avatar {
   width: 24px;

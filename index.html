@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
     <!-- Change the ?v= number after editing these files, so phones fetch the new version -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=4" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=5" />
   </head>
 
   <body>
@@ -166,6 +166,10 @@
           <button id="signOutButton" class="menu-item danger" type="button" hidden>
             <span>Log out</span>
           </button>
+          <div class="menu-item menu-info">
+            <span>Version</span>
+            <span id="appVersion" class="muted">…</span>
+          </div>
         </div>
       </section>
 
@@ -258,6 +262,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=4" defer></script>
+    <script src="./app.js?v=5" defer></script>
   </body>
 </html>
