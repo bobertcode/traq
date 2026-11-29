@@ -4981,6 +4981,19 @@ function renderProfile() {
   // Admins: the sign-ups to approve
   $("openSignups").hidden = !isAdmin;
   if (isAdmin && typeof refreshSignupCount === "function") refreshSignupCount(); // social.js
+  recheckAdmin();
+}
+
+// Being made an admin (or not any more) shows without logging in again:
+// checked when Profile opens, at most every 20 seconds
+let adminCheckedAt = 0;
+async function recheckAdmin() {
+  if (!cloud() || Date.now() - adminCheckedAt < 20000) return;
+  adminCheckedAt = Date.now();
+  const admin = await loadIsAdmin();
+  if (admin === isAdmin) return;
+  isAdmin = admin;
+  if (currentView === "profile") renderProfile();
 }
 
 function renderSettings() {

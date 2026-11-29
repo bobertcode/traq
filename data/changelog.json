@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.055",
+    "date": "2026-11-29",
+    "changes": [
+      "Profile checks again whether you\u0027re an admin each time it opens, so Sign-ups shows without logging in again\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.054",
     "date": "2026-11-29",
     "changes": [
