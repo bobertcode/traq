@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.029" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.030" />
   </head>
 
   <body>
@@ -132,6 +132,32 @@
         <p id="collectionMessage" class="status"></p>
       </section>
 
+      <!-- Tomodachi collection: its people, underneath each other -->
+      <section id="tomodachiView" class="view" hidden>
+        <div class="page-head">
+          <button id="tomodachiBack" class="back-button" type="button" aria-label="Back to collection">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <div class="binder-heading">
+            <div id="tomodachiHeadCover"></div>
+            <div class="binder-heading-text">
+              <h2 id="tomodachiTitle"></h2>
+              <span id="tomodachiCount" class="muted"></span>
+            </div>
+          </div>
+          <button id="editTomodachi" class="pill-button" type="button">Edit</button>
+        </div>
+
+        <div class="list-toolbar">
+          <span id="tomodachiInfo" class="toolbar-info muted"></span>
+          <button id="addPerson" class="pill-button" type="button">+ Add person</button>
+        </div>
+
+        <div id="peopleList" class="people-list"></div>
+
+        <p id="tomodachiMessage" class="status"></p>
+      </section>
+
       <!-- One binder and its cards -->
       <section id="binderView" class="view" hidden>
         <div class="page-head">
@@ -182,6 +208,33 @@
         </details>
 
         <div id="binderCards" class="card-grid"></div>
+      </section>
+
+      <!-- Scan: take a picture of a card (what happens with it comes later) -->
+      <section id="scanView" class="view" hidden>
+        <div class="page-head">
+          <h2 class="page-title-grow">Scan</h2>
+        </div>
+
+        <div id="scanStage" class="scan-stage">
+          <video id="scanVideo" playsinline muted autoplay hidden></video>
+          <div id="scanFrame" class="scan-frame" aria-hidden="true"></div>
+          <img id="scanPhoto" class="scan-photo" alt="The card you took a picture of" hidden />
+          <p id="scanMessage" class="scan-message" hidden></p>
+        </div>
+
+        <div class="scan-actions">
+          <button id="scanShutter" class="scan-shutter" type="button" aria-label="Take picture" hidden></button>
+          <button id="scanRetake" class="secondary-button" type="button" hidden>Retake</button>
+          <button id="scanFileButton" class="primary-button" type="button" hidden>Take a photo</button>
+        </div>
+        <!-- Without a camera on the page: the phone's camera app -->
+        <input id="scanFile" type="file" accept="image/*" capture="environment" hidden />
+
+        <p class="muted scan-note">
+          Line the card up with the outline and take a picture. What you can do with a scanned card
+          comes in a future update.
+        </p>
       </section>
 
       <!-- Profile -->
@@ -321,6 +374,12 @@
           </label>
           <button class="primary-button" type="submit">Send reset link</button>
         </form>
+
+        <!-- Every version and what changed (data/changelog.json) -->
+        <details id="versionHistory" class="panel version-history">
+          <summary class="panel-title">Version history</summary>
+          <div id="versionList" class="version-list"><span class="muted">Loading…</span></div>
+        </details>
       </section>
     </main>
 
@@ -339,6 +398,14 @@
           <path d="M8 3h11a2 2 0 0 1 2 2v12" />
         </svg>
         <span>Collection</span>
+      </button>
+
+      <button class="tab" type="button" data-view="scan">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+          <rect x="9" y="7" width="6" height="10" rx="1.2" />
+        </svg>
+        <span>Scan</span>
       </button>
 
       <button class="tab" type="button" data-view="profile">
@@ -485,6 +552,34 @@
       </form>
     </dialog>
 
+    <!-- Add / edit a person of a Tomodachi collection: name + picture -->
+    <dialog id="personDialog" class="small-dialog">
+      <form id="personForm">
+        <div class="binder-dialog-head">
+          <button id="personPhotoButton" class="person-photo-button" type="button" aria-label="Choose a picture">
+            <div id="personPreview"></div>
+            <span id="personPhotoBadge" class="avatar-badge">Photo</span>
+          </button>
+          <div>
+            <h2 id="personDialogTitle" class="dialog-title">New person</h2>
+            <button id="personPhotoRemove" class="link-button" type="button" hidden>Remove picture</button>
+          </div>
+        </div>
+        <input id="personPhotoInput" type="file" accept="image/*" hidden />
+
+        <label class="field">
+          <span>Name</span>
+          <input id="personName" type="text" maxlength="40" autocomplete="off" required />
+        </label>
+
+        <div class="detail-actions">
+          <button id="deletePerson" class="danger-button" type="button" hidden>Remove</button>
+          <button id="cancelPerson" class="secondary-button" type="button">Cancel</button>
+          <button class="primary-button" type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Crop a new profile picture: drag to move, pinch / slider / scroll to zoom -->
     <dialog id="cropDialog" class="small-dialog">
       <h2 class="dialog-title">Crop picture</h2>
@@ -503,6 +598,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.029" defer></script>
+    <script src="./app.js?v=0.00.030" defer></script>
   </body>
 </html>

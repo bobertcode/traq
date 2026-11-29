@@ -475,7 +475,7 @@ input:focus {
   z-index: 10;
   display: flex;
   gap: 4px;
-  width: min(380px, calc(100% - 32px));
+  width: min(420px, calc(100% - 32px));
   margin: 0 auto;
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 14%);
@@ -501,7 +501,7 @@ input:focus {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 20px) / 3); /* 3 tabs, 6px padding each side, 4px gaps */
+  width: calc((100% - 24px) / 4); /* 4 tabs, 6px padding each side, 3 gaps of 4px */
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
@@ -516,9 +516,12 @@ input:focus {
   transform: translateX(calc(100% + 4px));
 }
 
-/* On Profile / Settings no tab is selected */
-.tab-bar[data-active="profile"]::before {
+.tab-bar[data-active="scan"]::before {
   transform: translateX(calc(200% + 8px));
+}
+
+.tab-bar[data-active="profile"]::before {
+  transform: translateX(calc(300% + 12px));
 }
 
 .tab {
@@ -1077,6 +1080,7 @@ body[data-view="settings"] .profile-button {
 
 /* Room for the picture next to "+ New binder" / "Edit" */
 #collectionView .page-head,
+#tomodachiView .page-head,
 #binderView .page-head {
   padding-right: 48px;
 }
@@ -2751,7 +2755,303 @@ input.size-slider {
 
 /* Home before a search: a big logo */
 .home.idle .brand-logo {
-  width: 192px;
-  height: 192px;
-  border-radius: 44px;
+  width: 128px;
+  height: 128px;
+  border-radius: 29px;
+}
+
+/* ---------- Tomodachi collection: people underneath each other ---------- */
+
+.people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.people-list:empty {
+  display: none;
+}
+
+.person-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    "avatar name count"
+    "avatar bar bar";
+  align-items: center;
+  gap: 6px 12px;
+  width: 100%;
+  padding: 10px 14px 10px 10px;
+  border: 1px solid #374151;
+  border-radius: 14px;
+  background: #1f2937;
+  color: white;
+  text-align: left;
+}
+
+.person-row .person-avatar {
+  grid-area: avatar;
+}
+
+.person-name {
+  grid-area: name;
+  min-width: 0;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-count {
+  grid-area: count;
+  color: #9ca3af;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.person-bar {
+  grid-area: bar;
+  height: 5px;
+  border-radius: 999px;
+  background: #374151;
+  overflow: hidden;
+}
+
+.person-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #ef5350;
+}
+
+/* Everything collected: gold, like a complete set */
+.person-row.complete {
+  border-color: rgb(251 191 36 / 45%);
+}
+
+.person-row.complete .person-count {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.person-row.complete .person-bar span {
+  background: linear-gradient(90deg, #f59e0b, #fde68a, #f59e0b);
+}
+
+/* Round picture of a person: photo, or the first letter on their colour */
+.person-avatar {
+  --person-color: #ef5350;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 999px;
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 22%), transparent 60%),
+    var(--person-color);
+  color: var(--person-ink, white);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.person-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person-avatar.small {
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+}
+
+.person-avatar.large {
+  width: 80px;
+  height: 80px;
+  font-size: 34px;
+}
+
+/* Person editor: tap the picture to choose a photo */
+.person-photo-button {
+  position: relative;
+  flex: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+}
+
+.person-photo-button .avatar-badge {
+  padding: 2px 0 6px;
+}
+
+.picker-heading {
+  margin: 8px 0 -2px;
+  color: #9ca3af;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* ---------- Scan ---------- */
+
+.scan-stage {
+  position: relative;
+  width: min(100%, 440px);
+  aspect-ratio: 3 / 4;
+  max-height: calc(100dvh - 330px);
+  min-height: 300px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid #374151;
+  border-radius: 20px;
+  background: #0b1220;
+}
+
+.scan-stage video,
+.scan-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scan-photo {
+  object-fit: contain;
+  padding: 16px;
+}
+
+/* Card outline (63 × 88 mm), the rest of the camera picture dimmed */
+.scan-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  height: 82%;
+  aspect-ratio: 63 / 88;
+  max-width: 86%;
+  translate: -50% -50%;
+  border: 2px solid rgb(255 255 255 / 85%);
+  border-radius: 4.5% / 3.2%;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+.scan-message {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(17 24 39 / 85%);
+  color: #e5e7eb;
+  font-size: 14px;
+  text-align: center;
+}
+
+.scan-stage.flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: white;
+  animation: scan-flash 0.25s ease-out forwards;
+}
+
+@keyframes scan-flash {
+  from { opacity: 0.8; }
+  to { opacity: 0; }
+}
+
+.scan-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  min-height: 76px;
+  margin: 16px 0 8px;
+  align-items: center;
+}
+
+/* Round shutter button like a camera app */
+.scan-shutter {
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 4px solid white;
+  border-radius: 999px;
+  background: #ef5350;
+  box-shadow: inset 0 0 0 4px #111827;
+  transition: transform 0.1s;
+}
+
+.scan-shutter:active {
+  transform: scale(0.92);
+}
+
+.scan-note {
+  max-width: 440px;
+  margin: 0 auto;
+  font-size: 14px;
+  text-align: center;
+}
+
+/* ---------- Version history (Settings) ---------- */
+
+.version-history summary {
+  margin: 0;
+  cursor: pointer;
+}
+
+.version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.version-entry + .version-entry {
+  padding-top: 14px;
+  border-top: 1px solid #374151;
+}
+
+.version-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.version-name {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.version-latest {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #6b2b2b;
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.version-date {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.version-changes {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  color: #d1d5db;
+  font-size: 14px;
+  line-height: 1.45;
 }

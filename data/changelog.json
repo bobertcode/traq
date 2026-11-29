@@ -1,0 +1,280 @@
+[
+  {
+    "version": "v0.00.030",
+    "date": "2026-11-29",
+    "changes": [
+      "Tomodachi collections: add people (name and picture, or their first letter), each with the cards meant for them and their own progress",
+      "Scan tab: take a picture of a card (what you can do with it comes in a future update)",
+      "Version history in Settings",
+      "Pokemon TCG Pocket cards and sets removed: only real cards are listed and found",
+      "Smaller logo on Home"
+    ]
+  },
+  {
+    "version": "v0.00.029",
+    "date": "2026-11-29",
+    "changes": [
+      "Softer red",
+      "Gold fading line on complete sets again",
+      "Pill menu fix uses the screen height",
+      "Bigger logo on Home"
+    ]
+  },
+  {
+    "version": "v0.00.028",
+    "date": "2026-11-29",
+    "changes": [
+      "Pokeball red accent colour",
+      "Set divider line reaches the date also when the name wraps"
+    ]
+  },
+  {
+    "version": "v0.00.027",
+    "date": "2026-11-29",
+    "changes": [
+      "Cardmarket button: Google search (name, set, language) when there's no exact card page"
+    ]
+  },
+  {
+    "version": "v0.00.026",
+    "date": "2026-11-29",
+    "changes": [
+      "Cardmarket button opens the card's own page (German sellers, card language) in the Safari app",
+      "Prices removed",
+      "Search by card number (TG05, pikachu TG05, 006/165)"
+    ]
+  },
+  {
+    "version": "v0.00.025",
+    "date": "2026-11-29",
+    "changes": [
+      "Pill menu stays at the bottom right after opening the app"
+    ]
+  },
+  {
+    "version": "v0.00.024",
+    "date": "2026-11-29",
+    "changes": [
+      "Cardmarket price on cards and in details",
+      "Cardmarket button (German sellers, card language)"
+    ]
+  },
+  {
+    "version": "v0.00.023",
+    "date": "2026-11-29",
+    "changes": [
+      "Pictures for English cards TCGdex lacks (Trainer and Galarian Galleries, Shiny Vault, promos)",
+      "Add to collection without binders",
+      "Set names wrap in dividers"
+    ]
+  },
+  {
+    "version": "v0.00.022",
+    "date": "2026-11-29",
+    "changes": [
+      "Search animation stays behind dialogs",
+      "No language badge on cards (in details instead)",
+      "Official English names under non-English cards",
+      "Card corners clipped",
+      "German, Chinese (traditional and simplified) and Indonesian cards"
+    ]
+  },
+  {
+    "version": "v0.00.021",
+    "date": "2026-11-29",
+    "changes": [
+      "Real card size in details (63 x 88 mm, set in Settings)",
+      "Copies (- n +) in collections",
+      "English names find Japanese cards (Altaria ex)",
+      "Japanese promos TCGdex lacks (Kanazawa's Pikachu)"
+    ]
+  },
+  {
+    "version": "v0.00.020",
+    "date": "2026-11-29",
+    "changes": [
+      "English names for Japanese sets (shown and searchable, e.g. Abyss Eye)",
+      "Search sets by name",
+      "Big card picture in details"
+    ]
+  },
+  {
+    "version": "v0.00.019",
+    "date": "2026-11-29",
+    "changes": [
+      "Pictures for Japanese cards that TCGdex has none for, from TCGplayer's catalogue (8998 of 9274 missing)"
+    ]
+  },
+  {
+    "version": "v0.00.018",
+    "date": "2026-11-29",
+    "changes": [
+      "Set codes without space (PAF234) and alone (PAF = whole set)",
+      "Rarity filter",
+      "Foldable filter sections",
+      "Versions only when there is a choice",
+      "Sorting on the Collection page"
+    ]
+  },
+  {
+    "version": "v0.00.017",
+    "date": "2026-11-29",
+    "changes": [
+      "114 colours in shades, 134 icons",
+      "Page names",
+      "Pocket search with Home's filters",
+      "Search by set code and number (MEW 006)",
+      "Clear button in search",
+      "Usernames unique ignoring case"
+    ]
+  },
+  {
+    "version": "v0.00.016",
+    "date": "2026-11-29",
+    "changes": [
+      "Home loads cards only for a name or a set (other filters are presets)",
+      "Collections and binders",
+      "Binders with numbered pockets, pages you can add, delete and drag, drag and drop cards, pocket search"
+    ]
+  },
+  {
+    "version": "v0.00.015",
+    "date": "2026-11-28",
+    "changes": [
+      "Per-set progress in binders with gold for complete sets and binders",
+      "76 Material Symbols icons and 28 colours",
+      "Binder page view (2x2, 3x3, 3x4)"
+    ]
+  },
+  {
+    "version": "v0.00.014",
+    "date": "2026-11-28",
+    "changes": [
+      "Saved filters show cards on start",
+      "Filters work without a name",
+      "English names also find Japanese cards",
+      "4 and 5 per row",
+      "Set dividers in binders sorted by set",
+      "Add to binder in card details"
+    ]
+  },
+  {
+    "version": "v0.00.013",
+    "date": "2026-11-28",
+    "changes": [
+      "Separate view settings for Home and Collection",
+      "Same toolbar on both pages",
+      "Select and remove / mark cards in binders",
+      "Holo info in search",
+      "Browse a set without typing",
+      "Searchable set list with release dates"
+    ]
+  },
+  {
+    "version": "v0.00.012",
+    "date": "2026-11-28",
+    "changes": [
+      "Select several search results and add them to a binder",
+      "Card numbers like 20/189",
+      "Holo / non-holo versions",
+      "Smaller binder buttons",
+      "View options: 3 per row and card only"
+    ]
+  },
+  {
+    "version": "v0.00.011",
+    "date": "2026-11-28",
+    "changes": [
+      "Add several cards to a binder at once",
+      "Card numbers like 20/189 under each card",
+      "Holo / non-holo / reverse holo versions: choose which one you have"
+    ]
+  },
+  {
+    "version": "v0.00.010",
+    "date": "2026-11-28",
+    "changes": [
+      "Release script (one click: next version, commit and push)",
+      "⋯ menu on cards in a binder: mark collected or remove",
+      "Set names and release order on cards; types stored with binder cards",
+      "Sort binder cards by set, name, number or type"
+    ]
+  },
+  {
+    "version": "v0.00.009",
+    "date": "2026-11-28",
+    "changes": [
+      "Binders hold the cards you want; tap and hold a card to mark it collected",
+      "Cards you haven't collected yet are shown in grey",
+      "\"3 / 10 collected\" on every binder"
+    ]
+  },
+  {
+    "version": "v0.00.008",
+    "date": "2026-11-28",
+    "changes": [
+      "Profile picture: crop it (drag, pinch or slider to zoom)",
+      "Small profile picture at the top right",
+      "Settings page with your username",
+      "Clearer error messages"
+    ]
+  },
+  {
+    "version": "v0.00.007",
+    "date": "2026-11-28",
+    "changes": [
+      "Version number on the Profile page"
+    ]
+  },
+  {
+    "version": "v0.00.006",
+    "date": "2026-11-28",
+    "changes": [
+      "Small fix for logging in"
+    ]
+  },
+  {
+    "version": "v0.00.005",
+    "date": "2026-11-28",
+    "changes": [
+      "Accounts: log in to keep your cards on every device (Supabase)",
+      "Binders with a name, colour and icon instead of one list",
+      "Profile page with username",
+      "Guest mode: everything saved on this device"
+    ]
+  },
+  {
+    "version": "v0.00.004",
+    "date": "2026-11-28",
+    "changes": [
+      "Japanese and English cards searched together",
+      "traq logo: big in the middle before a search, small at the top after it",
+      "More results load as you go"
+    ]
+  },
+  {
+    "version": "v0.00.003",
+    "date": "2026-11-28",
+    "changes": [
+      "Small layout fix"
+    ]
+  },
+  {
+    "version": "v0.00.002",
+    "date": "2026-11-28",
+    "changes": [
+      "Works as a home screen app: fits around the notch and status bar",
+      "Bigger buttons, no double-tap zoom",
+      "Card details stay scrollable with the Close button always visible"
+    ]
+  },
+  {
+    "version": "v0.00.001",
+    "date": "2026-11-28",
+    "changes": [
+      "Search Pokémon cards (TCGdex)",
+      "Collection: the cards you own, saved on this device",
+      "Card details"
+    ]
+  }
+]

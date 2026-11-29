@@ -5,6 +5,9 @@
 #   .\release -DryRun            only show what would happen
 #
 # The version is the commit message's first line, which the Profile page shows.
+# data/changelog.json (Version history in Settings) gets the new version too:
+# write the changes into its "unreleased" entry at the top beforehand, or pass
+# them as the note ("Added binders; Faster search" = two changes).
 
 param(
   [string]$Note = "",
@@ -60,6 +63,43 @@ $updated = [regex]::Replace($html, '(\.(?:css|js))\?v=[^"'']*', "`$1?v=$cacheVer
 if ($updated -ne $html) {
   [IO.File]::WriteAllText($indexPath, $updated, (New-Object Text.UTF8Encoding($false)))
   Write-Host "Cache numbers in index.html set to ?v=$cacheVersion"
+}
+
+# ---------- Version history (data/changelog.json, shown in Settings) ----------
+# An "unreleased" entry at the top gets this version number and today's date
+# (its changes become the note when none is given). Otherwise the note
+# becomes a new entry, one change per ";"-separated part.
+# The file is edited as text so its layout stays as it is.
+
+$changelogPath = Join-Path (Get-Location) "data\changelog.json"
+$today = Get-Date -Format "yyyy-MM-dd"
+
+if (Test-Path $changelogPath) {
+  $changelog = [IO.File]::ReadAllText($changelogPath)
+  # ForEach-Object unrolls the list (Windows PowerShell passes it on as one item)
+  $entries = @(ConvertFrom-Json $changelog | ForEach-Object { $_ })
+  $noteChanges = @($Note -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+  if ($entries.Count -and $entries[0].version -eq "unreleased") {
+    $changelog = ([regex]'"version":\s*"unreleased",\s*"date":\s*""').Replace(
+      $changelog,
+      "`"version`": `"$version`",`n    `"date`": `"$today`"",
+      1
+    )
+    if (-not $Note) { $Note = (@($entries[0].changes) -join "; ") }
+  } else {
+    $quoted = $noteChanges | ForEach-Object { "      " + (ConvertTo-Json -InputObject ([string]$_)) }
+    $changesJson = if ($quoted) { "[`n" + ($quoted -join ",`n") + "`n    ]" } else { "[]" }
+    $entry = "  {`n    `"version`": `"$version`",`n    `"date`": `"$today`",`n    `"changes`": $changesJson`n  }"
+    $changelog = if ($entries.Count) {
+      ([regex]'^\s*\[\s*').Replace($changelog, "[`n$entry,`n  ", 1)
+    } else {
+      "[`n$entry`n]`n"
+    }
+  }
+
+  [IO.File]::WriteAllText($changelogPath, $changelog, (New-Object Text.UTF8Encoding($false)))
+  Write-Host "Version history: $version added to data/changelog.json"
 }
 
 # ---------- Commit and push ----------

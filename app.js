@@ -244,9 +244,27 @@ const hasCard = (binder, card) => {
 
 const inAnyBinder = (card) => binders.some((binder) => hasCard(binder, card));
 
-// Two kinds: "collection" (a list you can filter and sort) and "binder"
-// (pages with numbered pockets; every card stays where you put it)
+// Kinds: "collection" (a list you can filter and sort), "binder" (pages with
+// numbered pockets; every card stays where you put it) and "tomodachi" (a
+// group of people). Each person in a Tomodachi collection is a "person": a
+// collection of the cards meant for them, with group = the Tomodachi
+// collection's id and photo = a small square picture (data URL) or "".
 const isSlotBinder = (binder) => binder?.kind === "binder";
+const isTomodachi = (binder) => binder?.kind === "tomodachi";
+const isPerson = (binder) => binder?.kind === "person";
+
+// The people of a Tomodachi collection, in the order they were added
+const peopleOf = (group) =>
+  binders.filter((binder) => isPerson(binder) && binder.group === group.id);
+
+// What the Collection page shows (people are inside their Tomodachi collection)
+const topLevelBinders = () => binders.filter((binder) => !isPerson(binder));
+
+// All card records of a binder; a Tomodachi collection: those of all its people
+const cardList = (binder) =>
+  isTomodachi(binder)
+    ? peopleOf(binder).flatMap((person) => Object.values(person.cards))
+    : Object.values(binder.cards);
 
 const LAYOUTS = [["2x2", "2 × 2"], ["3x3", "3 × 3"], ["3x4", "3 × 4"]];
 const pocketsPerPage = (binder) => {
@@ -270,8 +288,7 @@ function normalizePages(binder) {
   });
 }
 
-const ownedCount = (binder) =>
-  Object.values(binder.cards).filter((card) => card.owned).length;
+const ownedCount = (binder) => cardList(binder).filter((card) => card.owned).length;
 
 function loadLocalBinders() {
   try {
@@ -358,6 +375,13 @@ async function loadCloudBinders() {
           .map((item) => [item.card_key, item.card]),
       ),
     };
+    // A person: the layout column holds the group, the icon column the photo
+    if (isPerson(binder)) {
+      binder.group = row.layout;
+      binder.photo = row.icon || "";
+      binder.icon = "";
+      delete binder.layout;
+    }
     normalizePages(binder);
     return binder;
   });
@@ -368,29 +392,34 @@ const binderColumnsMissing = () =>
     "Binders need a small database update first: run the binder part of supabase/schema.sql in Supabase.",
   );
 
-// The row for the binders table (binder columns only for binders, so
-// collections keep working on a database without them)
+// Everything but a plain collection needs the binder columns (kind, layout, pages)
+const needsBinderColumns = (binder) => (binder.kind || "collection") !== "collection";
+
+// The row for the binders table (binder columns only where needed, so
+// collections keep working on a database without them). People reuse the
+// columns: layout = their Tomodachi collection, icon = their photo.
 function binderRow(binder) {
-  return {
+  const row = {
     id: binder.id,
     user_id: user.id,
     name: binder.name,
     color: binder.color,
     icon: binder.icon,
     created_at: binder.createdAt,
-    ...(isSlotBinder(binder)
-      ? { kind: "binder", layout: binder.layout, pages: binder.pages }
-      : {}),
   };
+  if (isSlotBinder(binder)) Object.assign(row, { kind: "binder", layout: binder.layout, pages: binder.pages });
+  if (isTomodachi(binder)) Object.assign(row, { kind: "tomodachi" });
+  if (isPerson(binder)) Object.assign(row, { kind: "person", layout: binder.group, icon: binder.photo || "" });
+  return row;
 }
 
 // Moves guest binders into the account (upsert, so a retry can't duplicate)
 async function uploadBinders(list) {
-  const collections = list.filter((binder) => !isSlotBinder(binder));
-  const slotBinders = list.filter(isSlotBinder);
+  const collections = list.filter((binder) => !needsBinderColumns(binder));
+  const others = list.filter(needsBinderColumns);
 
   if (collections.length) await run(sb.from("binders").upsert(collections.map(binderRow)));
-  if (slotBinders.length) await run(sb.from("binders").upsert(slotBinders.map(binderRow)));
+  if (others.length) await run(sb.from("binders").upsert(others.map(binderRow)));
 
   const cards = list.flatMap((binder) =>
     Object.entries(binder.cards).map(([key, card]) => ({
@@ -404,8 +433,8 @@ async function uploadBinders(list) {
   if (cards.length) await run(sb.from("binder_cards").upsert(cards));
 }
 
-// fields: { name, color, icon, kind, layout }
-async function createBinder({ name, color, icon, kind = "collection", layout = "3x3" }) {
+// fields: { name, color, icon, kind, layout }; a person: { name, color, group, photo }
+async function createBinder({ name, color, icon = "", kind = "collection", layout = "3x3", group, photo }) {
   const binder = {
     id: uuid(),
     kind,
@@ -422,8 +451,13 @@ async function createBinder({ name, color, icon, kind = "collection", layout = "
     normalizePages(binder); // starts with one empty page
   }
 
+  if (kind === "person") {
+    binder.group = group;
+    binder.photo = photo || "";
+  }
+
   if (cloud()) {
-    if (kind === "binder" && !cloudHasBinderColumns) throw binderColumnsMissing();
+    if (needsBinderColumns(binder) && !cloudHasBinderColumns) throw binderColumnsMissing();
     await run(sb.from("binders").insert(binderRow(binder)));
   }
 
@@ -477,11 +511,23 @@ async function updateBinder(binder, { name, color, icon, layout }) {
   saveLocal();
 }
 
-async function deleteBinder(binder) {
-  // binder_cards rows go with it (on delete cascade)
-  if (cloud()) await run(sb.from("binders").delete().eq("id", binder.id));
+// Name and photo of a person (a new photo is "" = back to the first letter)
+async function updatePerson(person, { name, photo }) {
+  if (cloud()) await run(sb.from("binders").update({ name, icon: photo }).eq("id", person.id));
+  Object.assign(person, { name, photo });
+  saveLocal();
+}
 
-  binders = binders.filter((item) => item !== binder);
+async function deleteBinder(binder) {
+  // A Tomodachi collection goes with its people
+  const gone = [binder, ...(isTomodachi(binder) ? peopleOf(binder) : [])];
+
+  // binder_cards rows go with it (on delete cascade)
+  if (cloud()) {
+    await run(sb.from("binders").delete().in("id", gone.map((item) => item.id)));
+  }
+
+  binders = binders.filter((item) => !gone.includes(item));
   saveLocal();
 }
 
@@ -789,7 +835,9 @@ const $ = (id) => document.getElementById(id);
 const views = {
   home: $("homeView"),
   collection: $("collectionView"),
+  tomodachi: $("tomodachiView"),
   binder: $("binderView"),
+  scan: $("scanView"),
   profile: $("profileView"),
   settings: $("settingsView"),
 };
@@ -798,7 +846,9 @@ const views = {
 const tabOfView = {
   home: "home",
   collection: "collection",
+  tomodachi: "collection",
   binder: "collection",
+  scan: "scan",
   profile: "profile",
   settings: "profile",
 };
@@ -1360,8 +1410,39 @@ function refreshSearchCards() {
   cardGrid.querySelectorAll(".card").forEach((card) => card.refreshOwned?.());
 }
 
-// Coloured square with the binder's icon
+// A person's round picture: their photo, or the first letter of their name
+// on their colour (like other apps do when there's no picture)
+function createPersonAvatar(person, size = "") {
+  const avatar = document.createElement("div");
+  avatar.className = `person-avatar ${size}`.trim();
+  avatar.setAttribute("aria-hidden", "true");
+  const color = person.color || DEFAULT_COLORS[7];
+  avatar.style.setProperty("--person-color", color);
+  avatar.style.setProperty("--person-ink", inkFor(color));
+
+  const showLetter = () => {
+    avatar.replaceChildren();
+    // The first character as you see it (also emoji, accents, 日本語)
+    const name = (person.name || "").trim() || "?";
+    const first = Intl.Segmenter ? [...new Intl.Segmenter().segment(name)][0].segment : [...name][0];
+    avatar.textContent = first.toLocaleUpperCase();
+  };
+
+  if (person.photo) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = person.photo;
+    image.onerror = showLetter;
+    avatar.appendChild(image);
+  } else {
+    showLetter();
+  }
+  return avatar;
+}
+
+// Coloured square with the binder's icon (a person: their round picture)
 function createCover(binder, size = "") {
+  if (isPerson(binder)) return createPersonAvatar(binder, size);
   const cover = document.createElement("div");
   cover.className = `binder-cover ${size}`.trim();
   cover.style.setProperty("--binder-color", binder.color || DEFAULT_COLORS[7]);
@@ -1384,6 +1465,13 @@ const TYPE_ORDER = [
 
 const setMaps = {}; // language -> Map(set id -> { id, lang, name, date, order, official })
 const setRequests = {};
+
+// Pokémon TCG Pocket (the phone game) is in TCGdex too, as the "tcgp" series
+// (sets A1, A2b, P-A, B1...). traq is for real cards only: those sets are left
+// out of the set lists and their cards out of every search.
+const pocketSets = {}; // language -> Set(set id)
+const POCKET_SERIES = "tcgp";
+const isPocketCard = (card) => Boolean(pocketSets[card.lang]?.has(setIdOf(card)));
 
 // Release dates: data/set-dates.json (made by scripts/update-set-dates.mjs),
 // plus sets looked up later because they're newer than the file
@@ -1420,24 +1508,29 @@ function loadSets(language) {
     loadSetDates(),
     ASIAN_LANGUAGES.has(language) ? loadJaImages() : null, // extra pictures + English set names
     language === "en" ? loadEnImages() : null, // extra pictures for English cards
+    // Not every language has TCG Pocket (Japanese doesn't): no series = nothing to hide
+    fetchJson(`${CONFIG.apiBase}/${language}/series/${POCKET_SERIES}`).catch(() => null),
   ])
-    .then(([list, dates]) => {
+    .then(([list, dates, , , pocket]) => {
+      pocketSets[language] = new Set((pocket?.sets || []).map((set) => set.id));
       setMaps[language] = new Map(
-        list.map((set, index) => [
-          set.id,
-          {
-            id: set.id,
-            lang: language,
-            name: set.name,
-            // Japanese sets: the English name too ("アビスアイ" + "Abyss Eye")
-            nameEn: ASIAN_LANGUAGES.has(language) ? jaSetNames[set.id] || "" : "",
-            date: dates[language]?.[set.id] || "",
-            // Code printed on cards: "MEW" (English), the set id for Japanese ("SV2a")
-            abbr: dates.abbr?.[language]?.[set.id] || "",
-            order: index,
-            official: set.cardCount?.official,
-          },
-        ]),
+        list
+          .filter((set) => !pocketSets[language].has(set.id))
+          .map((set, index) => [
+            set.id,
+            {
+              id: set.id,
+              lang: language,
+              name: set.name,
+              // Japanese sets: the English name too ("アビスアイ" + "Abyss Eye")
+              nameEn: ASIAN_LANGUAGES.has(language) ? jaSetNames[set.id] || "" : "",
+              date: dates[language]?.[set.id] || "",
+              // Code printed on cards: "MEW" (English), the set id for Japanese ("SV2a")
+              abbr: dates.abbr?.[language]?.[set.id] || "",
+              order: index,
+              official: set.cardCount?.official,
+            },
+          ]),
       );
     })
     .catch((error) => {
@@ -2588,7 +2681,7 @@ async function runSearch() {
     result.value.forEach((card) => {
       const full = { ...card, lang: language };
       const key = cardKey(full);
-      if (seen.has(key)) return;
+      if (seen.has(key) || isPocketCard(full)) return;
       if (byDex && query && !matchesSuffixes(full, query)) return;
       if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
       if (cardNumber && !matchesCardNumber(full, cardNumber)) return;
@@ -2767,7 +2860,7 @@ const countLabel = (count) =>
 
 // e.g. "3 / 10 collected", or "No cards yet"
 function collectedLabel(binder) {
-  const total = Object.keys(binder.cards).length;
+  const total = cardList(binder).length;
   return total
     ? `${isBinderComplete(binder) ? "★ " : ""}${ownedCount(binder).toLocaleString()} / ${total.toLocaleString()} collected`
     : "No cards yet";
@@ -2777,7 +2870,7 @@ function collectedLabel(binder) {
 
 const COLLECTION_SORT_KEY = "collectionSortV1";
 const progress = (binder) => {
-  const total = Object.keys(binder.cards).length;
+  const total = cardList(binder).length;
   return total ? ownedCount(binder) / total : -1;
 };
 
@@ -2786,7 +2879,7 @@ const COLLECTION_SORTS = {
   oldest: { label: "Oldest first", compare: (a, b) => (a.createdAt || "").localeCompare(b.createdAt || "") },
   nameAsc: { label: "Name A → Z", compare: (a, b) => collator.compare(a.name, b.name) },
   nameDesc: { label: "Name Z → A", compare: (a, b) => collator.compare(b.name, a.name) },
-  most: { label: "Most cards", compare: (a, b) => Object.keys(b.cards).length - Object.keys(a.cards).length },
+  most: { label: "Most cards", compare: (a, b) => cardList(b).length - cardList(a).length },
   progress: { label: "Most collected (%)", compare: (a, b) => progress(b) - progress(a) },
   collections: { label: "Collections first", compare: (a, b) => Number(isSlotBinder(a)) - Number(isSlotBinder(b)) },
   binders: { label: "Binders first", compare: (a, b) => Number(isSlotBinder(b)) - Number(isSlotBinder(a)) },
@@ -2813,7 +2906,7 @@ function renderCollection() {
   $("collectionSort").classList.toggle("active", collectionSort !== "oldest");
 
   // Ties keep the order they were made in
-  const sorted = [...binders].sort(
+  const sorted = topLevelBinders().sort(
     (a, b) => COLLECTION_SORTS[collectionSort].compare(a, b) || binders.indexOf(a) - binders.indexOf(b),
   );
 
@@ -2837,16 +2930,84 @@ function renderCollection() {
     kind.textContent = isSlotBinder(binder)
       ? `Binder · ${LAYOUTS.find(([value]) => value === binder.layout)?.[1] || binder.layout} · ` +
         `${binder.pages.length} ${binder.pages.length === 1 ? "page" : "pages"}`
-      : "Collection";
+      : isTomodachi(binder)
+        ? `Tomodachi · ${peopleLabel(peopleOf(binder).length)}`
+        : "Collection";
 
     tile.append(createCover(binder), name, kind, count);
     tile.addEventListener("click", () => openBinder(binder));
     binderGrid.appendChild(tile);
   });
 
-  collectionMessage.textContent = binders.length
+  collectionMessage.textContent = sorted.length
     ? ""
-    : "Nothing here yet. Make a collection (a list) or a binder (pages with pockets).";
+    : "Nothing here yet. Make a collection (a list), a binder (pages with pockets) or a Tomodachi collection (cards for your friends).";
+}
+
+const peopleLabel = (count) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
+
+// ---------- Tomodachi collection: a list of people ----------
+// Each person has the cards meant for them, with their own progress (like a
+// set). Tap a person to see their cards: that's a normal collection page.
+
+let openTomodachiId = null;
+
+const currentTomodachi = () =>
+  binders.find((binder) => binder.id === openTomodachiId && isTomodachi(binder));
+
+function renderTomodachi() {
+  const group = currentTomodachi();
+  if (!group) {
+    showView("collection");
+    return;
+  }
+
+  $("tomodachiTitle").textContent = group.name;
+  $("tomodachiHeadCover").replaceChildren(createCover(group, "small"));
+  $("tomodachiCount").textContent = collectedLabel(group);
+  $("tomodachiCount").classList.toggle("complete", isBinderComplete(group));
+
+  const people = peopleOf(group);
+  $("tomodachiInfo").textContent = people.length ? peopleLabel(people.length) : "";
+
+  const list = $("peopleList");
+  list.replaceChildren(
+    ...people.map((person) => {
+      const cards = Object.values(person.cards);
+      const owned = cards.filter((card) => card.owned).length;
+      const complete = isBinderComplete(person);
+
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "person-row";
+      row.classList.toggle("complete", complete);
+
+      const name = document.createElement("span");
+      name.className = "person-name";
+      name.textContent = person.name;
+
+      const count = document.createElement("span");
+      count.className = "person-count";
+      count.textContent = cards.length
+        ? `${complete ? "★ " : ""}${owned.toLocaleString()} / ${cards.length.toLocaleString()}`
+        : "No cards yet";
+
+      // Progress bar, gold when everything is collected (like a complete set)
+      const bar = document.createElement("span");
+      bar.className = "person-bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${cards.length ? (owned / cards.length) * 100 : 0}%`;
+      bar.appendChild(fill);
+
+      row.append(createPersonAvatar(person), name, count, bar);
+      row.addEventListener("click", () => openBinder(person));
+      return row;
+    }),
+  );
+
+  $("tomodachiMessage").textContent = people.length
+    ? ""
+    : "No one here yet. Add a person, then give them cards from Home (Add to collection).";
 }
 
 // ---------- One binder ----------
@@ -2863,6 +3024,13 @@ const binderMessage = $("binderMessage");
 const binderHeadCover = $("binderHeadCover");
 
 function openBinder(binder) {
+  if (isTomodachi(binder)) {
+    openTomodachiId = binder.id;
+    scrollPositions.tomodachi = 0;
+    showView("tomodachi");
+    return;
+  }
+  if (isPerson(binder)) openTomodachiId = binder.group;
   openBinderId = binder.id;
   scrollPositions.binder = 0;
   showView("binder");
@@ -2898,11 +3066,12 @@ function renderBinder() {
   const binder = currentBinder();
 
   if (!binder) {
-    showView("collection");
+    showView(currentTomodachi() ? "tomodachi" : "collection");
     return;
   }
 
   binderTitle.textContent = binder.name;
+  $("binderBack").setAttribute("aria-label", isPerson(binder) ? "Back to the people" : "Back to collection");
   binderHeadCover.replaceChildren(createCover(binder, "small"));
   views.binder.classList.toggle("slot-binder", isSlotBinder(binder));
   updateFilterBadges();
@@ -3462,7 +3631,7 @@ async function runSlotSearch() {
     const byDex = DEX_LANGUAGES.has(language) && request.dexIds.length && request.query && !hasJapanese(request.query);
     result.value.forEach((card) => {
       const full = { ...card, lang: language };
-      if (seen.has(cardKey(full))) return;
+      if (seen.has(cardKey(full)) || isPocketCard(full)) return;
       if (byDex && !matchesSuffixes(full, request.query)) return;
       if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
       if (cardNumber && !matchesCardNumber(full, cardNumber)) return;
@@ -3646,7 +3815,7 @@ function binderSetStats(binder) {
 }
 
 const isBinderComplete = (binder) => {
-  const cards = Object.values(binder.cards);
+  const cards = cardList(binder);
   return cards.length > 0 && cards.every((card) => card.owned);
 };
 
@@ -4088,12 +4257,33 @@ async function addSelectionTo(binder) {
 }
 
 // Search adds cards to collections only. Binders are filled from their own
-// page (tap an empty pocket), so they aren't offered here.
-const pickerTargets = () => binders.filter((binder) => !isSlotBinder(binder));
+// page (tap an empty pocket), so they aren't offered here. Tomodachi
+// collections show their people underneath their name.
+const pickerTargets = () => binders.filter((binder) => !isSlotBinder(binder) && !isTomodachi(binder));
+
+// Before each Tomodachi collection's people: its name as a small heading
+function pickerHeading(binder, index, targets) {
+  if (!isPerson(binder) || targets[index - 1]?.group === binder.group) return null;
+  const group = binders.find((item) => item.id === binder.group);
+  const heading = document.createElement("div");
+  heading.className = "picker-heading";
+  heading.textContent = group ? `${group.name} · Tomodachi` : "Tomodachi";
+  return heading;
+}
+
+// Plain collections first, then each Tomodachi collection's people together
+function pickerOrder() {
+  const targets = pickerTargets();
+  const groups = binders.filter(isTomodachi);
+  return [
+    ...targets.filter((binder) => !isPerson(binder)),
+    ...groups.flatMap((group) => targets.filter((binder) => binder.group === group.id)),
+  ];
+}
 
 function renderPicker() {
   pickerList.replaceChildren();
-  const targets = pickerTargets();
+  const targets = pickerOrder();
 
   if (!targets.length) {
     const empty = document.createElement("p");
@@ -4106,7 +4296,9 @@ function renderPicker() {
   }
 
   if (pickerCards) {
-    targets.forEach((binder) => {
+    targets.forEach((binder, index) => {
+      const heading = pickerHeading(binder, index, targets);
+      if (heading) pickerList.appendChild(heading);
       const item = document.createElement("button");
       item.type = "button";
       item.className = "picker-item";
@@ -4131,7 +4323,9 @@ function renderPicker() {
 
   const key = cardKey(pickerCard);
 
-  targets.forEach((binder) => {
+  targets.forEach((binder, index) => {
+    const heading = pickerHeading(binder, index, targets);
+    if (heading) pickerList.appendChild(heading);
     const inBinder = hasCard(binder, pickerCard);
     const slots = isSlotBinder(binder);
 
@@ -4257,7 +4451,10 @@ function refreshEditor() {
   $("layoutNote").hidden = !editor.binder;
 }
 
-// kind: "collection" or "binder" (for a new one).
+const KIND_NAMES = { collection: "collection", binder: "binder", tomodachi: "Tomodachi collection" };
+const DEFAULT_ICONS = { binder: "menu_book", tomodachi: "favorite" };
+
+// kind: "collection", "binder" or "tomodachi" (for a new one).
 // onSaved(binder) runs after a new one is created.
 function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
   editor.binder = binder;
@@ -4266,9 +4463,9 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
   editor.layout = binder?.layout || "3x3";
   editor.color =
     binder?.color || DEFAULT_COLORS[binders.length % DEFAULT_COLORS.length];
-  editor.icon = binder?.icon || (editor.kind === "binder" ? "menu_book" : BINDER_ICONS[0]);
+  editor.icon = binder?.icon || DEFAULT_ICONS[editor.kind] || BINDER_ICONS[0];
 
-  const what = editor.kind === "binder" ? "binder" : "collection";
+  const what = KIND_NAMES[editor.kind] || "collection";
   $("binderDialogTitle").textContent = binder ? `Edit ${what}` : `New ${what}`;
   binderNameInput.value = binder?.name || "";
   deleteBinderButton.hidden = !binder;
@@ -4315,9 +4512,11 @@ deleteBinderButton.addEventListener("click", async () => {
   const { binder } = editor;
   if (!binder) return;
 
-  const count = Object.keys(binder.cards).length;
-  const question = count
-    ? `Delete "${binder.name}" and the ${countLabel(count)} in it?`
+  const count = cardList(binder).length;
+  const people = isTomodachi(binder) ? peopleOf(binder).length : 0;
+  const inside = [people ? peopleLabel(people) : "", count ? countLabel(count) : ""].filter(Boolean);
+  const question = inside.length
+    ? `Delete "${binder.name}" and the ${inside.join(" and ")} in it?`
     : `Delete "${binder.name}"?`;
 
   if (!confirm(question)) return;
@@ -4329,11 +4528,114 @@ deleteBinderButton.addEventListener("click", async () => {
   if (!ok) return;
 
   binderDialog.close();
-  if (currentView === "binder") {
+  if (currentView === "binder" || currentView === "tomodachi") {
     showView("collection");
   } else {
     renderCurrentView();
   }
+});
+
+// ---------- Person editor (Tomodachi collections) ----------
+// A name and a picture. Without a picture the first letter of the name is
+// shown instead, on the person's own colour.
+
+const personDialog = $("personDialog");
+const personNameInput = $("personName");
+
+const personEditor = {
+  group: null, // the Tomodachi collection
+  person: null, // null = a new person
+  photo: "",
+  color: DEFAULT_COLORS[0],
+};
+
+function refreshPersonEditor() {
+  const preview = { name: personNameInput.value, photo: personEditor.photo, color: personEditor.color };
+  $("personPreview").replaceChildren(createPersonAvatar(preview, "large"));
+  $("personPhotoRemove").hidden = !personEditor.photo;
+  $("personPhotoBadge").textContent = personEditor.photo ? "Change" : "Photo";
+}
+
+function openPersonEditor(group, person = null) {
+  personEditor.group = group;
+  personEditor.person = person;
+  personEditor.photo = person?.photo || "";
+  // New people get clearly different colours (7 steps apart in the colour list)
+  personEditor.color = person?.color || DEFAULT_COLORS[(peopleOf(group).length * 7) % DEFAULT_COLORS.length];
+
+  $("personDialogTitle").textContent = person ? "Edit person" : "New person";
+  personNameInput.value = person?.name || "";
+  $("deletePerson").hidden = !person;
+
+  refreshPersonEditor();
+  personDialog.showModal();
+}
+
+personNameInput.addEventListener("input", refreshPersonEditor);
+$("personPhotoButton").addEventListener("click", () => $("personPhotoInput").click());
+$("personPhotoInput").addEventListener("change", () => {
+  const file = $("personPhotoInput").files?.[0];
+  $("personPhotoInput").value = ""; // lets the same file be picked again
+  if (!file) return;
+
+  // Same crop dialog as the profile picture, saved small inside the person
+  openCropper(file, {
+    size: PERSON_PHOTO_SIZE,
+    onSave: (blob) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        personEditor.photo = String(reader.result);
+        refreshPersonEditor();
+      };
+      reader.onerror = () => showToast("Could not read that picture.");
+      reader.readAsDataURL(blob);
+    },
+  });
+});
+$("personPhotoRemove").addEventListener("click", () => {
+  personEditor.photo = "";
+  refreshPersonEditor();
+});
+$("cancelPerson").addEventListener("click", () => personDialog.close());
+
+$("personForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = personNameInput.value.trim();
+  if (!name) {
+    personNameInput.focus();
+    return;
+  }
+
+  const { group, person, photo, color } = personEditor;
+  const ok = await attempt(
+    () =>
+      person
+        ? updatePerson(person, { name, photo })
+        : createBinder({ kind: "person", name, color, group: group.id, photo }),
+    "Could not save the person. Try again.",
+  );
+  if (!ok) return;
+
+  personDialog.close();
+  renderCurrentView();
+});
+
+$("deletePerson").addEventListener("click", async () => {
+  const { person } = personEditor;
+  if (!person) return;
+
+  const count = Object.keys(person.cards).length;
+  const question = count
+    ? `Remove ${person.name} and the ${countLabel(count)} meant for them?`
+    : `Remove ${person.name}?`;
+  if (!confirm(question)) return;
+
+  const ok = await attempt(() => deleteBinder(person), "Could not remove the person.");
+  if (!ok) return;
+
+  personDialog.close();
+  if (currentView === "binder") showView("tomodachi");
+  else renderCurrentView();
 });
 
 // ---------- Profile ----------
@@ -4374,6 +4676,7 @@ function renderProfile() {
 }
 
 function renderSettings() {
+  renderVersionHistory();
   usernameForm.hidden = !user;
   $("passwordForm").hidden = !user;
   $("settingsMessage").hidden = Boolean(user);
@@ -4648,7 +4951,8 @@ const cropArea = $("cropArea");
 const cropImage = $("cropImage");
 const cropZoom = $("cropZoom");
 
-const AVATAR_SIZE = 384; // px of the saved picture
+const AVATAR_SIZE = 384; // px of the saved profile picture
+const PERSON_PHOTO_SIZE = 192; // px of a person's picture (kept inside the person)
 
 const crop = {
   url: "",
@@ -4659,6 +4963,7 @@ const crop = {
   y: 0,
   pointers: new Map(),
   pinch: null, // { distance, zoom } at the start of a pinch
+  target: {}, // { size, onSave(blob) }: the profile picture when empty
 };
 
 const cropScale = () => crop.base * crop.zoom;
@@ -4690,7 +4995,9 @@ function zoomCropTo(zoom, px = crop.size / 2, py = crop.size / 2) {
   drawCrop();
 }
 
-function openCropper(file) {
+// target: { size, onSave(blob) } for other pictures than the profile picture
+function openCropper(file, target = {}) {
+  crop.target = target;
   if (crop.url) URL.revokeObjectURL(crop.url);
   crop.url = URL.createObjectURL(file);
 
@@ -4785,9 +5092,10 @@ cropDialog.addEventListener("close", () => {
 $("cropSave").addEventListener("click", () => {
   // The part of the photo inside the window, in photo pixels
   const scale = cropScale();
+  const { size = AVATAR_SIZE, onSave = saveAvatar } = crop.target;
   const canvas = document.createElement("canvas");
-  canvas.width = AVATAR_SIZE;
-  canvas.height = AVATAR_SIZE;
+  canvas.width = size;
+  canvas.height = size;
 
   canvas
     .getContext("2d")
@@ -4799,15 +5107,15 @@ $("cropSave").addEventListener("click", () => {
       crop.size / scale,
       0,
       0,
-      AVATAR_SIZE,
-      AVATAR_SIZE,
+      size,
+      size,
     );
 
   canvas.toBlob(
     (blob) => {
       cropDialog.close();
       if (blob) {
-        saveAvatar(blob);
+        onSave(blob);
       } else {
         showToast("Could not read that picture.");
       }
@@ -4868,22 +5176,227 @@ async function setUser(newUser) {
   renderCurrentView();
 }
 
+// ---------- Scan: take a picture of a card ----------
+// The camera fills a frame with a card-shaped outline; the shutter keeps
+// what's inside the outline. What happens with the picture comes in a later
+// update; for now it's only shown. Without camera access (or a browser that
+// can't show the camera on the page) the phone's own camera app is used.
+
+const scanVideo = $("scanVideo");
+const scan = {
+  stream: null,
+  starting: null, // the camera request while it runs
+  photoUrl: "", // the picture taken (object URL), shown instead of the camera
+  photo: null, // its Blob, for what scanning will do later
+};
+
+function setScanState({ live = false, photo = false, message = "", fallback = false }) {
+  scanVideo.hidden = !live;
+  $("scanFrame").hidden = photo;
+  $("scanPhoto").hidden = !photo;
+  $("scanMessage").textContent = message;
+  $("scanMessage").hidden = !message;
+  $("scanShutter").hidden = photo || !live;
+  $("scanRetake").hidden = !photo;
+  $("scanFileButton").hidden = photo || !fallback;
+}
+
+async function startScan() {
+  if (scan.photo) {
+    setScanState({ photo: true });
+    return;
+  }
+  if (scan.stream) {
+    setScanState({ live: true });
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setScanState({ message: "This browser can't show the camera here. Take a photo instead.", fallback: true });
+    return;
+  }
+  if (scan.starting) return;
+
+  setScanState({ message: "Starting the camera…" });
+  scan.starting = navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: false,
+  });
+
+  try {
+    const stream = await scan.starting;
+    // Left Scan (or took a photo another way) while the camera was starting
+    if (currentView !== "scan" || document.hidden || scan.photo) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    scan.stream = stream;
+    scanVideo.srcObject = stream;
+    await scanVideo.play().catch(() => {});
+    setScanState({ live: true });
+  } catch (error) {
+    console.error("Camera:", error);
+    const denied = error?.name === "NotAllowedError";
+    setScanState({
+      message: denied
+        ? "traq isn't allowed to use the camera. Allow it in your browser's settings, or take a photo instead."
+        : "Could not start the camera. Take a photo instead.",
+      fallback: true,
+    });
+  } finally {
+    scan.starting = null;
+  }
+}
+
+function stopCamera() {
+  scan.stream?.getTracks().forEach((track) => track.stop());
+  scan.stream = null;
+  scanVideo.srcObject = null;
+}
+
+function showScanPhoto(blob) {
+  if (scan.photoUrl) URL.revokeObjectURL(scan.photoUrl);
+  scan.photo = blob;
+  scan.photoUrl = URL.createObjectURL(blob);
+  $("scanPhoto").src = scan.photoUrl;
+  stopCamera();
+  setScanState({ photo: true });
+}
+
+// Keeps the part of the camera picture inside the card outline
+function takeScanPhoto() {
+  const { videoWidth, videoHeight } = scanVideo;
+  if (!videoWidth || !videoHeight) return;
+
+  // The video covers the stage (object-fit: cover): from stage to video pixels
+  const stage = $("scanStage").getBoundingClientRect();
+  const frame = $("scanFrame").getBoundingClientRect();
+  const scale = Math.max(stage.width / videoWidth, stage.height / videoHeight);
+  const offsetX = (stage.width - videoWidth * scale) / 2;
+  const offsetY = (stage.height - videoHeight * scale) / 2;
+
+  const sx = Math.max(0, (frame.left - stage.left - offsetX) / scale);
+  const sy = Math.max(0, (frame.top - stage.top - offsetY) / scale);
+  const sw = Math.min(videoWidth - sx, frame.width / scale);
+  const sh = Math.min(videoHeight - sy, frame.height / scale);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(sw);
+  canvas.height = Math.round(sh);
+  canvas.getContext("2d").drawImage(scanVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+  navigator.vibrate?.(20);
+  $("scanStage").classList.add("flash");
+  setTimeout(() => $("scanStage").classList.remove("flash"), 250);
+
+  canvas.toBlob(
+    (blob) => (blob ? showScanPhoto(blob) : showToast("Could not take the picture.")),
+    "image/jpeg",
+    0.9,
+  );
+}
+
+$("scanShutter").addEventListener("click", takeScanPhoto);
+$("scanRetake").addEventListener("click", () => {
+  if (scan.photoUrl) URL.revokeObjectURL(scan.photoUrl);
+  scan.photo = null;
+  scan.photoUrl = "";
+  $("scanPhoto").removeAttribute("src");
+  startScan();
+});
+$("scanFileButton").addEventListener("click", () => $("scanFile").click());
+$("scanFile").addEventListener("change", () => {
+  const file = $("scanFile").files?.[0];
+  $("scanFile").value = "";
+  if (file) showScanPhoto(file);
+});
+
+// The camera goes off while the app is in the background
+document.addEventListener("visibilitychange", () => {
+  if (currentView !== "scan") return;
+  if (document.hidden) stopCamera();
+  else startScan();
+});
+
+// ---------- Version history (Settings) ----------
+// data/changelog.json: [{ version, date, changes: [...] }], newest first.
+// scripts/release.ps1 adds each new version to it.
+
+let changelogRequest = null;
+
+function createVersionEntry(entry, latest) {
+  const item = document.createElement("div");
+  item.className = "version-entry";
+
+  const head = document.createElement("div");
+  head.className = "version-head";
+
+  const name = document.createElement("span");
+  name.className = "version-name";
+  name.textContent = entry.version === "unreleased" ? "Coming next" : entry.version;
+  head.appendChild(name);
+
+  if (latest) {
+    const badge = document.createElement("span");
+    badge.className = "version-latest";
+    badge.textContent = "Latest";
+    head.appendChild(badge);
+  }
+
+  const date = document.createElement("span");
+  date.className = "muted version-date";
+  date.textContent = entry.date
+    ? new Date(`${entry.date}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    : "";
+  head.appendChild(date);
+
+  const changes = document.createElement("ul");
+  changes.className = "version-changes";
+  (entry.changes?.length ? entry.changes : ["Small fixes"]).forEach((text) => {
+    const line = document.createElement("li");
+    line.textContent = text;
+    changes.appendChild(line);
+  });
+
+  item.append(head, changes);
+  return item;
+}
+
+function renderVersionHistory() {
+  changelogRequest ||= fetch("./data/changelog.json", { cache: "no-cache" })
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+    .then((entries) => {
+      const firstReleased = entries.findIndex((entry) => entry.version !== "unreleased");
+      $("versionList").replaceChildren(
+        ...entries.map((entry, index) => createVersionEntry(entry, index === firstReleased)),
+      );
+    })
+    .catch((error) => {
+      console.error("Could not load the version history:", error);
+      $("versionList").textContent = "Could not load the version history.";
+      changelogRequest = null; // try again next time
+    });
+}
+
 // ---------- Tabs / views ----------
 
 const scrollPositions = {
   home: 0,
   collection: 0,
+  tomodachi: 0,
   binder: 0,
+  scan: 0,
   profile: 0,
   settings: 0,
 };
 let currentView = "home";
 let lastMainView = "home"; // where Profile's back button returns to
-const tabLastView = { home: "home", collection: "collection", profile: "profile" };
+const tabLastView = { home: "home", collection: "collection", scan: "scan", profile: "profile" };
 
 function renderCurrentView() {
   if (currentView === "collection") renderCollection();
+  if (currentView === "tomodachi") renderTomodachi();
   if (currentView === "binder") renderBinder();
+  if (currentView === "scan") startScan();
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }
@@ -4892,6 +5405,7 @@ function showView(name) {
   if (name === currentView) return;
 
   if (selection.place) setSelecting(null); // selecting is per page
+  if (currentView === "scan") stopCamera(); // the camera is only on while you're on Scan
 
   scrollPositions[currentView] = window.scrollY;
   if (tabOfView[currentView] !== "profile") lastMainView = currentView;
@@ -5110,17 +5624,37 @@ $("detailAdd").addEventListener("click", () => {
   if (detailCard) openPicker(detailCard);
 });
 
-// + New: a collection (a list) or a binder (pages with pockets)
+// + New: a collection (a list), a binder (pages with pockets) or a Tomodachi
+// collection (people, each with the cards meant for them)
 $("newBinder").addEventListener("click", () => {
   openCardMenu($("newBinder"), [
     { label: "New collection", action: () => openBinderEditor(null, null, "collection") },
     { label: "New binder", action: () => openBinderEditor(null, null, "binder") },
+    { label: "New Tomodachi collection", action: () => openBinderEditor(null, null, "tomodachi") },
   ]);
 });
-$("binderBack").addEventListener("click", () => showView("collection"));
+// A person's cards go back to their Tomodachi collection
+$("binderBack").addEventListener("click", () =>
+  showView(isPerson(currentBinder()) && currentTomodachi() ? "tomodachi" : "collection"),
+);
 $("editBinder").addEventListener("click", () => {
   const binder = currentBinder();
-  if (binder) openBinderEditor(binder);
+  if (!binder) return;
+  if (isPerson(binder)) {
+    const group = binders.find((item) => item.id === binder.group);
+    if (group) openPersonEditor(group, binder);
+  } else {
+    openBinderEditor(binder);
+  }
+});
+$("tomodachiBack").addEventListener("click", () => showView("collection"));
+$("editTomodachi").addEventListener("click", () => {
+  const group = currentTomodachi();
+  if (group) openBinderEditor(group);
+});
+$("addPerson").addEventListener("click", () => {
+  const group = currentTomodachi();
+  if (group) openPersonEditor(group);
 });
 $("cancelBinder").addEventListener("click", () => binderDialog.close());
 
