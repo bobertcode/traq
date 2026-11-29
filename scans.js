@@ -1586,15 +1586,18 @@ const formatShare = (value) => value.toFixed(2);
 
 // ---------- Centering colours ----------
 // By the bigger side of a split (52.3 / 47.7 counts as 52.3), rounded:
-// up to 51 gold, 52-53 glowing purple, 54-55 green, worse than 55 / 45 grey
+// up to 51 gold (glowing, with a sparkle), 52-53 glowing purple, 54-55 blue,
+// worse than 55 / 45 grey
 function centeringGrade(share) {
   const bigger = Math.max(share, 100 - share);
   if (bigger < 51.5) return "gold";
   if (bigger < 53.5) return "purple";
-  if (bigger < 55.5) return "green";
+  if (bigger < 55.5) return "blue";
   return "grey";
 }
-const GRADE_ORDER = ["gold", "purple", "green", "grey"];
+const GRADE_ORDER = ["gold", "purple", "blue", "grey"];
+// The same colours as in style.css (.grade-*), for pictures drawn on a canvas
+const GRADE_COLOURS = { gold: "#f5c542", purple: "#c084fc", blue: "#60a5fa", grey: "#9ca3af" };
 const worseGrade = (...grades) => grades.reduce((worst, grade) => (GRADE_ORDER.indexOf(grade) > GRADE_ORDER.indexOf(worst) ? grade : worst));
 // One side's colour: its worse direction (left/right or top/bottom)
 function sideGrade(side) {
@@ -1917,20 +1920,31 @@ function renderReportCard(report) {
   text.append(...[name, english, meta].filter(Boolean));
   box.append(picture, text);
 
-  // Changing or removing the card: in Edit
-  if (editing) {
-    const buttons = document.createElement("div");
-    buttons.className = "report-card-buttons";
-    const change = Object.assign(document.createElement("button"), { type: "button", className: "pill-button", textContent: "Change" });
-    change.addEventListener("click", () => linkScanToCard(report));
-    const remove = Object.assign(document.createElement("button"), { type: "button", className: "pill-button", textContent: "Remove" });
-    remove.addEventListener("click", () => {
-      report.card = null;
-      renderScanReport();
-    });
-    buttons.append(change, remove);
-    box.appendChild(buttons);
-  }
+  // Changing or removing the card: the ⋯ menu on it (saved right away; in
+  // Edit with the other changes)
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "tool-button report-card-more";
+  more.setAttribute("aria-label", "Change or remove the card");
+  more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>';
+  more.addEventListener("click", () =>
+    openCardMenu(more, [
+      { label: "Change card", action: () => linkScanToCard(report) },
+      {
+        label: "Remove card",
+        danger: true,
+        action: async () => {
+          report.card = null;
+          if (!editing) {
+            const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
+            if (!ok) report.card = card;
+          }
+          renderScanReport();
+        },
+      },
+    ]),
+  );
+  box.appendChild(more);
 }
 
 // ---------- Centering at a glance: front and back as small cards ----------
@@ -2081,8 +2095,26 @@ function createReportSide(report, sideName) {
     className: "pill-button",
     textContent: "Save photo",
   });
-  save.hidden = !side.original;
-  save.addEventListener("click", () => shareScanPhoto(side.original, `traq-scan-${sideName}.jpg`));
+  save.addEventListener("click", () => {
+    // Drawn while the menu is open, so the share sheet can open right away
+    // when it's picked (iOS only allows it straight after a tap)
+    const numbered = sidePictureWithNumbers(side);
+    numbered.catch(() => {});
+    openCardMenu(save, [
+      { heading: `Save the ${sideName}` },
+      side.original && { label: "Original photo", action: () => shareScanPhoto(side.original, `traq-${sideName}-photo.jpg`) },
+      {
+        label: "With lines and numbers",
+        action: async () => {
+          try {
+            shareScanPhoto(await numbered, `traq-${sideName}-centering.jpg`);
+          } catch (error) {
+            showToast(withReason("Could not make the picture.", error));
+          }
+        },
+      },
+    ].filter(Boolean));
+  });
 
   const actions = document.createElement("div");
   actions.className = "report-actions";
@@ -2206,10 +2238,15 @@ async function shareScanPhoto(blob, name) {
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
+      return;
     } catch (error) {
-      if (error?.name !== "AbortError") showToast(withReason("Could not share the photo.", error));
+      if (error?.name === "AbortError") return;
+      if (error?.name !== "NotAllowedError") {
+        showToast(withReason("Could not share the photo.", error));
+        return;
+      }
+      // Not allowed (too long after the tap): download it instead
     }
-    return;
   }
   const link = document.createElement("a");
   link.href = urlFor(blob);
@@ -2328,12 +2365,84 @@ function drawLines(svg, side, editable) {
     element.textContent = text;
     svg.appendChild(element);
   };
+  centeringLabels(side).forEach(({ text, x, y, anchor, grade }) => label(text, x, y, anchor, grade));
+}
+
+// The 4 numbers on the picture: inside the card next to each border (in the
+// picture's pixels), in the centering colour of their direction
+function centeringLabels(side) {
+  const { w, h, lines } = side;
+  const unit = Math.min(w, h) / 100;
+  const size = unit * 4.2;
+  const c = centeringOf(lines);
+  const lr = centeringGrade(c.left);
+  const tb = centeringGrade(c.top);
   const middleY = ((lines.iT + lines.iB) / 2) * h;
   const middleX = ((lines.iL + lines.iR) / 2) * w;
-  label(`${formatShare(c.left)}%`, lines.iL * w + unit * 1.5, middleY, "start", lr);
-  label(`${formatShare(c.right)}%`, lines.iR * w - unit * 1.5, middleY + size * 1.4, "end", lr);
-  label(`${formatShare(c.top)}%`, middleX, lines.iT * h + size * 1.2, "middle", tb);
-  label(`${formatShare(c.bottom)}%`, middleX, lines.iB * h - unit * 1.5, "middle", tb);
+  return [
+    { text: `${formatShare(c.left)}%`, x: lines.iL * w + unit * 1.5, y: middleY, anchor: "start", grade: lr },
+    { text: `${formatShare(c.right)}%`, x: lines.iR * w - unit * 1.5, y: middleY + size * 1.4, anchor: "end", grade: lr },
+    { text: `${formatShare(c.top)}%`, x: middleX, y: lines.iT * h + size * 1.2, anchor: "middle", grade: tb },
+    { text: `${formatShare(c.bottom)}%`, x: middleX, y: lines.iB * h - unit * 1.5, anchor: "middle", grade: tb },
+  ];
+}
+
+// The straightened photo with its lines and numbers drawn on, as a JPEG
+async function sidePictureWithNumbers(side) {
+  const image = await blobToImage(side.image);
+  const { w, h, lines } = side;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  g.drawImage(image, 0, 0, w, h);
+  const unit = Math.min(w, h) / 100;
+
+  LINE_KEYS.forEach((key) => {
+    const vertical = key.endsWith("L") || key.endsWith("R");
+    const at = lines[key] * (vertical ? w : h);
+    const line = () => {
+      g.beginPath();
+      if (vertical) {
+        g.moveTo(at, 0);
+        g.lineTo(at, h);
+      } else {
+        g.moveTo(0, at);
+        g.lineTo(w, at);
+      }
+      g.stroke();
+    };
+    g.setLineDash([]);
+    g.strokeStyle = "rgba(0, 0, 0, 0.55)";
+    g.lineWidth = unit * 0.5;
+    line();
+    g.setLineDash([unit * 1.1, unit * 0.8]);
+    g.strokeStyle = key.startsWith("o") ? "#ffffff" : "#22c55e";
+    g.lineWidth = unit * 0.25;
+    line();
+  });
+
+  const size = unit * 4.2;
+  g.setLineDash([]);
+  g.font = `700 ${size}px system-ui, -apple-system, sans-serif`;
+  g.textBaseline = "alphabetic";
+  g.lineJoin = "round";
+  centeringLabels(side).forEach(({ text, x, y, anchor, grade }) => {
+    g.textAlign = anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";
+    g.lineWidth = size * 0.22;
+    g.strokeStyle = "rgba(0, 0, 0, 0.8)";
+    g.strokeText(text, x, y);
+    // Gold glows, like in the app
+    if (grade === "gold") {
+      g.shadowColor = "rgba(245, 197, 66, 0.9)";
+      g.shadowBlur = size * 0.6;
+    }
+    g.fillStyle = GRADE_COLOURS[grade];
+    g.fillText(text, x, y);
+    g.shadowBlur = 0;
+    g.shadowColor = "transparent";
+  });
+  return canvasToBlob(canvas, 0.92);
 }
 
 function fillNumbers(box, side) {

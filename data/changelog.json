@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.052",
+    "date": "2026-11-29",
+    "changes": [
+      "Gold centering numbers glow and have a tiny twinkling sparkle (Scans and reports)",
+      "54-55 is now blue instead of green",
+      "Linked card: a menu on the card to change or remove it, no Edit needed",
+      "Save photo: the original photo or the picture with its lines and numbers, for the front or the back\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.051",
     "date": "2026-11-29",
     "changes": [
