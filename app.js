@@ -1797,8 +1797,20 @@ const emptyFilters = () => ({
   sets: [], // "<language>/<set id>"
   rarities: [], // "Special illustration rare", ...
   collected: "all", // all | yes | no (binders only)
-  groupBySet: false, // collections: sets first, with dividers (toggle in the toolbar)
+  groupBySet: false, // collections: false | "asc" (oldest set first) | "desc" (newest first)
 });
+
+// 3-way toggles ("By set", "By type"): off -> ascending -> descending -> off
+const nextGrouping = (value) => (value === "asc" ? "desc" : value === "desc" ? false : "asc");
+
+function showGrouping(button, label, value) {
+  button.setAttribute("aria-pressed", String(Boolean(value)));
+  button.textContent = value ? `${label} ${value === "desc" ? "↓" : "↑"}` : label;
+  button.setAttribute(
+    "aria-label",
+    value ? `${label}, ${value === "desc" ? "descending" : "ascending"}. Tap to change.` : `${label}: off`,
+  );
+}
 
 // Collections sorted by set first (before the "By set" toggle): grouped by
 // set now, with the set taken out of the sort levels
@@ -1806,9 +1818,10 @@ function migrateGroupBySet(filters) {
   Object.entries(filters).forEach(([place, value]) => {
     if (place === "search" || place === "slot" || !value?.sort) return;
     if (value.groupBySet === undefined && value.sort[0]?.field === "set") {
-      value.groupBySet = true;
+      value.groupBySet = value.sort[0].dir === "desc" ? "desc" : "asc";
       value.sort = value.sort.slice(1);
     }
+    if (value.groupBySet === true) value.groupBySet = "asc"; // on/off from before
   });
   return filters;
 }
@@ -1909,8 +1922,10 @@ function applyFilters(cards, filters) {
     return true;
   });
 
-  // Grouped by set: the set always comes first, then the sort levels
-  const levels = filters.groupBySet ? [{ field: "set", dir: "asc" }, ...filters.sort] : filters.sort;
+  // Grouped by set: the set (by release date) always comes first, then the sort levels
+  const levels = filters.groupBySet
+    ? [{ field: "set", dir: filters.groupBySet === "desc" ? "desc" : "asc" }, ...filters.sort]
+    : filters.sort;
   if (!levels.length) return shown;
 
   // Sort level 1, then level 2 for ties, and so on; then the default order
@@ -2916,24 +2931,28 @@ const COLLECTION_SORTS = {
   progress: { label: "Most collected (%)", compare: (a, b) => progress(b) - progress(a) },
 };
 
-// Collections, then binders, then Tomobako
-const KIND_RANKS = { collection: 0, binder: 1, tomodachi: 2 };
-function kindRank(binder) {
-  return KIND_RANKS[binder.kind || "collection"] ?? 0;
-}
 
-// Group by type (toggle next to Sort): collections, binders, Tomobako, each
-// with a divider; the chosen sort then orders each group
+// Group by type (toggle next to Sort), each type with a divider; the chosen
+// sort then orders each group. Types in order of their name: ascending =
+// Binders, Collections, Tomobako; descending = the other way round.
+// Tap: ascending -> descending -> off
 const COLLECTION_GROUP_KEY = "collectionGroupV1";
-let collectionGroup = storageGet(COLLECTION_GROUP_KEY) === "on";
+let collectionGroup = (() => {
+  const saved = storageGet(COLLECTION_GROUP_KEY);
+  if (saved === "on") return "asc"; // on/off from before
+  return saved === "asc" || saved === "desc" ? saved : false;
+})();
+
+const kindNameCompare = (a, b) =>
+  collator.compare(KIND_TITLES[a.kind || "collection"], KIND_TITLES[b.kind || "collection"]);
 
 // Sorting by type ("Type", "Collections first", "Binders first") from
 // before became the toggle
 let collectionSort = (() => {
   const saved = storageGet(COLLECTION_SORT_KEY);
   if (["type", "collections", "binders"].includes(saved)) {
-    collectionGroup = true;
-    storageSet(COLLECTION_GROUP_KEY, "on");
+    collectionGroup = "asc";
+    storageSet(COLLECTION_GROUP_KEY, "asc");
     storageSet(COLLECTION_SORT_KEY, "oldest");
     return "oldest";
   }
@@ -2941,8 +2960,8 @@ let collectionSort = (() => {
 })();
 
 $("collectionGroup").addEventListener("click", () => {
-  collectionGroup = !collectionGroup;
-  storageSet(COLLECTION_GROUP_KEY, collectionGroup ? "on" : "off");
+  collectionGroup = nextGrouping(collectionGroup);
+  storageSet(COLLECTION_GROUP_KEY, collectionGroup || "off");
   renderCollection();
 });
 
@@ -2967,17 +2986,17 @@ function renderCollection() {
   // Grouped by type first (when on), then the sort; ties keep the order they were made in
   const sorted = topLevelBinders().sort(
     (a, b) =>
-      (collectionGroup ? kindRank(a) - kindRank(b) : 0) ||
+      (collectionGroup ? kindNameCompare(a, b) * (collectionGroup === "desc" ? -1 : 1) : 0) ||
       COLLECTION_SORTS[collectionSort].compare(a, b) ||
       binders.indexOf(a) - binders.indexOf(b),
   );
-  $("collectionGroup").setAttribute("aria-pressed", String(collectionGroup));
+  showGrouping($("collectionGroup"), "By type", collectionGroup);
   $("collectionInfo").textContent = sorted.length
     ? `${sorted.length.toLocaleString()} ${sorted.length === 1 ? "collection" : "collections"}`
     : "";
 
   // Grouped by type: a divider before each type, like the set dividers
-  const byType = collectionGroup;
+  const byType = Boolean(collectionGroup);
   let lastKind = null;
 
   sorted.forEach((binder) => {
@@ -4113,7 +4132,7 @@ function renderBinderCards() {
 
   // Grouped by set (toggle): a divider where a new set starts
   const bySet = Boolean(filters.groupBySet);
-  $("binderGroup").setAttribute("aria-pressed", String(bySet));
+  showGrouping($("binderGroup"), "By set", filters.groupBySet);
 
   binderCards.classList.remove("pages-mode");
   binderCards.replaceChildren(...renderBinderGrid(binder, bySet, stats));
@@ -6008,11 +6027,12 @@ $("binderFilter").addEventListener("click", () => {
   if (openBinderId) openFilters(openBinderId);
 });
 
-// "By set": the open collection's cards grouped by set, with dividers
+// "By set": the open collection's cards grouped by set, with dividers.
+// Tap: oldest set first -> newest set first -> off
 $("binderGroup").addEventListener("click", () => {
   if (!openBinderId) return;
   const filters = filtersFor(openBinderId);
-  filters.groupBySet = !filters.groupBySet;
+  filters.groupBySet = nextGrouping(filters.groupBySet);
   saveFilters();
   renderBinderCards();
 });

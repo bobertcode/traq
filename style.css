@@ -1236,10 +1236,16 @@ input.crop-zoom {
   margin-top: 8px;
 }
 
-.chips {
+.chips,
+.segmented {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+}
+
+/* Collected: All / Collected / Not collected, with room before Type */
+.segmented {
+  margin-bottom: 14px;
 }
 
 /* Many sets: scroll inside the box */

@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.042",
+    "date": "2026-11-29",
+    "changes": [
+      "By set and By type are 3-way toggles: ascending, descending, off (sets by release date, types by name)",
+      "Sort & filter: more room between the Collected choices"
+    ]
+  },
+  {
     "version": "v0.00.041",
     "date": "2026-11-29",
     "changes": [
