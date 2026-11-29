@@ -5307,11 +5307,10 @@ async function setUser(newUser) {
 // update; for now it's only shown. Without camera access (or a browser that
 // can't show the camera on the page) the phone's own camera app is used.
 //
-// Home-screen apps on iPhones ask for camera access again for every new
-// camera stream. So the stream is asked for once and then only paused
-// (tracks disabled = camera off) when you leave Scan or take a picture, and
-// switched back on when you return. A new one is only needed after iOS ended
-// it (e.g. the app was closed).
+// The camera is switched fully off (no camera-in-use indicator) when you
+// leave Scan, take a picture or the app goes to the background. It's only
+// asked for when you open Scan or tap a button there (Start camera, Retake),
+// never by itself. (Home-screen apps on iPhones ask for access each time.)
 
 const scanVideo = $("scanVideo");
 const scan = {
@@ -5323,7 +5322,7 @@ const scan = {
   photo: null, // its Blob, for what scanning will do later
 };
 
-function setScanState({ live = false, photo = false, message = "", fallback = false }) {
+function setScanState({ live = false, photo = false, message = "", fallback = false, start = false }) {
   scanVideo.hidden = !live;
   $("scanFrame").hidden = photo;
   $("scanPhoto").hidden = !photo;
@@ -5332,6 +5331,7 @@ function setScanState({ live = false, photo = false, message = "", fallback = fa
   $("scanShutter").hidden = photo || !live;
   $("scanRetake").hidden = !photo;
   $("scanFileButton").hidden = photo || !fallback;
+  $("scanStart").hidden = photo || !start;
   $("scanUploadButton").hidden = photo;
   $("scanTorch").hidden = !live || !scan.torchSupported;
   $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
@@ -5358,19 +5358,23 @@ async function setTorch(on) {
   $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
 }
 
-const streamAlive = () =>
-  Boolean(scan.stream?.getVideoTracks().some((track) => track.readyState === "live"));
+// Shows Scan as it is, without asking for the camera
+function renderScan() {
+  if (scan.photo) setScanState({ photo: true });
+  else if (scan.stream) setScanState({ live: true });
+  else if (!scan.starting) setScanState({ message: "The camera is off.", start: true });
+}
 
+// Switches the camera on (asks for access if needed)
 async function startScan() {
   if (scan.photo) {
     setScanState({ photo: true });
     return;
   }
-  if (streamAlive()) {
-    resumeCamera();
+  if (scan.stream) {
+    setScanState({ live: true });
     return;
   }
-  if (scan.stream) stopCamera(); // ended by the phone: ask for a new one
   if (!navigator.mediaDevices?.getUserMedia) {
     setScanState({ message: "This browser can't show the camera here. Take a photo instead.", fallback: true });
     return;
@@ -5402,30 +5406,17 @@ async function startScan() {
     const denied = error?.name === "NotAllowedError";
     setScanState({
       message: denied
-        ? "traq isn't allowed to use the camera. Allow it in your browser's settings, or take a photo instead."
-        : "Could not start the camera. Take a photo instead.",
+        ? "traq isn't allowed to use the camera. Tap Start camera to be asked again, or take a photo instead."
+        : "Could not start the camera. Try again, or take a photo instead.",
       fallback: true,
+      start: true,
     });
   } finally {
     scan.starting = null;
   }
 }
 
-// Camera off, but the stream (and with it the permission) is kept
-function pauseCamera() {
-  if (scan.torch) setTorch(false);
-  scan.stream?.getTracks().forEach((track) => (track.enabled = false));
-  scanVideo.pause();
-}
-
-function resumeCamera() {
-  scan.stream.getTracks().forEach((track) => (track.enabled = true));
-  if (scanVideo.srcObject !== scan.stream) scanVideo.srcObject = scan.stream;
-  scanVideo.play().catch(() => {});
-  setScanState({ live: true });
-}
-
-// Ends the stream for good (the next start asks for the camera again)
+// Camera fully off (the next start asks for it again)
 function stopCamera() {
   scan.stream?.getTracks().forEach((track) => track.stop()); // also turns the flashlight off
   scan.stream = null;
@@ -5438,7 +5429,7 @@ function showScanPhoto(blob) {
   scan.photo = blob;
   scan.photoUrl = URL.createObjectURL(blob);
   $("scanPhoto").src = scan.photoUrl;
-  pauseCamera();
+  stopCamera();
   setScanState({ photo: true });
 }
 
@@ -5498,12 +5489,14 @@ $("scanFile").addEventListener("change", () => {
   if (file) showScanPhoto(file);
 });
 
-// The camera goes off while the app is in the background (paused, so
-// coming back doesn't ask for access again)
+$("scanStart").addEventListener("click", startScan);
+
+// The camera goes off while the app is in the background. Coming back shows
+// "Start camera" instead of asking for access by itself.
 document.addEventListener("visibilitychange", () => {
   if (currentView !== "scan") return;
-  if (document.hidden) pauseCamera();
-  else startScan();
+  if (document.hidden) stopCamera();
+  else renderScan();
 });
 
 // ---------- Left- or right-handed (Settings) ----------
@@ -5615,7 +5608,7 @@ function renderCurrentView() {
   if (currentView === "collection") renderCollection();
   if (currentView === "tomodachi") renderTomodachi();
   if (currentView === "binder") renderBinder();
-  if (currentView === "scan") startScan();
+  if (currentView === "scan") renderScan();
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }
@@ -5624,7 +5617,7 @@ function showView(name) {
   if (name === currentView) return;
 
   if (selection.place) setSelecting(null); // selecting is per page
-  if (currentView === "scan") pauseCamera(); // the camera is only on while you're on Scan
+  if (currentView === "scan") stopCamera(); // the camera is only on while you're on Scan
 
   scrollPositions[currentView] = window.scrollY;
   if (tabOfView[currentView] !== "profile") lastMainView = currentView;
@@ -5652,6 +5645,7 @@ function showView(name) {
   });
 
   renderCurrentView();
+  if (name === "scan") startScan(); // opening Scan is what switches the camera on
 
   window.scrollTo(0, scrollPositions[name] || 0);
 }

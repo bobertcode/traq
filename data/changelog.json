@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.034",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan: the camera switches fully off again when you leave Scan or take a picture, and is only asked for when you open Scan (or tap Start camera / Retake)"
+    ]
+  },
+  {
     "version": "v0.00.033",
     "date": "2026-11-29",
     "changes": [
