@@ -1599,11 +1599,11 @@ const GRADE_ORDER = ["gold", "purple", "blue", "grey"];
 // The same colours as in style.css (.grade-*), for pictures drawn on a canvas
 const GRADE_COLOURS = { gold: "#f5c542", purple: "#c084fc", blue: "#60a5fa", grey: "#9ca3af" };
 const worseGrade = (...grades) => grades.reduce((worst, grade) => (GRADE_ORDER.indexOf(grade) > GRADE_ORDER.indexOf(worst) ? grade : worst));
-// One side's colour: its worse direction (left/right or top/bottom)
+// One side's colour (outlines): its left / right centering, the main
+// measure. Top / bottom only colour their own numbers.
 function sideGrade(side) {
   if (!side) return null;
-  const c = centeringOf(side.lines);
-  return worseGrade(centeringGrade(c.left), centeringGrade(c.top));
+  return centeringGrade(centeringOf(side.lines).left);
 }
 const setGrade = (element, grade) => {
   GRADE_ORDER.forEach((name) => element.classList.remove(`grade-${name}`));
@@ -1735,6 +1735,7 @@ function createScanTile(report) {
   frame.className = "scan-tile-picture";
   const picture = Object.assign(document.createElement("img"), { className: "scan-row-thumb", alt: "", src: urlFor(front.thumb) });
   setGrade(picture, sideGrade(front));
+  frame.classList.toggle("gold", sideGrade(front) === "gold"); // a sparkle at the outline's corner
   frame.appendChild(picture);
   if (scanSelection) {
     frame.appendChild(Object.assign(document.createElement("span"), { className: "scan-tile-check", ariaHidden: "true" }));
@@ -1985,7 +1986,7 @@ function fillCenteringCard(card, side) {
   const c = centeringOf(lines);
   const lr = centeringGrade(c.left);
   const tb = centeringGrade(c.top);
-  setGrade(card, worseGrade(lr, tb));
+  setGrade(card, lr); // the outline: left / right
 
   // The photo, showing only the card (between the outer lines)
   const photo = document.createElement("div");
@@ -2418,7 +2419,7 @@ async function sidePictureWithNumbers(side) {
   g.fillRect(0, 0, canvas.width, canvas.height);
 
   // The card, rounded, with its outline (and glow for gold and purple)
-  const outline = worseGrade(lr, tb);
+  const outline = lr; // left / right decides the outline
   g.save();
   if (outline === "gold" || outline === "purple") {
     g.shadowColor = outline === "gold" ? "rgba(245, 197, 66, 0.55)" : "rgba(192, 132, 252, 0.7)";
@@ -2435,6 +2436,7 @@ async function sidePictureWithNumbers(side) {
   g.clip();
   g.drawImage(image, sx, sy, sw, sh, pad, pad, cardW, cardH);
   g.restore();
+  if (outline === "gold") drawSparkle(g, pad + cardW - radius * 0.3, pad + radius * 0.3, unit * 8);
 
   // The numbers on pills
   const size = unit * 7.6;
@@ -2460,7 +2462,7 @@ async function sidePictureWithNumbers(side) {
     g.fillStyle = GRADE_COLOURS[grade];
     g.fillText(text, left + pw / 2, y + size * 0.04);
     g.restore();
-    if (grade === "gold") drawSparkle(g, left + pw - unit * 0.4, top + unit * 0.2, unit * 4.6);
+    if (grade === "gold") drawSparkle(g, left + pw / 2 + textW / 2 + unit * 0.9, y - size * 0.42, unit * 4);
   };
   const edge = unit * 3; // from the card's edge
   pill(c.top, tb, pad + cardW / 2, pad + edge + size * 0.69, "middle");

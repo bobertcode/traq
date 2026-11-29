@@ -3779,10 +3779,10 @@ input.scan-search {
   /* A 4-pointed star, drawn (font characters differ per phone) */
   content: "";
   position: absolute;
-  top: -6px;
-  right: -7px;
-  width: 10px;
-  height: 10px;
+  top: -3px;
+  right: -5px;
+  width: 9px;
+  height: 9px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23fff7d6' d='M10 0c.8 5.6 3.6 8.6 10 10-6.4 1.4-9.2 4.4-10 10-.8-5.6-3.6-8.6-10-10 6.4-1.4 9.2-4.4 10-10z'/%3E%3C/svg%3E") center / contain no-repeat;
   filter: drop-shadow(0 0 2px rgb(245 197 66 / 95%));
   pointer-events: none;
@@ -4834,4 +4834,28 @@ input.switch:disabled {
 .binder-cover.small .pokemon-icon.sprite:not(.style-animated) {
   height: 128%;
   max-width: 128%;
+}
+
+/* In the pills, the sparkle sits at the number, inside the pill */
+.centering-number.grade-gold::after {
+  top: -1px;
+  right: 0;
+}
+
+/* Scans list: a gold outline gets a sparkle on its top right corner */
+.scan-tile-picture.gold::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 16px;
+  height: 16px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23fff7d6' d='M10 0c.8 5.6 3.6 8.6 10 10-6.4 1.4-9.2 4.4-10 10-.8-5.6-3.6-8.6-10-10 6.4-1.4 9.2-4.4 10-10z'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 0 3px rgb(245 197 66 / 95%));
+  pointer-events: none;
+}
+
+/* Selecting: the check circle is there instead */
+.scan-list.selecting .scan-tile-picture.gold::after {
+  display: none;
 }

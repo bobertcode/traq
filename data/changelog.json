@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.065",
+    "date": "2026-11-29",
+    "changes": [
+      "Scans: the outline colour follows the left/right centering only (the main measure), top/bottom colours just its own numbers",
+      "gold outlines in the scan list get a sparkle on the top right corner",
+      "the sparkles sit right at gold numbers\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.064",
     "date": "2026-11-29",
     "changes": [
