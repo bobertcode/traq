@@ -4623,8 +4623,7 @@ input.switch:disabled {
 }
 
 /* The small game sprite: keep its pixels sharp */
-.pokemon-icon.sprite,
-.pokemon-choice img {
+.pokemon-icon.sprite {
   image-rendering: pixelated;
 }
 
@@ -4645,22 +4644,41 @@ input.switch:disabled {
 }
 
 .pokemon-icon-results {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-  gap: 6px;
-  max-height: 196px;
-  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 330px;
+  margin-bottom: 12px;
   overflow-y: auto;
   padding: 2px;
 }
 
-.pokemon-choice {
+.pokemon-shiny {
+  align-self: flex-start;
+}
+
+.pokemon-group-name {
+  margin: 0 2px 4px;
+  color: #9ca3af;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+/* Every picture of one Pokémon, side by side */
+.pokemon-styles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 6px;
+}
+
+.pokemon-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
+  justify-content: space-between;
+  gap: 2px;
   min-width: 0;
-  padding: 2px 2px 5px;
+  padding: 4px 4px 5px;
   border: 2px solid transparent;
   border-radius: 10px;
   background: #111827;
@@ -4668,22 +4686,55 @@ input.switch:disabled {
   font-size: 10px;
 }
 
-.pokemon-choice img {
-  width: 56px;
-  height: 56px;
+.pokemon-tile img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
 }
 
-.pokemon-choice span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.pokemon-tile.style-pixel img,
+.pokemon-tile.style-animated img {
+  image-rendering: pixelated;
 }
 
-.pokemon-choice[aria-pressed="true"] {
+.pokemon-tile[aria-pressed="true"] {
   border-color: white;
   background: #374151;
   color: white;
+}
+
+/* More matches: small chips */
+.pokemon-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pokemon-more .pokemon-group-name {
+  flex-basis: 100%;
+}
+
+.pokemon-chip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px 0 2px;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  background: #111827;
+  color: #d1d5db;
+  font-size: 12px;
+}
+
+.pokemon-chip img {
+  width: 32px;
+  height: 32px;
+}
+
+/* Covers: a picture never shows outside its cover (also the small preview) */
+.binder-cover {
+  overflow: hidden;
 }
 
 .pokemon-icon-note {

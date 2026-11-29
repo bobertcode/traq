@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.063",
+    "date": "2026-11-29",
+    "changes": [
+      "Pokemon search shows every picture style at once for the best matches (Official, 3D, Pixel, Animated, Flat): tap one to choose, one Shiny switch for all, more matches as small chips",
+      "Pixel previews stay sharp and even",
+      "New drawn animal icons: bird, horse, fish, cat, dog, rabbit, turtle, snake, butterfly, frog, fox, whale, bat, paw\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.062",
     "date": "2026-11-29",
     "changes": [

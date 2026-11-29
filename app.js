@@ -97,6 +97,21 @@ const TRAQ_ICONS = {
   shiny: `<path d="M12 3.5l2.4 5.2 5.7.6-4.2 3.9 1.2 5.6L12 16l-5.1 2.8 1.2-5.6-4.2-3.9 5.7-.6z"/><path d="M20 2.5v3M18.5 4h3M4 17.5v3M2.5 19h3" ${TRAQ_STROKE} stroke-width="1.6"/>`,
   evolve: `<circle cx="4.6" cy="17" r="2.3"/><circle cx="11" cy="16" r="3.3"/><circle cx="18.5" cy="14.4" r="4.3"/><path d="M3.8 10C7.8 5.4 14.6 4.8 19.2 7.6M16.2 5.3l3.1 2.3-2 3" ${TRAQ_STROKE}/>`,
   dex: `<path fill-rule="evenodd" d="M6.5 2.5h11a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM8 9.5h8v6H8zM8.4 4.4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3zM9.5 17.6h5v1.4h-5z"/>`,
+  // Animals
+  bird: `<path fill-rule="evenodd" d="M15.2 4.5a3.3 3.3 0 0 1 3.2 2.6l3.1 1-3.1 1.1C18 13.4 14.6 17 10.2 17.5l-1.6 3H6.4l1.3-3.2C4.8 16.5 2.8 14 2.5 11l4 1.6c.8-3.6 3.9-6.1 7.2-6.3.4-1 .9-1.5 1.5-1.8zM15.4 6.6a1 1 0 1 0 0 2 1 1 0 1 0 0-2z"/>`,
+  horse: `<path fill-rule="evenodd" d="M8.6 2.6l1.9 2.6c4.4-.4 8.6 2.6 9.3 7.6l.7 6.7c.1.8-.5 1.5-1.3 1.5h-2.4c-.6 0-1-.4-1.2-.9l-1.2-3.6-3.3-1.4-2.6 2.4c-.6.5-1.5.5-2.1 0l-1.9-1.8c-.5-.5-.6-1.3-.2-1.9l4.6-6.1zM12.2 8a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2z"/><path d="M10.5 5.2c2.4-1.6 5.5-1.5 7.6.4" ${TRAQ_STROKE}/>`,
+  fish: `<path fill-rule="evenodd" d="M2.5 12c2.6-3.9 6-5.8 10-5.8 3 0 5.4 1.2 7.2 3.4L22 7v10l-2.3-2.6c-1.8 2.2-4.2 3.4-7.2 3.4-4 0-7.4-1.9-10-5.8zM7.3 10a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 1 0 0-2.4z"/>`,
+  cat: `<path fill-rule="evenodd" d="M3.8 3l4.4 3.7a8.6 8.6 0 0 1 7.6 0L20.2 3l.5 8.7A8.7 8.7 0 0 1 12 21a8.7 8.7 0 0 1-8.7-9.3zM9 11a1.3 1.6 0 1 0 0 3.2A1.3 1.6 0 1 0 9 11zm6 0a1.3 1.6 0 1 0 0 3.2 1.3 1.6 0 1 0 0-3.2zm-3 4.4l-1.3 1.2h2.6z"/>`,
+  dog: `<path fill-rule="evenodd" d="M12 4.5c3.7 0 6.6 3.1 6.6 7.4 0 4.8-3 8.6-6.6 8.6s-6.6-3.8-6.6-8.6C5.4 7.6 8.3 4.5 12 4.5zM9.5 10.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 1 0 0-2.4zm5 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 1 0 0-2.4zM12 14.2c-1.1 0-1.9.5-1.9 1.1 0 .7.9 1.4 1.9 1.4s1.9-.7 1.9-1.4c0-.6-.8-1.1-1.9-1.1z"/><path d="M6.3 5.6 2.8 4.4c-.9 2.8-.6 6.2 1 8.6l2.2-1.6zM17.7 5.6l3.5-1.2c.9 2.8.6 6.2-1 8.6L18 11.4z"/>`,
+  rabbit: `<path fill-rule="evenodd" d="M8.7 2.3c1.5 0 2.2 2.7 2.1 6.3a7 7 0 0 1 2.4 0c-.1-3.6.6-6.3 2.1-6.3 1.6 0 2.4 3.4 1.6 7.8a6.6 6.6 0 1 1-9.8 0c-.8-4.4 0-7.8 1.6-7.8zM9.8 13.4a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2zm4.4 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2z"/>`,
+  turtle: `<path fill-rule="evenodd" d="M2.5 15.2C2.5 10.6 6 7 10.2 7s7.7 3.6 7.7 8.2zM8 10.3l-1.6 2.6h3l1.4-2.6zM12.4 10.3l-1.4 2.6h3.4l-.6-2.6z"/><path d="M18.3 12.6a2.1 2.1 0 1 1 2.6 2.6l-3 .9zM4.2 15.9h2.9l-.8 2.6H3.7zM12.6 15.9h2.9l-.8 2.6h-2.6z"/>`,
+  snake: `<path d="M17.6 5.2c-2.8.2-4.2 1.8-4.1 3.9.1 2.2 2.3 3.1 2.2 5.4-.1 2.4-1.9 3.9-4.9 3.9-2.8 0-4.6-1.5-5.3-3.6" ${TRAQ_STROKE} stroke-width="2.8"/><circle cx="18.3" cy="5.2" r="2.4"/><path d="M20.4 5.4l1.6-.9M20.4 5.4l1.4 1" ${TRAQ_STROKE} stroke-width="1.2"/>`,
+  butterfly: `<path d="M11.2 11C9 5.5 5.6 3.5 3.5 4.3c-1.7.7-.9 4.4 1.6 6.1 1.1.8 3.3 1.2 6.1.6zM12.8 11c2.2-5.5 5.6-7.5 7.7-6.7 1.7.7.9 4.4-1.6 6.1-1.1.8-3.3 1.2-6.1.6zM11.2 12.6c-3.2.1-6.1 2-6.1 4.4 0 1.9 2 2.7 3.6 1.5 1.3-1 2.2-3.1 2.5-5.9zM12.8 12.6c3.2.1 6.1 2 6.1 4.4 0 1.9-2 2.7-3.6 1.5-1.3-1-2.2-3.1-2.5-5.9z"/><path d="M12 8.6v10M12 8.6 10.4 5.4M12 8.6l1.6-3.2" ${TRAQ_STROKE} stroke-width="1.6"/>`,
+  frog: `<path fill-rule="evenodd" d="M7.4 4.6a3 3 0 0 1 2.9 2.3 13 13 0 0 1 3.4 0 3 3 0 1 1 4.9 2.3c1.6 1.2 2.4 2.9 2.4 4.8 0 3.9-4 6.2-9 6.2s-9-2.3-9-6.2c0-1.9.8-3.6 2.4-4.8a3 3 0 0 1 2-4.6zM7.4 6.6a1 1 0 1 0 0 2 1 1 0 1 0 0-2zm9.2 0a1 1 0 1 0 0 2 1 1 0 1 0 0-2zM8 14.2a.8.8 0 0 0-.6 1.3c1.2 1.3 2.8 2 4.6 2s3.4-.7 4.6-2a.8.8 0 0 0-1.2-1.1c-.9 1-2 1.5-3.4 1.5s-2.5-.5-3.4-1.5a.8.8 0 0 0-.6-.2z"/>`,
+  fox: `<path fill-rule="evenodd" d="M3 3.4l5.3 3a8.8 8.8 0 0 1 7.4 0l5.3-3-1 8.3c-.8 2.5-2.6 4.4-5 5.7L12 20.6l-3-3.2c-2.4-1.3-4.2-3.2-5-5.7zM9.2 10.6a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2zm5.6 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2z"/>`,
+  whale: `<path fill-rule="evenodd" d="M2.5 13c0-3.1 3.4-5.6 8.6-5.6 5.4 0 8.4 2.8 9.2 6.1l1.4-3.6c.6 2.7.4 5.5-.9 7.3-.9 1.6-2.7 2.3-4.7 2.3H8.1c-3.4 0-5.6-2.6-5.6-6.5zM7 11.2a1 1 0 1 0 0 2 1 1 0 1 0 0-2z"/><path d="M11 5.6V3M11 3.6 9 2.4M11 3.6l2-1.2" ${TRAQ_STROKE} stroke-width="1.6"/>`,
+  bat: `<path transform="translate(-2.6 -2.2) scale(1.22)" d="M12 6.8l1.3 1.7 1.7-1.7.4 3c2.3-1 5-1.1 7.3-.3-1.4 1.3-2 3.1-1.8 4.9-1.7-.6-3.5-.5-5 .4-.4-1.4-1.5-2.4-2.8-2.8-1.3.4-2.4 1.4-2.8 2.8-1.5-.9-3.3-1-5-.4.2-1.8-.4-3.6-1.8-4.9 2.3-.8 5-.7 7.3.3l.4-3 1.7 1.7z"/>`,
+  paw: `<ellipse cx="12" cy="16" rx="4.8" ry="4"/><ellipse cx="5.6" cy="10.6" rx="2" ry="2.5"/><ellipse cx="9.4" cy="6.4" rx="2" ry="2.6"/><ellipse cx="14.6" cy="6.4" rx="2" ry="2.6"/><ellipse cx="18.4" cy="10.6" rx="2" ry="2.5"/>`,
 };
 
 // traq's own icons first ("traq:fire"), then Google Material Symbols names
@@ -4842,26 +4857,10 @@ function refreshEditor() {
     );
   });
 
-  // The chosen Pokémon among the search results, and its picture style
-  const chosen = pokemonIconInfo(editor.icon);
-  $("pokemonIconResults").querySelectorAll("button").forEach((button) => {
-    button.setAttribute("aria-pressed", String(Boolean(chosen) && button.dataset.id === chosen.id));
+  // The chosen Pokémon picture among the search results
+  $("pokemonIconResults").querySelectorAll("[data-value]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.value === editor.icon));
   });
-  $("pokemonStyle").hidden = !chosen;
-  if (chosen) {
-    $("pokemonStyleChoices").replaceChildren(
-      ...Object.entries(POKEMON_STYLES).map(([name, style]) =>
-        createChip(style.label, chosen.style === name, () => {
-          editor.icon = pokemonIconValue({ ...chosen, style: name });
-          refreshEditor();
-        }),
-      ),
-      createChip("✦ Shiny", chosen.shiny, () => {
-        editor.icon = pokemonIconValue({ ...chosen, shiny: !chosen.shiny });
-        refreshEditor();
-      }),
-    );
-  }
 
   binderPreview.replaceChildren(createCover(editor));
 
@@ -4898,9 +4897,23 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
   deleteBinderButton.hidden = !binder;
 
   $("pokemonIconSearch").value = "";
+  pokemonFocus = null;
+  const current = pokemonIconInfo(editor.icon);
+  pokemonShiny = Boolean(current?.shiny);
   showPokemonResults();
   refreshEditor();
   binderDialog.showModal();
+  // A Pokémon cover: its name in the search, all its pictures shown
+  if (current) {
+    loadPokemonNames()
+      .then(() => {
+        const entry = pokemonNames.find(([id]) => String(id) === current.id);
+        if (!entry || !binderDialog.open || $("pokemonIconSearch").value) return;
+        $("pokemonIconSearch").value = entry[1];
+        showPokemonResults();
+      })
+      .catch(() => {});
+  }
 }
 
 // ---------- A Pokémon as the icon: search by name ----------
@@ -4945,6 +4958,13 @@ function findPokemon(query) {
   return [...starts, ...contains].slice(0, POKEMON_RESULTS_MAX);
 }
 
+// Search results: the best matches (up to 3) with all their pictures, one
+// per style, ready to tap; more matches below as small chips (tap: its
+// pictures too). One Shiny switch for all of them.
+const POKEMON_FOCUS_MAX = 3;
+let pokemonShiny = false;
+let pokemonFocus = null; // a Pokémon tapped among "More": shown first
+
 async function showPokemonResults() {
   const box = $("pokemonIconResults");
   const query = $("pokemonIconSearch").value;
@@ -4961,37 +4981,105 @@ async function showPokemonResults() {
     return;
   }
   if ($("pokemonIconSearch").value !== query) return; // typed on meanwhile
-  const found = findPokemon(query);
+  let found = findPokemon(query);
   if (!found.length) {
     box.replaceChildren(Object.assign(document.createElement("p"), { className: "muted pokemon-icon-note", textContent: "No Pokémon with that name." }));
     return;
   }
-  box.replaceChildren(
-    ...found.map(([id, en, ja]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "pokemon-choice";
-      button.dataset.id = String(id);
-      button.title = `${en}${ja ? ` · ${ja}` : ""} (#${id})`;
-      button.setAttribute("aria-label", en);
-      button.append(
+  if (pokemonFocus) {
+    const tapped = found.find(([id]) => id === pokemonFocus);
+    if (tapped) found = [tapped, ...found.filter((entry) => entry !== tapped)];
+  }
+  const shown = found.slice(0, POKEMON_FOCUS_MAX);
+  const more = found.slice(POKEMON_FOCUS_MAX);
+
+  const shiny = createChip("✦ Shiny", pokemonShiny, () => {
+    pokemonShiny = !pokemonShiny;
+    // The chosen picture follows
+    const chosen = pokemonIconInfo(editor.icon);
+    if (chosen) editor.icon = pokemonIconValue({ ...chosen, shiny: pokemonShiny && !POKEMON_STYLES[chosen.style].noShiny });
+    showPokemonResults();
+  });
+  shiny.classList.add("pokemon-shiny");
+
+  const groups = shown.map(([id, en, ja]) => {
+    const group = document.createElement("div");
+    group.className = "pokemon-group";
+    group.appendChild(
+      Object.assign(document.createElement("div"), { className: "pokemon-group-name", textContent: `${en}${ja ? ` · ${ja}` : ""}  #${id}` }),
+    );
+    const row = document.createElement("div");
+    row.className = "pokemon-styles";
+    Object.entries(POKEMON_STYLES).forEach(([style, { label, noShiny }]) => {
+      if (pokemonShiny && noShiny) return; // no shiny pictures in this style
+      row.appendChild(pokemonStyleTile(id, style, label));
+    });
+    group.appendChild(row);
+    return group;
+  });
+
+  const parts = [shiny, ...groups];
+  if (more.length) {
+    const list = document.createElement("div");
+    list.className = "pokemon-more";
+    list.appendChild(Object.assign(document.createElement("div"), { className: "pokemon-group-name", textContent: "More" }));
+    more.forEach(([id, en]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "pokemon-chip";
+      chip.title = `${en} #${id}`;
+      chip.append(
         Object.assign(document.createElement("img"), { src: pokemonSprite(id), alt: "", loading: "lazy", draggable: false }),
         Object.assign(document.createElement("span"), { textContent: en }),
       );
-      button.addEventListener("click", () => {
-        // Keeps the picture style chosen before
-        const before = pokemonIconInfo(editor.icon);
-        editor.icon = pokemonIconValue({ id, style: before?.style, shiny: before?.shiny });
-        refreshEditor();
+      chip.addEventListener("click", () => {
+        pokemonFocus = id;
+        showPokemonResults();
+        box.scrollTop = 0;
       });
-      return button;
-    }),
-  );
+      list.appendChild(chip);
+    });
+    parts.push(list);
+  }
+  box.replaceChildren(...parts);
   refreshEditor();
+}
+
+// One picture to choose: this Pokémon in this style (hidden when the style
+// has no picture of it)
+function pokemonStyleTile(id, style, label) {
+  const shinyHere = pokemonShiny && !POKEMON_STYLES[style].noShiny;
+  const tile = document.createElement("button");
+  tile.type = "button";
+  tile.className = `pokemon-tile style-${style}`;
+  tile.dataset.value = pokemonIconValue({ id, style, shiny: shinyHere });
+  tile.setAttribute("aria-label", `${label}${shinyHere ? ", shiny" : ""}`);
+  const image = Object.assign(document.createElement("img"), {
+    src: `${POKEMON_SPRITES}/${POKEMON_STYLES[style].path(id, shinyHere)}`,
+    alt: "",
+    loading: "lazy",
+    decoding: "async",
+    draggable: false,
+  });
+  image.onerror = () => (tile.hidden = true);
+  // Pixel pictures: a whole number of screen pixels per sprite pixel, so
+  // every pixel is the same size (any other size looks uneven)
+  if (POKEMON_STYLES[style].pixelated && style === "pixel") {
+    const ratio = window.devicePixelRatio || 1;
+    const steps = Math.max(1, Math.round((64 * ratio) / 96));
+    image.style.width = image.style.height = `${(96 * steps) / ratio}px`;
+  }
+  tile.append(image, Object.assign(document.createElement("span"), { textContent: label }));
+  tile.addEventListener("click", () => {
+    editor.icon = tile.dataset.value;
+    refreshEditor();
+  });
+  return tile;
 }
 
 let pokemonSearchTimer = null;
 $("pokemonIconSearch").addEventListener("input", () => {
+  pokemonFocus = null;
   clearTimeout(pokemonSearchTimer);
   pokemonSearchTimer = setTimeout(showPokemonResults, 120);
 });
