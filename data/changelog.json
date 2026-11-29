@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.035",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan: the camera fills the whole frame every time (no more solid box the second time on iPhone)",
+      "Pill menu no longer cut off at the bottom after opening the app"
+    ]
+  },
+  {
     "version": "v0.00.034",
     "date": "2026-11-29",
     "changes": [

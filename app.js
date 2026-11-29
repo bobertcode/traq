@@ -5312,7 +5312,20 @@ async function setUser(newUser) {
 // asked for when you open Scan or tap a button there (Start camera, Retake),
 // never by itself. (Home-screen apps on iPhones ask for access each time.)
 
-const scanVideo = $("scanVideo");
+let scanVideo = $("scanVideo"); // replaced by a fresh one for each camera start (see freshScanVideo)
+
+// iPhones reuse the old picture size when a video element gets a second camera
+// stream: the camera then showed as a narrow box inside a solid frame instead
+// of filling it. A new element each time avoids that.
+function freshScanVideo() {
+  const video = scanVideo.cloneNode(false);
+  video.removeAttribute("src");
+  video.muted = true;
+  video.playsInline = true;
+  video.autoplay = true;
+  scanVideo.replaceWith(video);
+  scanVideo = video;
+}
 const scan = {
   stream: null,
   torch: false, // flashlight on
@@ -5395,6 +5408,7 @@ async function startScan() {
       return;
     }
     scan.stream = stream;
+    freshScanVideo();
     scanVideo.srcObject = stream;
     await scanVideo.play().catch(() => {});
     setScanState({ live: true });
@@ -5891,35 +5905,46 @@ $("openSettings").addEventListener("click", () => showView("settings"));
 $("settingsBack").addEventListener("click", () => showView("profile"));
 
 // ---------- Bottom bars stay at the bottom ----------
-// iPhones sometimes report the screen height before Safari's toolbars have
-// settled (right after opening the app), so the pill menu sat too high until
-// the first scroll. The visible area is measured again whenever it changes
-// and the bottom bars are moved by the difference (--viewport-fix).
+// 1. When the visible area reaches further down than the layout (Safari's
+//    toolbars changing), the bottom bars are moved down by the difference
+//    (--viewport-fix).
+// 2. A home-screen app on an iPhone, opened from scratch, sometimes gets a
+//    window one status bar too short; the pill menu then sat too high until
+//    the first scroll. Moving it down by the missing height (tried before)
+//    pushed it past the window's edge, where iOS cut it off. Instead the page
+//    is scrolled by 1 pixel and back, which makes iOS fix the window size.
+//    Worst case the pill sits a little high, but always fully visible.
+
+const screenHeightNow = () =>
+  window.matchMedia("(orientation: portrait)").matches
+    ? Math.max(screen.width, screen.height)
+    : Math.min(screen.width, screen.height);
 
 function fixBottomBars() {
   const visual = window.visualViewport;
-
-  // 1. The visible area reaches further down than the layout (toolbar changes)
   const visualGap = visual ? visual.height + visual.offsetTop - window.innerHeight : 0;
-
-  // 2. Home-screen app on an iPhone, opened from scratch: iOS sometimes
-  //    reports the window without the status bar area, so everything pinned
-  //    to the bottom sits too high. Such an app always fills the whole
-  //    screen, so the screen's own height tells the real bottom.
-  let screenGap = 0;
-  if (runsAsHomeScreenApp() && isApple()) {
-    const portrait = window.matchMedia("(orientation: portrait)").matches;
-    const screenHeight = portrait
-      ? Math.max(screen.width, screen.height)
-      : Math.min(screen.width, screen.height);
-    screenGap = screenHeight - window.innerHeight;
-  }
 
   // Only downwards (the keyboard shrinks the visible area: bars stay behind
   // it), and never more than a status bar's worth
-  const difference = Math.min(80, Math.max(0, Math.round(Math.max(visualGap, screenGap))));
+  const difference = Math.min(80, Math.max(0, Math.round(visualGap)));
   document.documentElement.style.setProperty("--viewport-fix", `${difference}px`);
 }
+
+// The window is shorter than the screen (home-screen iPhone app): nudge iOS
+function nudgeWindowSize() {
+  if (!runsAsHomeScreenApp() || !isApple()) return;
+  if (screenHeightNow() - window.innerHeight < 10) return; // already right
+  if (document.querySelector("dialog[open]")) return;
+  const y = window.scrollY;
+  window.scrollTo(0, y + 1);
+  requestAnimationFrame(() => window.scrollTo(0, y));
+}
+
+[150, 700, 1600].forEach((delay) => setTimeout(nudgeWindowSize, delay));
+window.addEventListener("pageshow", () => setTimeout(nudgeWindowSize, 150));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) setTimeout(nudgeWindowSize, 150);
+});
 
 ["load", "pageshow", "resize", "orientationchange", "focus", "scroll"].forEach((type) =>
   window.addEventListener(type, () => requestAnimationFrame(fixBottomBars), { passive: true }),
