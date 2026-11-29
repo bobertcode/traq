@@ -5035,7 +5035,8 @@ async function showPokemonResults() {
       chip.addEventListener("click", () => {
         pokemonFocus = id;
         showPokemonResults();
-        box.scrollTop = 0;
+        // Its pictures (now first) in view, below the pinned cover
+        $("pokemonIconSearch").scrollIntoView({ block: "start", behavior: "smooth" });
       });
       list.appendChild(chip);
     });

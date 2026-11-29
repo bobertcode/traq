@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.064",
+    "date": "2026-11-29",
+    "changes": [
+      "Editor: the cover stays visible at the top while you scroll, so every change of colour, icon or Pokemon shows right away",
+      "Fixed: Pokemon pictures were cut off or slipped down in the cover preview (Animated, Pixel), and the search results had a scroll box that cut the next Pokemon off halfway\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.063",
     "date": "2026-11-29",
     "changes": [
