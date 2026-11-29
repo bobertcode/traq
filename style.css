@@ -3513,10 +3513,21 @@ input.scan-search {
 
 /* ---------- Scan report ---------- */
 
+/* Long card names: up to 2 lines */
 .report-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.report-delete {
+  display: block;
+  margin: 28px auto 8px;
 }
 
 #scanReportView .page-head {
@@ -3810,4 +3821,162 @@ input.scan-search {
   right: 4px;
   top: 50%;
   transform: translateY(-50%);
+}
+
+/* ---------- Scans page: tools, tiles, selecting ---------- */
+.scan-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scan-tools-row .scan-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.scan-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.danger-pill:not(:disabled) {
+  border-color: #7f1d1d;
+  background: #450a0a;
+  color: #fecaca;
+}
+
+.primary-pill {
+  border-color: #ef4444;
+  background: #ef4444;
+  color: white;
+}
+
+/* Big pictures in a grid, the numbers underneath */
+.scan-list {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px 12px;
+}
+
+.scan-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: white;
+  text-align: left;
+}
+
+.scan-tile-picture {
+  position: relative;
+  display: block;
+  padding: 4px;
+}
+
+.scan-tile .scan-row-thumb {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.scan-tile-values {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.scan-tile-pair {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.scan-tile-label {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+/* Selecting: a check circle on each picture */
+.scan-tile-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  border: 2px solid white;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 45%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 50%);
+}
+
+.scan-tile.selected .scan-tile-check {
+  border-color: #ef4444;
+  background: #ef4444 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+.scan-list.selecting .scan-tile:not(.selected) .scan-row-thumb {
+  opacity: 0.7;
+}
+
+/* ---------- Scan report: edit mode, linked card ---------- */
+.report-card-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.report-card-text {
+  min-width: 0;
+}
+
+.report-card-placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 4px;
+  color: #9ca3af;
+  font-size: 9px;
+  line-height: 1.2;
+  text-align: center;
+  overflow: hidden;
+}
+
+/* A missing side: tap to take its photo */
+button.centering-card.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+button.centering-card.empty svg {
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button.centering-card.empty:active {
+  background: #273244;
+}
+
+/* Editing: a coloured frame around the page's photos shows it's unlocked */
+#scanReportView.editing .report-figure {
+  outline: 2px dashed rgb(239 68 68 / 60%);
+  outline-offset: 3px;
 }

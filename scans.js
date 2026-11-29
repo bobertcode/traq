@@ -12,17 +12,30 @@
 // Saved on this device (IndexedDB: photos are too big for localStorage).
 
 // ---------- Storage ----------
+// Reports and their photos are kept apart: the "scans" store holds the reports
+// (lines, numbers, the linked card) with only the ids of their photos, the
+// "pictures" store the photos themselves, each written once and never again.
+// (Safari can't read a photo any more once the record it came from was saved
+// again: "Loading error". A report is saved often, a photo never.)
 
 const SCANS_DB = "traqScans";
 const SCANS_STORE = "scans";
+const PICTURES_STORE = "pictures";
+const PICTURE_FIELDS = ["image", "thumb", "original"];
 let scansDbRequest = null;
 let scans = null; // all reports once loaded: [{ id, createdAt, card, sides: { front, back } }]
 let scansLoading = null;
+const pictureIds = new WeakMap(); // photo (Blob) -> its id in the pictures store
+const savedPictures = new WeakMap(); // report -> ids of the photos it was saved with
 
 function scansDb() {
   scansDbRequest ||= new Promise((resolve, reject) => {
-    const request = indexedDB.open(SCANS_DB, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(SCANS_STORE, { keyPath: "id" });
+    const request = indexedDB.open(SCANS_DB, 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(SCANS_STORE)) db.createObjectStore(SCANS_STORE, { keyPath: "id" });
+      if (!db.objectStoreNames.contains(PICTURES_STORE)) db.createObjectStore(PICTURES_STORE, { keyPath: "id" });
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   }).catch((error) => {
@@ -32,21 +45,77 @@ function scansDb() {
   return scansDbRequest;
 }
 
+// work(stores) runs in one transaction over both stores; resolves with what it returns
 async function scansTransaction(mode, work) {
   const db = await scansDb();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(SCANS_STORE, mode);
-    const request = work(transaction.objectStore(SCANS_STORE));
-    transaction.oncomplete = () => resolve(request?.result);
+    const transaction = db.transaction([SCANS_STORE, PICTURES_STORE], mode);
+    const result = work({ scans: transaction.objectStore(SCANS_STORE), pictures: transaction.objectStore(PICTURES_STORE) });
+    transaction.oncomplete = () => resolve(result?.result ?? result);
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
   });
 }
 
+const getAllFrom = (store) =>
+  new Promise((resolve, reject) => {
+    const request = store.getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+
+async function loadScans() {
+  const db = await scansDb();
+  const transaction = db.transaction([SCANS_STORE, PICTURES_STORE], "readonly");
+  const [records, pictures] = await Promise.all([
+    getAllFrom(transaction.objectStore(SCANS_STORE)),
+    getAllFrom(transaction.objectStore(PICTURES_STORE)),
+  ]);
+  // Reports from before the pictures store keep their photos inside: move them
+  // out once, then read everything again (fresh photos from the new store)
+  const old = records.filter((record) => sidesOf(record).some((side) => PICTURE_FIELDS.some((field) => side[field] instanceof Blob)));
+  if (old.length) {
+    await scansTransaction("readwrite", (stores) => {
+      old.forEach((record) => {
+        sidesOf(record).forEach((side) =>
+          PICTURE_FIELDS.forEach((field) => {
+            if (!(side[field] instanceof Blob)) return;
+            const id = uuid();
+            stores.pictures.put({ id, blob: side[field] });
+            side[`${field}Id`] = id;
+            delete side[field];
+          }),
+        );
+        stores.scans.put(record);
+      });
+    });
+    return loadScans();
+  }
+  const byId = new Map(pictures.map((picture) => [picture.id, picture.blob]));
+  records.forEach((record) => {
+    const ids = new Set();
+    sidesOf(record).forEach((side) =>
+      PICTURE_FIELDS.forEach((field) => {
+        const id = side[`${field}Id`];
+        delete side[`${field}Id`];
+        const blob = id && byId.get(id);
+        if (!blob) return;
+        side[field] = blob;
+        pictureIds.set(blob, id);
+        ids.add(id);
+      }),
+    );
+    savedPictures.set(record, ids);
+  });
+  return records;
+}
+
+const sidesOf = (report) => Object.values(report.sides || {}).filter(Boolean);
+
 function ensureScans() {
   if (scans) return Promise.resolve(scans);
-  scansLoading ||= scansTransaction("readonly", (store) => store.getAll())
-    .then((list) => (scans = list || []))
+  scansLoading ||= loadScans()
+    .then((list) => (scans = list))
     .catch((error) => {
       console.error("Could not load the scans:", error);
       scansLoading = null;
@@ -59,15 +128,54 @@ function ensureScans() {
 
 async function saveScanReport(report) {
   report.updatedAt = new Date().toISOString();
-  await scansTransaction("readwrite", (store) => store.put(report));
+  const before = savedPictures.get(report) || new Set();
+  const now = new Set();
+  const added = [];
+  // The report as stored: photo ids instead of the photos
+  const stored = { ...report, sides: {} };
+  Object.entries(report.sides).forEach(([name, side]) => {
+    if (!side) {
+      stored.sides[name] = null;
+      return;
+    }
+    const copy = { ...side };
+    PICTURE_FIELDS.forEach((field) => {
+      const blob = side[field];
+      delete copy[field];
+      if (!blob) return;
+      let id = pictureIds.get(blob);
+      if (!id) {
+        id = uuid();
+        added.push({ id, blob });
+      }
+      copy[`${field}Id`] = id;
+      now.add(id);
+    });
+    stored.sides[name] = copy;
+  });
+  await scansTransaction("readwrite", (stores) => {
+    added.forEach((picture) => stores.pictures.put(picture));
+    stores.scans.put(stored);
+    // Photos this report no longer uses
+    before.forEach((id) => now.has(id) || stores.pictures.delete(id));
+  });
+  added.forEach(({ id, blob }) => pictureIds.set(blob, id));
+  savedPictures.set(report, now);
   if (!scans.includes(report)) scans.push(report);
 }
 
-async function deleteScanReport(report) {
-  await scansTransaction("readwrite", (store) => store.delete(report.id));
-  scans = scans.filter((item) => item !== report);
-  Object.values(report.sides).forEach((side) => side && forgetUrls(side));
+async function deleteScanReports(reports) {
+  await scansTransaction("readwrite", (stores) => {
+    reports.forEach((report) => {
+      stores.scans.delete(report.id);
+      (savedPictures.get(report) || []).forEach((id) => stores.pictures.delete(id));
+    });
+  });
+  scans = scans.filter((item) => !reports.includes(item));
+  reports.forEach((report) => sidesOf(report).forEach(forgetUrls));
 }
+
+const deleteScanReport = (report) => deleteScanReports([report]);
 
 // Object URLs for the stored pictures (made once per picture)
 const scanUrls = new Map();
@@ -1447,8 +1555,9 @@ async function handleScanImage(blob, target, fromCamera = false) {
   const side = await buildSide(blob, fromCamera);
   let report = target && scans.find((item) => item.id === target.reportId);
   if (report) {
-    if (report.sides[target.side]) forgetUrls(report.sides[target.side]);
     report.sides[target.side] = side;
+    // A new photo while editing: saved together with the other changes
+    if (editingReport(report)) reportEdit = null;
   } else {
     report = { id: uuid(), createdAt: new Date().toISOString(), card: null, sides: { front: side, back: null } };
   }
@@ -1498,17 +1607,91 @@ const setGrade = (element, grade) => {
   if (grade) element.classList.add(`grade-${grade}`);
 };
 
+// How the scans are sorted (kept on this device). Centering: by the front's
+// worse direction (the bigger side of its worse split), best = closest to 50/50.
+const SCAN_SORT_KEY = "scanSortV1";
+const frontOffCentre = (report) => {
+  const c = centeringOf(report.sides.front.lines);
+  return Math.max(Math.abs(c.left - 50), Math.abs(c.top - 50));
+};
+const SCAN_SORTS = {
+  newest: { label: "Newest first", compare: (a, b) => (b.createdAt || "").localeCompare(a.createdAt || "") },
+  oldest: { label: "Oldest first", compare: (a, b) => (a.createdAt || "").localeCompare(b.createdAt || "") },
+  name: {
+    label: "Pokémon A → Z",
+    // Not linked to a card: last
+    compare: (a, b) => !a.card - !b.card || collator.compare(a.card?.name || "", b.card?.name || ""),
+  },
+  best: { label: "Best centering", compare: (a, b) => frontOffCentre(a) - frontOffCentre(b) },
+  worst: { label: "Worst centering", compare: (a, b) => frontOffCentre(b) - frontOffCentre(a) },
+};
+let scanSort = SCAN_SORTS[storageGet(SCAN_SORT_KEY)] ? storageGet(SCAN_SORT_KEY) : "newest";
+
+$("scanSort").addEventListener("click", () => {
+  openCardMenu($("scanSort"), [
+    { heading: "Sort scans by" },
+    ...Object.entries(SCAN_SORTS).map(([value, sort]) => ({
+      label: `${sort.label}${value === scanSort ? " ✓" : ""}`,
+      action: () => {
+        scanSort = value;
+        storageSet(SCAN_SORT_KEY, value);
+        renderScans();
+      },
+    })),
+  ]);
+});
+
+// Selecting scans (to delete several at once): null when not selecting
+let scanSelection = null; // Set of report ids
+
+function setScanSelecting(on) {
+  scanSelection = on ? new Set() : null;
+  renderScans();
+}
+
+$("scanSelect").addEventListener("click", () => setScanSelecting(!scanSelection));
+$("scanSelectDone").addEventListener("click", () => setScanSelecting(false));
+$("scanSelectAll").addEventListener("click", () => {
+  if (!scanSelection) return;
+  const shown = shownScans();
+  const all = shown.every((report) => scanSelection.has(report.id));
+  shown.forEach((report) => (all ? scanSelection.delete(report.id) : scanSelection.add(report.id)));
+  renderScans();
+});
+$("scanDeleteSelected").addEventListener("click", async () => {
+  if (!scanSelection?.size) return;
+  const chosen = scans.filter((report) => scanSelection.has(report.id));
+  const count = chosen.length;
+  if (!confirm(`Delete ${count === 1 ? "this scan" : `these ${count} scans`} and ${count === 1 ? "its" : "their"} photos?`)) return;
+  const ok = await attempt(() => deleteScanReports(chosen), "Could not delete the scans.");
+  if (!ok) return;
+  showToast(`${count} ${count === 1 ? "scan" : "scans"} deleted.`);
+  setScanSelecting(false);
+});
+
+// The scans matching the search, sorted
+function shownScans() {
+  const query = scanSearch.value.trim();
+  return scans
+    .filter((report) => scanMatches(report, query))
+    .sort((a, b) => SCAN_SORTS[scanSort].compare(a, b) || (b.createdAt || "").localeCompare(a.createdAt || ""));
+}
+
 async function renderScans() {
   await ensureScans();
   if (currentView !== "grades") return;
 
   const query = scanSearch.value.trim();
-  const shown = scans
-    .filter((report) => scanMatches(report, query))
-    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+  const shown = shownScans();
+  if (scanSelection) {
+    // Only what still exists
+    [...scanSelection].forEach((id) => scans.some((report) => report.id === id) || scanSelection.delete(id));
+    if (!scans.length) scanSelection = null;
+  }
 
   $("scansEmpty").hidden = scans.length > 0;
   $("scanTools").hidden = scans.length === 0;
+  $("scanSort").classList.toggle("active", scanSort !== "newest");
 
   // "5 scans · 3 different cards"
   const cards = new Set(shown.filter((report) => report.card).map((report) => cardKey(report.card)));
@@ -1516,27 +1699,60 @@ async function renderScans() {
   if (cards.size > 1) parts.push(`${cards.size} different cards`);
   $("scanSummary").textContent = scans.length ? parts.join(" · ") : "";
 
-  $("scanList").replaceChildren(...shown.map(createScanRow));
+  // Selecting: the bar with Select all / Delete (n) / Cancel
+  const selecting = Boolean(scanSelection);
+  $("scanSelect").hidden = selecting;
+  $("scanSelectBar").hidden = !selecting;
+  $("openScan").hidden = selecting;
+  if (selecting) {
+    const count = scanSelection.size;
+    $("scanDeleteSelected").disabled = count === 0;
+    $("scanDeleteSelected").textContent = count ? `Delete (${count})` : "Delete";
+    $("scanSelectAll").textContent = shown.length && shown.every((report) => scanSelection.has(report.id)) ? "Select none" : "Select all";
+  }
+
+  const list = $("scanList");
+  list.classList.toggle("selecting", selecting);
+  list.replaceChildren(...shown.map(createScanTile));
   $("scanNoMatch").hidden = !(scans.length && query && !shown.length);
 }
 
-function createScanRow(report) {
+// One scan: big picture with its outline in the centering colour, the
+// numbers underneath, then the card's name and details
+function createScanTile(report) {
   const front = report.sides.front;
-  const row = document.createElement("button");
-  row.type = "button";
-  row.className = "scan-row";
+  const tile = document.createElement("button");
+  tile.type = "button";
+  tile.className = "scan-tile";
+  const selected = Boolean(scanSelection?.has(report.id));
+  tile.classList.toggle("selected", selected);
+  if (scanSelection) tile.setAttribute("aria-pressed", String(selected));
 
-  const picture = document.createElement("img");
-  picture.className = "scan-row-thumb";
-  picture.alt = "";
-  picture.src = urlFor(front.thumb);
+  const frame = document.createElement("span");
+  frame.className = "scan-tile-picture";
+  const picture = Object.assign(document.createElement("img"), { className: "scan-row-thumb", alt: "", src: urlFor(front.thumb) });
+  setGrade(picture, sideGrade(front));
+  frame.appendChild(picture);
+  if (scanSelection) {
+    frame.appendChild(Object.assign(document.createElement("span"), { className: "scan-tile-check", ariaHidden: "true" }));
+  }
 
-  const text = document.createElement("span");
-  text.className = "scan-row-text";
+  // Left / right and top / bottom, each in its colour
+  const c = centeringOf(front.lines);
+  const values = document.createElement("span");
+  values.className = "scan-row-values scan-tile-values";
+  const pair = (label, a, b) => {
+    const line = document.createElement("span");
+    line.className = "scan-tile-pair";
+    const name = Object.assign(document.createElement("span"), { className: "scan-tile-label", textContent: label });
+    const numbers = Object.assign(document.createElement("span"), { textContent: `${formatShare(a)}/${formatShare(b)}` });
+    setGrade(numbers, centeringGrade(a));
+    line.append(name, numbers);
+    return line;
+  };
+  values.append(pair("L/R", c.left, c.right), pair("T/B", c.top, c.bottom));
 
-  const name = document.createElement("span");
-  name.className = "scan-row-name";
-  name.textContent = scanName(report);
+  const name = Object.assign(document.createElement("span"), { className: "scan-row-name", textContent: scanName(report) });
   name.classList.toggle("muted", !report.card);
 
   const meta = document.createElement("span");
@@ -1550,22 +1766,17 @@ function createScanRow(report) {
     .filter(Boolean)
     .join(" · ");
 
-  // Thumbnail outline and numbers in the centering colours
-  setGrade(picture, sideGrade(front));
-  const values = document.createElement("span");
-  values.className = "scan-row-values";
-  const c = centeringOf(front.lines);
-  const pair = (label, a, b) => {
-    const span = Object.assign(document.createElement("span"), { textContent: `${label} ${formatShare(a)}/${formatShare(b)}` });
-    setGrade(span, centeringGrade(a));
-    return span;
-  };
-  values.append(pair("L/R", c.left, c.right), " · ", pair("T/B", c.top, c.bottom));
-
-  text.append(name, meta, values);
-  row.append(picture, text);
-  row.addEventListener("click", () => openScanReport(report));
-  return row;
+  tile.append(frame, values, name, meta);
+  tile.addEventListener("click", () => {
+    if (!scanSelection) {
+      openScanReport(report);
+      return;
+    }
+    if (scanSelection.has(report.id)) scanSelection.delete(report.id);
+    else scanSelection.add(report.id);
+    renderScans();
+  });
+  return tile;
 }
 
 let scanSearchTimer = null;
@@ -1575,11 +1786,18 @@ scanSearch.addEventListener("input", () => {
 });
 
 // ---------- One report ----------
+// A report is fixed once made: it's shown as measured, with nothing to tap by
+// mistake. Edit (top right) unlocks it: move the lines, measure again, new
+// photos, change or remove the linked card... Nothing is saved until Done;
+// Cancel puts everything back as it was. Adding a missing back photo works
+// without Edit.
 
 let openScanId = null;
 const adjusting = { front: false, back: false };
+let reportEdit = null; // { reportId, before } while a report is being edited
 
 function openScanReport(report) {
+  if (reportEdit && reportEdit.reportId !== report.id) cancelReportEdit();
   openScanId = report.id;
   adjusting.front = adjusting.back = false;
   scrollPositions.scanReport = 0;
@@ -1588,6 +1806,38 @@ function openScanReport(report) {
 }
 
 const currentScanReport = () => scans?.find((report) => report.id === openScanId);
+const editingReport = (report) => Boolean(report && reportEdit?.reportId === report.id);
+
+// A copy to go back to: the sides' settings (photos themselves never change,
+// they're only replaced) and the linked card
+const copySide = (side) => side && { ...side, lines: { ...side.lines }, auto: { ...side.auto }, stats: { ...side.stats } };
+
+function startReportEdit(report) {
+  reportEdit = {
+    reportId: report.id,
+    before: { card: report.card, sides: { front: copySide(report.sides.front), back: copySide(report.sides.back) } },
+  };
+  renderScanReport();
+}
+
+function cancelReportEdit() {
+  if (!reportEdit) return;
+  const report = scans?.find((item) => item.id === reportEdit.reportId);
+  if (report) {
+    report.card = reportEdit.before.card;
+    report.sides = reportEdit.before.sides;
+  }
+  reportEdit = null;
+  adjusting.front = adjusting.back = false;
+}
+
+async function finishReportEdit(report) {
+  const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
+  if (!ok) return;
+  reportEdit = null;
+  adjusting.front = adjusting.back = false;
+  renderScanReport();
+}
 
 async function renderScanReport() {
   await ensureScans();
@@ -1597,7 +1847,13 @@ async function renderScanReport() {
     showView("grades");
     return;
   }
+  const editing = editingReport(report);
   $("reportTitle").textContent = report.card?.name || "Scan report";
+  $("reportEdit").textContent = editing ? "Done" : "Edit";
+  $("reportEdit").classList.toggle("primary-pill", editing);
+  $("reportCancel").hidden = !editing;
+  $("reportDelete").hidden = !editing;
+  $("scanReportView").classList.toggle("editing", editing);
   renderReportCard(report);
   renderCenteringSummary(report);
   $("reportFront").replaceChildren(createReportSide(report, "front"));
@@ -1609,6 +1865,7 @@ function renderReportCard(report) {
   const box = $("reportCard");
   box.replaceChildren();
   const card = report.card;
+  const editing = editingReport(report);
 
   if (!card) {
     const text = document.createElement("p");
@@ -1630,8 +1887,18 @@ function renderReportCard(report) {
   picture.setAttribute("aria-label", `Details of ${card.name}`);
   const source = imageUrl(card, "low");
   if (/^https?:\/\//i.test(source)) {
-    const image = Object.assign(document.createElement("img"), { src: source, alt: "", loading: "lazy" });
-    picture.appendChild(image);
+    picture.appendChild(Object.assign(document.createElement("img"), { src: source, alt: "" }));
+  } else {
+    // Japanese and some English cards: their picture comes from a list that
+    // may not be loaded yet. Load it, then show the card again.
+    picture.appendChild(Object.assign(document.createElement("span"), { className: "report-card-placeholder", textContent: card.name }));
+    if (!jaImages || !enImages) {
+      Promise.all([loadJaImages(), loadEnImages()]).then(() => {
+        if (currentView === "scanReport" && currentScanReport() === report && /^https?:\/\//i.test(imageUrl(card, "low"))) {
+          renderReportCard(report);
+        }
+      });
+    }
   }
   picture.addEventListener("click", () => openCardDetails(card));
   // Its outline in the front's centering colour
@@ -1648,37 +1915,50 @@ function renderReportCard(report) {
     textContent: [setLabelOf(card), numberLabel(card), LANGUAGE_NAMES[card.lang]].filter(Boolean).join(" · "),
   });
   text.append(...[name, english, meta].filter(Boolean));
+  box.append(picture, text);
 
-  const change = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "Change",
-  });
-  change.addEventListener("click", () => linkScanToCard(report));
-
-  box.append(picture, text, change);
+  // Changing or removing the card: in Edit
+  if (editing) {
+    const buttons = document.createElement("div");
+    buttons.className = "report-card-buttons";
+    const change = Object.assign(document.createElement("button"), { type: "button", className: "pill-button", textContent: "Change" });
+    change.addEventListener("click", () => linkScanToCard(report));
+    const remove = Object.assign(document.createElement("button"), { type: "button", className: "pill-button", textContent: "Remove" });
+    remove.addEventListener("click", () => {
+      report.card = null;
+      renderScanReport();
+    });
+    buttons.append(change, remove);
+    box.appendChild(buttons);
+  }
 }
 
 // ---------- Centering at a glance: front and back as small cards ----------
 // Each is a mini picture of the card itself (cut at its outer edges), with its
 // 4 numbers on it where they belong (top, left, right, bottom), in the colour
 // of their direction; the outline has the side's colour. Made to be
-// recognisable on a screenshot.
+// recognisable on a screenshot. A missing back: tap it to take its photo.
 function renderCenteringSummary(report) {
   const box = $("reportCentering");
-  box.replaceChildren(centeringCard(report.sides.front, "Front"), centeringCard(report.sides.back, "Back"));
+  box.replaceChildren(centeringCard(report, "front", "Front"), centeringCard(report, "back", "Back"));
 }
 
-function centeringCard(side, title) {
+function centeringCard(report, sideName, title) {
+  const side = report.sides[sideName];
   const slot = document.createElement("figure");
   slot.className = "centering-slot";
-  const card = document.createElement("div");
+  const card = document.createElement(side ? "div" : "button");
   card.className = "centering-card";
-  card.dataset.side = title.toLowerCase();
+  card.dataset.side = sideName;
   const name = Object.assign(document.createElement("figcaption"), { className: "centering-card-name", textContent: title });
   if (!side) {
+    card.type = "button";
     card.classList.add("empty");
-    card.append(Object.assign(document.createElement("span"), { className: "centering-card-empty muted", textContent: "No photo yet" }));
+    card.setAttribute("aria-label", `Add a photo of the ${sideName}`);
+    card.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M12 9v6M9 12h6" /></svg>';
+    card.append(Object.assign(document.createElement("span"), { className: "centering-card-empty", textContent: `Add ${sideName} photo` }));
+    card.addEventListener("click", () => pickSidePhoto(card, report, sideName));
   } else {
     fillCenteringCard(card, side);
   }
@@ -1720,6 +2000,7 @@ function fillCenteringCard(card, side) {
   );
 }
 
+// Linking a card: saved right away. Changing it in Edit: saved with Done.
 function linkScanToCard(report) {
   openCardPicker("Which card is this?", async (card) => {
     report.card = {
@@ -1732,16 +2013,19 @@ function linkScanToCard(report) {
       setName: card.setName || setNameOf(card),
       ...(card.tp ? { tp: card.tp, extra: true } : {}),
     };
-    const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
-    if (!ok) return;
+    if (!editingReport(report)) {
+      const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
+      if (!ok) return;
+    }
     slotDialog.close();
     renderScanReport();
   });
 }
 
-// One side (front / back): picture with the lines, the numbers, buttons
+// One side (front / back): picture with the lines, how sure, and in Edit the buttons
 function createReportSide(report, sideName) {
   const side = report.sides[sideName];
+  const editing = editingReport(report);
   const box = document.createElement("section");
   box.className = "report-side";
 
@@ -1775,68 +2059,23 @@ function createReportSide(report, sideName) {
   overlay.setAttribute("viewBox", `0 0 ${side.w} ${side.h}`);
   overlay.setAttribute("preserveAspectRatio", "none");
   figure.append(picture, overlay);
-  figure.classList.toggle("adjusting", adjusting[sideName]);
+  const dragging = editing && adjusting[sideName];
+  figure.classList.toggle("adjusting", dragging);
 
   const numbers = document.createElement("div");
   numbers.className = "report-numbers";
 
   const redraw = () => {
-    drawLines(overlay, side, adjusting[sideName]);
+    drawLines(overlay, side, dragging);
     fillNumbers(numbers, side);
     const summary = document.querySelector(`#reportCentering .centering-card[data-side="${sideName}"]`);
     if (summary) fillCenteringCard(summary, side);
   };
   redraw();
-  // Dragging redraws only the lines and numbers; letting go saves and redraws
-  // the whole report (e.g. "Measure again" can be used then)
-  if (adjusting[sideName]) {
-    enableDragging(overlay, side, redraw, async () => {
-      await saveScanReport(report);
-      renderScanReport();
-    });
-  }
+  // Dragging redraws the lines and numbers; letting go redraws the whole report
+  if (dragging) enableDragging(overlay, side, redraw, async () => renderScanReport());
 
-  // Buttons
-  const actions = document.createElement("div");
-  actions.className = "report-actions";
-  const adjust = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "toggle-pill",
-    textContent: adjusting[sideName] ? "Done" : "Adjust lines",
-  });
-  adjust.setAttribute("aria-pressed", String(adjusting[sideName]));
-  adjust.addEventListener("click", () => {
-    adjusting[sideName] = !adjusting[sideName];
-    renderScanReport();
-  });
-
-  const remeasure = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "Measure again",
-  });
-  // From the original photo: find, straighten and measure again (with the
-  // newest way of doing it). Older scans without it: back to traq's lines.
-  remeasure.disabled = !side.original && !side.adjusted;
-  remeasure.title = side.original ? "Find, straighten and measure the card again" : "Back to the lines traq found";
-  remeasure.addEventListener("click", async () => {
-    remeasure.disabled = true;
-    const ok = await attempt(async () => {
-      if (side.original) {
-        const fresh = await buildSide(side.original, side.fromCamera);
-        forgetUrls(side);
-        report.sides[sideName] = fresh;
-      } else {
-        side.lines = { ...side.auto };
-        side.adjusted = false;
-      }
-      await saveScanReport(report);
-    }, "Could not measure again.");
-    if (ok) renderScanReport();
-    else remeasure.disabled = false;
-  });
-
-  // The original photo, to keep or send (share sheet on phones)
+  // The original photo, to keep or send (share sheet on phones): always there
   const save = Object.assign(document.createElement("button"), {
     type: "button",
     className: "pill-button",
@@ -1845,12 +2084,59 @@ function createReportSide(report, sideName) {
   save.hidden = !side.original;
   save.addEventListener("click", () => shareScanPhoto(side.original, `traq-scan-${sideName}.jpg`));
 
-  const replace = Object.assign(document.createElement("button"), {
+  const actions = document.createElement("div");
+  actions.className = "report-actions";
+
+  if (!editing) {
+    actions.append(save);
+    box.append(figure, numbers, actions);
+    return box;
+  }
+
+  // ----- Edit: everything that changes the measurement (saved with Done) -----
+  // Runs one change; on failure the side stays as it was
+  const change = (button, work, failure) => async () => {
+    button.disabled = true;
+    const ok = await attempt(work, failure);
+    if (ok) renderScanReport();
+    else button.disabled = false;
+  };
+
+  const adjust = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "toggle-pill",
+    textContent: "Adjust lines",
+  });
+  adjust.setAttribute("aria-pressed", String(adjusting[sideName]));
+  adjust.addEventListener("click", () => {
+    adjusting[sideName] = !adjusting[sideName];
+    renderScanReport();
+  });
+
+  // From the original photo: find, straighten and measure again (with the
+  // newest way of doing it). Older scans without it: back to traq's lines.
+  const remeasure = Object.assign(document.createElement("button"), {
     type: "button",
     className: "pill-button",
-    textContent: "New photo",
+    textContent: "Measure again",
   });
-  replace.addEventListener("click", () => pickSidePhoto(replace, report, sideName));
+  remeasure.disabled = !side.original && !side.adjusted;
+  remeasure.title = side.original ? "Find, straighten and measure the card again" : "Back to the lines traq found";
+  remeasure.addEventListener(
+    "click",
+    change(
+      remeasure,
+      async () => {
+        if (side.original) {
+          report.sides[sideName] = await buildSide(side.original, side.fromCamera);
+        } else {
+          side.lines = { ...side.auto };
+          side.adjusted = false;
+        }
+      },
+      "Could not measure again.",
+    ),
+  );
 
   // The picture ends at the card's edge (no background): read it that way
   const cut = Object.assign(document.createElement("button"), {
@@ -1860,18 +2146,20 @@ function createReportSide(report, sideName) {
   });
   cut.setAttribute("aria-pressed", String(Boolean(side.cropped)));
   cut.title = "The photo ends exactly at the card's edge, with no background around it";
-  cut.addEventListener("click", async () => {
-    cut.disabled = true;
-    const ok = await attempt(async () => {
-      const image = await blobToImage(side.image);
-      const cut = !side.cropped;
-      const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), cut, cut ? null : side.prior || null);
-      Object.assign(side, { lines, auto: { ...lines }, stats, cropped: !side.cropped, adjusted: false });
-      await saveScanReport(report);
-    }, "Could not measure the picture again.");
-    if (ok) renderScanReport();
-    else cut.disabled = false;
-  });
+  cut.addEventListener(
+    "click",
+    change(
+      cut,
+      async () => {
+        const image = await blobToImage(side.image);
+        const cropped = !side.cropped;
+        const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), cropped, cropped ? null : side.prior || null);
+        if (side.stats?.turned != null) stats.turned = side.stats.turned;
+        Object.assign(side, { lines, auto: { ...lines }, stats, cropped, adjusted: false });
+      },
+      "Could not measure the picture again.",
+    ),
+  );
 
   const turn = Object.assign(document.createElement("button"), {
     type: "button",
@@ -1879,15 +2167,14 @@ function createReportSide(report, sideName) {
     textContent: "Turn 180°",
   });
   turn.title = "The card is upside down";
-  turn.addEventListener("click", async () => {
-    turn.disabled = true;
-    const ok = await attempt(async () => {
-      await turnSide(side);
-      await saveScanReport(report);
-    }, "Could not turn the picture.");
-    if (ok) renderScanReport();
-    else turn.disabled = false;
+  turn.addEventListener("click", change(turn, () => turnSide(side), "Could not turn the picture."));
+
+  const replace = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "New photo",
   });
+  replace.addEventListener("click", () => pickSidePhoto(replace, report, sideName));
 
   actions.append(adjust, remeasure, cut, turn, replace, save);
   if (sideName === "back") {
@@ -1896,11 +2183,8 @@ function createReportSide(report, sideName) {
       className: "pill-button",
       textContent: "Remove",
     });
-    remove.addEventListener("click", async () => {
-      if (!confirm("Remove the photo of the back?")) return;
-      forgetUrls(side);
+    remove.addEventListener("click", () => {
       report.sides.back = null;
-      await attempt(() => saveScanReport(report), "Could not save the scan.");
       renderScanReport();
     });
     actions.appendChild(remove);
@@ -1910,7 +2194,7 @@ function createReportSide(report, sideName) {
     className: "muted report-hint",
     textContent: "Drag a line onto the card's edge (white: outer edge, green: where the border ends).",
   });
-  hint.hidden = !adjusting[sideName];
+  hint.hidden = !dragging;
 
   box.append(figure, hint, actions, numbers);
   return box;
@@ -2116,10 +2400,35 @@ function enableDragging(svg, side, redraw, save) {
   svg.addEventListener("pointercancel", end);
 }
 
-$("reportBack").addEventListener("click", () => showView("grades"));
+// Back while editing: the changes are kept only when saved
+$("reportBack").addEventListener("click", () => {
+  if (editingReport(currentScanReport())) {
+    if (!confirm("Leave without saving your changes?")) return;
+    cancelReportEdit();
+  }
+  showView("grades");
+});
+
+// Edit / Done
+$("reportEdit").addEventListener("click", () => {
+  const report = currentScanReport();
+  if (!report) return;
+  if (editingReport(report)) finishReportEdit(report);
+  else startReportEdit(report);
+});
+
+// Cancel: everything back as it was before Edit
+$("reportCancel").addEventListener("click", () => {
+  cancelReportEdit();
+  renderScanReport();
+});
+
+// Delete the whole report (in Edit, at the bottom)
 $("reportDelete").addEventListener("click", async () => {
   const report = currentScanReport();
-  if (!report || !confirm("Delete this scan report and its photos?")) return;
+  if (!report) return;
+  if (!confirm("Delete this scan report and its photos?")) return;
+  if (editingReport(report)) reportEdit = null;
   const ok = await attempt(() => deleteScanReport(report), "Could not delete the scan.");
   if (ok) showView("grades");
 });

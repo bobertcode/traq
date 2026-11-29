@@ -5134,7 +5134,8 @@ let updateCheck = null;
 const safeToReload = () =>
   !document.querySelector("dialog[open]") &&
   !document.activeElement?.matches?.("input, textarea") &&
-  !scan.busy;
+  !scan.busy &&
+  !(typeof reportEdit !== "undefined" && reportEdit); // a scan report being edited (scans.js)
 
 function checkForUpdate() {
   if (!RUNNING_VERSION || updateCheck) return;

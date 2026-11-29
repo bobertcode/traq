@@ -1,5 +1,17 @@
 [
   {
+    "version": "v0.00.051",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan reports are fixed once made: Edit unlocks lines, Measure again, Cut at card edge, new photos and the linked card",
+      "Done saves, Cancel puts everything back",
+      "Fixed: Measure again failing with a loading error after another change to the report (photos are now stored separately, written once)",
+      "Linked card: its picture shows again, and it can be removed in Edit",
+      "Tap the empty Back card to take a photo of the back",
+      "Scans page: bigger pictures with left/right and top/bottom underneath, sort (newest, oldest, Pokemon, best or worst centering), select several to delete them\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.050",
     "date": "2026-11-29",
     "changes": [

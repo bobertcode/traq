@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.050" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.051" />
   </head>
 
   <body>
@@ -285,8 +285,22 @@
 
         <!-- Search by Pokémon: all scans of it, also of different cards -->
         <div id="scanTools" class="scan-tools" hidden>
-          <input id="scanSearch" class="scan-search" type="search" placeholder="Search scans by Pokémon" aria-label="Search scans by Pokémon" autocomplete="off" enterkeyhint="search" />
+          <div class="scan-tools-row">
+            <input id="scanSearch" class="scan-search" type="search" placeholder="Search scans by Pokémon" aria-label="Search scans by Pokémon" autocomplete="off" enterkeyhint="search" />
+            <button id="scanSort" class="tool-button" type="button" aria-label="Sort scans">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />
+              </svg>
+            </button>
+            <button id="scanSelect" class="pill-button" type="button">Select</button>
+          </div>
           <span id="scanSummary" class="toolbar-info muted"></span>
+          <!-- Selecting scans to delete them together -->
+          <div id="scanSelectBar" class="scan-select-bar" hidden>
+            <button id="scanSelectAll" class="pill-button" type="button">Select all</button>
+            <button id="scanDeleteSelected" class="pill-button danger-pill" type="button" disabled>Delete</button>
+            <button id="scanSelectDone" class="pill-button" type="button">Cancel</button>
+          </div>
         </div>
         <div id="scanList" class="scan-list"></div>
         <p id="scanNoMatch" class="status" hidden>No scans of that Pokémon. Only scans linked to a card can be found by name.</p>
@@ -324,13 +338,16 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
           </button>
           <h2 id="reportTitle" class="page-title-grow report-title">Scan report</h2>
-          <button id="reportDelete" class="pill-button" type="button">Delete</button>
+          <button id="reportCancel" class="pill-button" type="button" hidden>Cancel</button>
+          <button id="reportEdit" class="pill-button" type="button">Edit</button>
         </div>
 
         <div id="reportCard" class="report-card"></div>
         <div id="reportCentering" class="report-centering" aria-label="Centering, front and back"></div>
         <div id="reportFront"></div>
         <div id="reportBackSide"></div>
+        <!-- Deleting the whole report: only while editing -->
+        <button id="reportDelete" class="danger-button report-delete" type="button" hidden>Delete scan</button>
         <input id="reportUpload" type="file" accept="image/*" hidden />
       </section>
 
@@ -745,7 +762,7 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.050" defer></script>
-    <script src="./scans.js?v=0.00.050" defer></script>
+    <script src="./app.js?v=0.00.051" defer></script>
+    <script src="./scans.js?v=0.00.051" defer></script>
   </body>
 </html>
