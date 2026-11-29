@@ -411,18 +411,18 @@ async function saveShowcase(cards) {
 // ---------- Friends ----------
 
 const personOf = (id) => social.people.get(id) || { id };
-const heading = (text) => Object.assign(document.createElement("div"), { className: "people-heading", textContent: text });
+const heading = (text) => Object.assign(document.createElement("div"), { className: "social-people-heading", textContent: text });
 
 // One user: picture, name, and what you can do (add, accept...)
 function personRow(person) {
   const row = document.createElement("div");
-  row.className = "person-row";
+  row.className = "social-person";
   const open = document.createElement("button");
   open.type = "button";
-  open.className = "person-row-open";
+  open.className = "social-person-open";
   open.append(
     userAvatar(person),
-    Object.assign(document.createElement("span"), { className: "person-row-name", textContent: person.username || "No username yet" }),
+    Object.assign(document.createElement("span"), { className: "social-person-name", textContent: person.username || "No username yet" }),
   );
   open.addEventListener("click", () => openUserProfile(person.id));
   row.append(open, relationButtons(person.id, true));
@@ -730,7 +730,7 @@ function renderFriendBinder() {
       ...binder.pages.map((page, index) => {
         const section = document.createElement("section");
         section.className = "friend-page";
-        section.appendChild(Object.assign(document.createElement("div"), { className: "people-heading", textContent: `Page ${index + 1}` }));
+        section.appendChild(Object.assign(document.createElement("div"), { className: "social-people-heading", textContent: `Page ${index + 1}` }));
         const grid = document.createElement("div");
         grid.className = "friend-grid";
         grid.style.setProperty("--columns", columns);

@@ -4150,18 +4150,18 @@ button.centering-card.empty:active {
 }
 
 /* People: search results, requests, friends */
-.people-list:empty {
+.social-people:empty {
   display: none;
 }
 
-.people-list {
+.social-people {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 12px;
 }
 
-.people-heading {
+.social-people-heading {
   margin-top: 4px;
   color: #9ca3af;
   font-size: 12px;
@@ -4170,7 +4170,7 @@ button.centering-card.empty:active {
   text-transform: uppercase;
 }
 
-.person-row {
+.social-person {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4180,7 +4180,7 @@ button.centering-card.empty:active {
   background: #1f2937;
 }
 
-.person-row-open {
+.social-person-open {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4193,7 +4193,7 @@ button.centering-card.empty:active {
   text-align: left;
 }
 
-.person-row-name {
+.social-person-name {
   overflow: hidden;
   font-weight: 650;
   text-overflow: ellipsis;
@@ -4206,7 +4206,7 @@ button.centering-card.empty:active {
   gap: 6px;
 }
 
-.person-row .pill-button {
+.social-person .pill-button {
   min-height: 34px;
   padding: 6px 12px;
   font-size: 13px;
@@ -4342,7 +4342,7 @@ input.switch:disabled {
   margin-bottom: 20px;
 }
 
-.friend-page .people-heading {
+.friend-page .social-people-heading {
   margin-bottom: 8px;
 }
 

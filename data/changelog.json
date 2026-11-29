@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.058",
+    "date": "2026-11-29",
+    "changes": [
+      "Fixed: Tomobako\u0027s people list looked broken, because it shared style names with the friends list in Social\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.057",
     "date": "2026-11-29",
     "changes": [

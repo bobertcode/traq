@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.057" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.058" />
   </head>
 
   <body>
@@ -386,7 +386,7 @@
           <!-- Friend requests (only when there are any) -->
           <section id="friendRequestsBox" class="social-section" hidden>
             <h3 class="social-heading">Friend requests</h3>
-            <div id="friendRequests" class="people-list"></div>
+            <div id="friendRequests" class="social-people"></div>
           </section>
 
           <!-- Your friends -->
@@ -431,8 +431,8 @@
         </div>
         <input id="friendSearch" class="scan-search" type="search" placeholder="Search by username" aria-label="Search by username" autocomplete="off" autocapitalize="none" enterkeyhint="search" />
         <p class="muted social-note friend-search-note">Type at least 2 letters of their username.</p>
-        <div id="friendResults" class="people-list"></div>
-        <div id="friendSent" class="people-list"></div>
+        <div id="friendResults" class="social-people"></div>
+        <div id="friendSent" class="social-people"></div>
       </section>
 
       <!-- Someone's profile: their showcase, and for friends their shared collections -->
@@ -872,8 +872,8 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.057" defer></script>
-    <script src="./scans.js?v=0.00.057" defer></script>
-    <script src="./social.js?v=0.00.057" defer></script>
+    <script src="./app.js?v=0.00.058" defer></script>
+    <script src="./scans.js?v=0.00.058" defer></script>
+    <script src="./social.js?v=0.00.058" defer></script>
   </body>
 </html>
