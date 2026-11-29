@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.060",
+    "date": "2026-11-29",
+    "changes": [
+      "Dark icon redrawn like an energy symbol: a dark disc with a sharp crescent",
+      "Icon picker: icons sit in the middle of their buttons and fill the whole width\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.059",
     "date": "2026-11-29",
     "changes": [

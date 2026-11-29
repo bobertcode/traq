@@ -1777,9 +1777,26 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 }
 
 #iconChoices {
+  /* Spread over the whole width (no gap on the right) */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
   max-height: 188px;
   overflow-y: auto;
   padding: 2px;
+}
+
+/* Each icon in the middle of its button */
+#iconChoices .icon-choice {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 42px;
+}
+
+#iconChoices .icon-choice .material-symbols-rounded {
+  max-width: none;
+  width: 22px;
+  text-align: center;
 }
 
 .card-menu {
