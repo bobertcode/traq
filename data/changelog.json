@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.047",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan finds the card from straight lines, like document scanners: tries every combination of edges and picks the one with a card's exact proportions (63:88) and background just outside every side",
+      "Works for silver-bordered cards on light backgrounds, cards crooked inside a top-loader, and photos taken at a slight angle (perspective corrected)"
+    ]
+  },
+  {
     "version": "v0.00.046",
     "date": "2026-11-29",
     "changes": [

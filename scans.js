@@ -721,13 +721,267 @@ function cardShape(corners, tolerance = 1) {
   return null;
 }
 
+// ---------- Card outline from straight lines ----------
+// Like document-scanner apps: the photo becomes an edge map (blurred a little
+// so holo sparkle doesn't count), and every straight line per side (tilted
+// up to about 19 degrees) is scored by how strongly it follows an edge. The
+// best few lines per side are candidates: the artwork box, the card, the
+// top-loader, a table edge... Every combination of a left, right, top and
+// bottom line is tried; the card is the one with near-right corners and a
+// card's proportions, 63 : 88 = 0.716 (the artwork box is about 0.69, a
+// top-loader's opening about 0.75). Each side has its own line, so a photo
+// taken at a slight angle (one side closer, so bigger) is also caught.
+
+const LINE_MAP_WIDTH = 480;
+const CARD_RATIO = 63 / 88;
+
+// Edge maps: how strongly the colour changes left-right (gx) and up-down (gy)
+function edgeMaps(source) {
+  const px = readPixels(source, LINE_MAP_WIDTH);
+  const { data, w, h } = px;
+  // Blur (box 5 x 5, as two passes) so fine holo texture fades out
+  const blurred = new Float32Array(w * h * 3);
+  const temp = new Float32Array(w * h * 3);
+  const radius = 2;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        let count = 0;
+        for (let d = -radius; d <= radius; d++) {
+          const xx = x + d;
+          if (xx < 0 || xx >= w) continue;
+          sum += data[(y * w + xx) * 4 + c];
+          count += 1;
+        }
+        temp[(y * w + x) * 3 + c] = sum / count;
+      }
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        let count = 0;
+        for (let d = -radius; d <= radius; d++) {
+          const yy = y + d;
+          if (yy < 0 || yy >= h) continue;
+          sum += temp[(yy * w + x) * 3 + c];
+          count += 1;
+        }
+        blurred[(y * w + x) * 3 + c] = sum / count;
+      }
+    }
+  }
+  const gx = new Float32Array(w * h);
+  const gy = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      let sx = 0;
+      let sy = 0;
+      for (let c = 0; c < 3; c++) {
+        sx += Math.abs(blurred[(y * w + x + 1) * 3 + c] - blurred[(y * w + x - 1) * 3 + c]);
+        sy += Math.abs(blurred[((y + 1) * w + x) * 3 + c] - blurred[((y - 1) * w + x) * 3 + c]);
+      }
+      gx[y * w + x] = sx;
+      gy[y * w + x] = sy;
+    }
+  }
+
+  // The background's colours, from the photo's outer frame
+  const band = Math.max(3, Math.round(Math.min(w, h) * 0.035));
+  const samples = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x >= band && x < w - band && y >= band && y < h - band) continue;
+      if ((x + y) % 3) continue;
+      const i = (y * w + x) * 3;
+      samples.push([blurred[i], blurred[i + 1], blurred[i + 2]]);
+    }
+  }
+  const background = colourGroups(samples, 4);
+  return { w, h, gx, gy, blurred, background };
+}
+
+// How unlike the background the strip just outside a side line is (0 = it is
+// background, as outside a real card edge). Worst of the sampled spots' typical value.
+function outsideDifference(maps, line, vertical, outward) {
+  const { w, h, blurred, background } = maps;
+  const along = vertical ? h : w;
+  const middle = along / 2;
+  const offset = Math.max(3, Math.round((vertical ? w : h) * 0.015)) * outward;
+  const distances = [];
+  for (let t = Math.round(along * 0.2); t < along * 0.8; t += 4) {
+    const pos = Math.round(line.slope * t + line.offset + offset);
+    const x = vertical ? pos : t;
+    const y = vertical ? t : pos;
+    if (x < 0 || y < 0 || x >= w || y >= h) continue;
+    const i = (y * w + x) * 3;
+    const colour = [blurred[i], blurred[i + 1], blurred[i + 2]];
+    let nearest = Infinity;
+    for (const centre of background) nearest = Math.min(nearest, colourDistance(colour, centre));
+    distances.push(nearest);
+  }
+  return distances.length ? median(distances) : 0;
+}
+
+// Candidate lines for one direction. vertical: x = pos + slope * (y - h/2)
+// (left / right edges, scored on gx); otherwise y = pos + slope * (x - w/2).
+// Only the middle 70 % of the line counts (the card's corners are rounded).
+function lineCandidates(maps, vertical) {
+  const { w, h } = maps;
+  const g = vertical ? maps.gx : maps.gy;
+  const along = vertical ? h : w; // length of a line
+  const across = vertical ? w : h; // positions
+  const slopes = [];
+  for (let s = -0.34; s <= 0.3401; s += 0.01) slopes.push(s);
+  const from = Math.round(along * 0.15);
+  const to = Math.round(along * 0.85);
+  const middle = along / 2;
+  const scores = new Float32Array(slopes.length * across);
+  slopes.forEach((slope, si) => {
+    for (let pos = 0; pos < across; pos++) {
+      let sum = 0;
+      let count = 0;
+      for (let t = from; t < to; t += 2) {
+        const q = Math.round(pos + slope * (t - middle));
+        if (q < 1 || q >= across - 1) continue;
+        sum += vertical ? g[t * w + q] : g[q * w + t];
+        count += 1;
+      }
+      scores[si * across + pos] = count > (to - from) / 4 ? sum / count : 0;
+    }
+  });
+  // Local best lines (no stronger line very close in position and slope)
+  const found = [];
+  for (let si = 0; si < slopes.length; si++) {
+    for (let pos = 2; pos < across - 2; pos++) {
+      const value = scores[si * across + pos];
+      if (value <= 0) continue;
+      let best = true;
+      for (let ds = -3; ds <= 3 && best; ds++) {
+        const sj = si + ds;
+        if (sj < 0 || sj >= slopes.length) continue;
+        for (let dp = -4; dp <= 4; dp++) {
+          if (!ds && !dp) continue;
+          const other = scores[sj * across + pos + dp];
+          if (other > value || (other === value && (ds < 0 || (ds === 0 && dp < 0)))) {
+            best = false;
+            break;
+          }
+        }
+      }
+      if (best) found.push({ pos, slope: slopes[si], score: value });
+    }
+  }
+  found.sort((a, b) => b.score - a.score);
+  const firstHalf = found.filter((line) => line.pos < across / 2).slice(0, 7);
+  const secondHalf = found.filter((line) => line.pos >= across / 2).slice(0, 7);
+  return { firstHalf, secondHalf, middle: (vertical ? h : w) / 2 };
+}
+
+// The card's 4 corners from straight lines (top-left, top-right, bottom-right,
+// bottom-left, in the source's pixels), or null
+function cornersFromLines(source) {
+  const maps = edgeMaps(source);
+  const verticals = lineCandidates(maps, true);
+  const horizontals = lineCandidates(maps, false);
+  const toLine = (line, middle) => ({ slope: line.slope, offset: line.pos - line.slope * middle });
+  let best = null;
+  for (const left of verticals.firstHalf) {
+    for (const right of verticals.secondHalf) {
+      for (const top of horizontals.firstHalf) {
+        for (const bottom of horizontals.secondHalf) {
+          const L = toLine(left, verticals.middle);
+          const R = toLine(right, verticals.middle);
+          const T = toLine(top, horizontals.middle);
+          const B = toLine(bottom, horizontals.middle);
+          const corners = [crossLines(L, T), crossLines(R, T), crossLines(R, B), crossLines(L, B)];
+          if (!cardShape(corners, 1.3)) continue;
+          const length = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
+          const ratio =
+            (length(corners[0], corners[1]) + length(corners[3], corners[2])) /
+            (length(corners[0], corners[3]) + length(corners[1], corners[2]));
+          const error = Math.min(Math.abs(ratio - CARD_RATIO) / CARD_RATIO, Math.abs(ratio - 1 / CARD_RATIO) / (1 / CARD_RATIO));
+          if (error > 0.03) continue;
+          // Just outside a real card edge there's background (outside the
+          // artwork box or a line in the card there's still card)
+          const outside = Math.max(
+            outsideDifference(maps, L, true, -1),
+            outsideDifference(maps, R, true, 1),
+            outsideDifference(maps, T, false, -1),
+            outsideDifference(maps, B, false, 1),
+          );
+          if (outside > 75) continue;
+          // Strong edges all round, proportions close to a card's
+          const strength = Math.min(left.score, right.score, top.score, bottom.score) * 2 + left.score + right.score + top.score + bottom.score;
+          const value = (strength * (1 - (error / 0.03) * 0.6)) / (1 + outside / 30);
+          if (!best || value > best.value) best = { value, lines: { left: L, right: R, top: T, bottom: B } };
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  return refineCorners(source, best.lines, maps.w);
+}
+
+// Places rough side lines (at map width mapWidth) exactly on the photo at
+// 1000 px and returns the corners in the source's pixels, or null
+function refineCorners(source, roughLines, mapWidth) {
+  const px = readPixels(source, 1000);
+  const toPx = px.w / mapWidth;
+  const sides = { left: [], right: [], top: [], bottom: [] };
+  const window = Math.max(4, px.w * 0.012);
+  const at = (line, t) => (line.slope * (t / toPx) + line.offset) * toPx;
+  for (let k = 0; k < STRAIGHT_LINES; k++) {
+    const f = 0.18 + (0.64 * k) / (STRAIGHT_LINES - 1);
+    const y = px.h * f;
+    const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
+    const left = refineEdge(row, at(roughLines.left, y), window);
+    const right = refineEdge(reverseEdges(row), px.w - 1 - at(roughLines.right, y), window);
+    if (left !== null) sides.left.push([y, left]);
+    if (right !== null) sides.right.push([y, px.w - 1 - right]);
+
+    const x = px.w * f;
+    const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
+    const top = refineEdge(column, at(roughLines.top, x), window);
+    const bottom = refineEdge(reverseEdges(column), px.h - 1 - at(roughLines.bottom, x), window);
+    if (top !== null) sides.top.push([x, top]);
+    if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
+  }
+  // Where the photo gives no clear edge, the rough line is used
+  const lines = Object.fromEntries(
+    Object.entries(sides).map(([name, points]) => {
+      const line = fitLine(points);
+      return [name, line || { slope: roughLines[name].slope, offset: roughLines[name].offset * toPx }];
+    }),
+  );
+  const scale = (source.naturalWidth || source.width) / px.w;
+  const corners = [
+    crossLines(lines.left, lines.top),
+    crossLines(lines.right, lines.top),
+    crossLines(lines.right, lines.bottom),
+    crossLines(lines.left, lines.bottom),
+  ].map(([x, y]) => [x * scale, y * scale]);
+  const shape = cardShape(corners);
+  if (!shape) return null;
+  // A card photographed sideways: turn it upright (top-left = what was bottom-left)
+  return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
+}
+
 // The card's 4 corners in the picture (top-left, top-right, bottom-right,
-// bottom-left), or null when they can't be found for sure.
+// bottom-left), or null when they can't be found for sure: straight lines
+// first, the colour map when they don't give a card-shaped outline.
+function findCardCorners(source) {
+  return cornersFromLines(source) || cornersFromColourMap(source);
+}
+
+// The card's 4 corners from the colour map (see cardMap), or null.
 // 1. Colour map, from the middle outwards: roughly where each edge is.
 // 2. Along ~30 lines per side on the full-size photo: the exact edge, close
 //    to that rough position. 3. Straight lines through those points, corners
 //    where they cross, and a strict card-shape check.
-function findCardCorners(source) {
+function cornersFromColourMap(source) {
   const map = cardMap(source);
   const run = Math.max(4, Math.round(Math.min(map.w, map.h) * 0.04)); // solid background
   const cx = map.w / 2;
