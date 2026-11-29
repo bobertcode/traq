@@ -132,6 +132,19 @@ main {
   font-size: 20px;
 }
 
+/* "keep track" under the big title (only before a search) */
+.brand-slogan {
+  margin: -10px 0 0;
+  color: #9ca3af;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.home:not(.idle) .brand-slogan {
+  display: none;
+}
+
 .search-wrap {
   view-transition-name: search;
   position: sticky;
@@ -2984,7 +2997,8 @@ input.size-slider {
   padding: 16px;
 }
 
-/* Card outline (63 × 88 mm), the rest of the camera picture dimmed */
+/* Card outline (63 × 88 mm): only the white line, everything else stays
+   clearly visible (a soft shadow keeps the line visible on white cards) */
 .scan-frame {
   position: absolute;
   top: 50%;
@@ -2993,9 +3007,10 @@ input.size-slider {
   aspect-ratio: 63 / 88;
   max-width: 86%;
   translate: -50% -50%;
-  border: 2px solid rgb(255 255 255 / 85%);
+  border: 2px solid rgb(255 255 255 / 90%);
   border-radius: 4.5% / 3.2%;
-  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 45%);
+  background: transparent;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 60%));
   pointer-events: none;
 }
 
@@ -3051,7 +3066,6 @@ input.size-slider {
 .scan-stage video,
 .scan-frame,
 .scan-shutter,
-.scan-torch,
 .scan-side-button {
   outline: none;
 }
@@ -3064,20 +3078,34 @@ input.size-slider {
   display: none !important;
 }
 
-/* Upload (left of the shutter); the right side stays empty for balance */
+/* Shutter in the middle; flashlight + upload right of it (left-handed: left) */
 .scan-actions {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
-  justify-items: center;
+  align-items: center;
 }
 
-.scan-actions > :not(.scan-side-button) {
+.scan-main {
   grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.scan-side {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.left-handed .scan-side {
+  grid-column: 1;
+  flex-direction: row-reverse; /* upload stays nearest the thumb's edge */
 }
 
 .scan-side-button {
-  grid-column: 1;
-  grid-row: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3089,8 +3117,7 @@ input.size-slider {
   font-size: 12px;
 }
 
-.scan-side-button svg,
-.scan-torch svg {
+.scan-side-button svg {
   width: 26px;
   height: 26px;
   fill: none;
@@ -3100,33 +3127,12 @@ input.size-slider {
   stroke-linejoin: round;
 }
 
-/* Flashlight: round button on the camera picture, yellow when on */
-.scan-torch {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: rgb(17 24 39 / 70%);
-  color: white;
+/* Flashlight on: yellow */
+#scanTorch[aria-pressed="true"] {
+  color: #fbbf24;
 }
 
-.scan-torch svg {
-  width: 22px;
-  height: 22px;
-}
-
-.scan-torch[aria-pressed="true"] {
-  background: #fbbf24;
-  color: #111827;
-}
-
-.scan-torch[aria-pressed="true"] svg {
+#scanTorch[aria-pressed="true"] svg {
   fill: currentColor;
 }
 

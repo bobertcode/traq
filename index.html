@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.032" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.033" />
   </head>
 
   <body>
@@ -55,6 +55,7 @@
             onerror="this.remove()"
           />
           <h1 class="brand-title">traq</h1>
+          <p class="brand-slogan">keep track</p>
         </header>
 
         <div class="search-wrap">
@@ -221,25 +222,32 @@
           <div id="scanFrame" class="scan-frame" aria-hidden="true"></div>
           <img id="scanPhoto" class="scan-photo" alt="The card you took a picture of" hidden />
           <p id="scanMessage" class="scan-message" hidden></p>
-          <!-- Flashlight (only where the browser can switch it) -->
-          <button id="scanTorch" class="scan-torch" type="button" aria-label="Flashlight" aria-pressed="false" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-          </button>
         </div>
 
+        <!-- Shutter in the middle; flashlight + upload on the side of your
+             thumb (right, or left in left-handed mode: Settings) -->
         <div class="scan-actions">
-          <!-- Upload a picture you already have -->
-          <button id="scanUploadButton" class="scan-side-button" type="button" aria-label="Upload a photo">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="3" />
-              <circle cx="9" cy="10" r="2" />
-              <path d="m21 16-5-5-9 9" />
-            </svg>
-            <span>Upload</span>
-          </button>
-          <button id="scanShutter" class="scan-shutter" type="button" aria-label="Take picture" hidden></button>
-          <button id="scanRetake" class="secondary-button" type="button" hidden>Retake</button>
-          <button id="scanFileButton" class="primary-button" type="button" hidden>Take a photo</button>
+          <div class="scan-main">
+            <button id="scanShutter" class="scan-shutter" type="button" aria-label="Take picture" hidden></button>
+            <button id="scanRetake" class="secondary-button" type="button" hidden>Retake</button>
+            <button id="scanFileButton" class="primary-button" type="button" hidden>Take a photo</button>
+          </div>
+          <div class="scan-side">
+            <!-- Flashlight (only where the browser can switch it) -->
+            <button id="scanTorch" class="scan-side-button" type="button" aria-label="Flashlight" aria-pressed="false" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
+              <span>Light</span>
+            </button>
+            <!-- Upload a picture you already have -->
+            <button id="scanUploadButton" class="scan-side-button" type="button" aria-label="Upload a photo">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <circle cx="9" cy="10" r="2" />
+                <path d="m21 16-5-5-9 9" />
+              </svg>
+              <span>Upload</span>
+            </button>
+          </div>
         </div>
         <!-- Without a camera on the page: the phone's camera app -->
         <input id="scanFile" type="file" accept="image/*" capture="environment" hidden />
@@ -339,6 +347,15 @@
           </div>
           <input id="sizeSlider" class="size-slider" type="range" min="2.5" max="9" step="0.02" aria-label="Card size" />
           <button id="sizeReset" class="link-button" type="button">Back to the automatic size</button>
+        </div>
+
+        <!-- Which side the extra buttons go (e.g. flashlight and upload on Scan) -->
+        <div class="panel">
+          <div class="panel-title">Hand</div>
+          <p class="muted panel-note">
+            Puts buttons like the flashlight and upload on Scan on the side of your thumb.
+          </p>
+          <div id="handChoices" class="chips"></div>
         </div>
 
         <!-- Logged in: change username -->
@@ -618,6 +635,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.032" defer></script>
+    <script src="./app.js?v=0.00.033" defer></script>
   </body>
 </html>

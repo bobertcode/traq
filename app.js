@@ -5306,6 +5306,12 @@ async function setUser(newUser) {
 // what's inside the outline. What happens with the picture comes in a later
 // update; for now it's only shown. Without camera access (or a browser that
 // can't show the camera on the page) the phone's own camera app is used.
+//
+// Home-screen apps on iPhones ask for camera access again for every new
+// camera stream. So the stream is asked for once and then only paused
+// (tracks disabled = camera off) when you leave Scan or take a picture, and
+// switched back on when you return. A new one is only needed after iOS ended
+// it (e.g. the app was closed).
 
 const scanVideo = $("scanVideo");
 const scan = {
@@ -5347,20 +5353,24 @@ async function setTorch(on) {
     scan.torch = on;
   } catch (error) {
     console.error("Flashlight:", error);
-    showToast("Could not switch the flashlight.");
+    if (on) showToast("Could not switch the flashlight.");
   }
-  setScanState({ live: true });
+  $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
 }
+
+const streamAlive = () =>
+  Boolean(scan.stream?.getVideoTracks().some((track) => track.readyState === "live"));
 
 async function startScan() {
   if (scan.photo) {
     setScanState({ photo: true });
     return;
   }
-  if (scan.stream) {
-    setScanState({ live: true });
+  if (streamAlive()) {
+    resumeCamera();
     return;
   }
+  if (scan.stream) stopCamera(); // ended by the phone: ask for a new one
   if (!navigator.mediaDevices?.getUserMedia) {
     setScanState({ message: "This browser can't show the camera here. Take a photo instead.", fallback: true });
     return;
@@ -5401,6 +5411,21 @@ async function startScan() {
   }
 }
 
+// Camera off, but the stream (and with it the permission) is kept
+function pauseCamera() {
+  if (scan.torch) setTorch(false);
+  scan.stream?.getTracks().forEach((track) => (track.enabled = false));
+  scanVideo.pause();
+}
+
+function resumeCamera() {
+  scan.stream.getTracks().forEach((track) => (track.enabled = true));
+  if (scanVideo.srcObject !== scan.stream) scanVideo.srcObject = scan.stream;
+  scanVideo.play().catch(() => {});
+  setScanState({ live: true });
+}
+
+// Ends the stream for good (the next start asks for the camera again)
 function stopCamera() {
   scan.stream?.getTracks().forEach((track) => track.stop()); // also turns the flashlight off
   scan.stream = null;
@@ -5413,7 +5438,7 @@ function showScanPhoto(blob) {
   scan.photo = blob;
   scan.photoUrl = URL.createObjectURL(blob);
   $("scanPhoto").src = scan.photoUrl;
-  stopCamera();
+  pauseCamera();
   setScanState({ photo: true });
 }
 
@@ -5473,12 +5498,36 @@ $("scanFile").addEventListener("change", () => {
   if (file) showScanPhoto(file);
 });
 
-// The camera goes off while the app is in the background
+// The camera goes off while the app is in the background (paused, so
+// coming back doesn't ask for access again)
 document.addEventListener("visibilitychange", () => {
   if (currentView !== "scan") return;
-  if (document.hidden) stopCamera();
+  if (document.hidden) pauseCamera();
   else startScan();
 });
+
+// ---------- Left- or right-handed (Settings) ----------
+// Where the side buttons go (Scan: flashlight and upload next to the shutter),
+// so they're under your thumb. Saved on this device.
+
+const HAND_KEY = "handV1";
+let hand = storageGet(HAND_KEY) === "left" ? "left" : "right";
+
+function applyHand() {
+  document.body.classList.toggle("left-handed", hand === "left");
+  $("handChoices").replaceChildren(
+    ...[
+      ["right", "Right-handed"],
+      ["left", "Left-handed"],
+    ].map(([value, label]) =>
+      createChip(label, hand === value, () => {
+        hand = value;
+        storageSet(HAND_KEY, value);
+        applyHand();
+      }),
+    ),
+  );
+}
 
 // ---------- Version history (tap Version on the Profile page) ----------
 // data/changelog.json: [{ version, date, changes: [...] }], newest first.
@@ -5575,7 +5624,7 @@ function showView(name) {
   if (name === currentView) return;
 
   if (selection.place) setSelecting(null); // selecting is per page
-  if (currentView === "scan") stopCamera(); // the camera is only on while you're on Scan
+  if (currentView === "scan") pauseCamera(); // the camera is only on while you're on Scan
 
   scrollPositions[currentView] = window.scrollY;
   if (tabOfView[currentView] !== "profile") lastMainView = currentView;
@@ -5891,6 +5940,7 @@ window.visualViewport?.addEventListener("scroll", fixBottomBars);
 
 buildChoices();
 buildOauthButtons();
+applyHand();
 showVersion();
 checkForUpdate();
 binders = loadLocalBinders();

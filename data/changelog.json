@@ -1,5 +1,16 @@
 [
   {
+    "version": "v0.00.033",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan asks for the camera only once while the app is open (the camera pauses instead of switching off)",
+      "Scan: only the white card outline, the camera picture around it is no longer darkened",
+      "Scan: flashlight and upload next to the shutter, on the side of your thumb",
+      "Settings: left- or right-handed mode",
+      "Home: keep track under the traq title"
+    ]
+  },
+  {
     "version": "v0.00.032",
     "date": "2026-11-29",
     "changes": [
