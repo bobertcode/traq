@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const API = "https://api.tcgdex.net/v2";
-const LANGUAGES = ["en", "ja"];
+const LANGUAGES = ["en", "ja", "de", "zh-tw", "zh-cn", "id"];
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function getJson(url) {

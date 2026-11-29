@@ -4,7 +4,10 @@
 
 const CONFIG = {
   apiBase: "https://api.tcgdex.net/v2",
-  languages: ["ja", "en"], // searched together; each card shows a JA / EN badge
+  // Searched together (the language filter can narrow it down). TCGdex
+  // codes: Japanese, English, German, Chinese (traditional / simplified),
+  // Indonesian.
+  languages: ["ja", "en", "de", "zh-tw", "zh-cn", "id"],
 
   // Supabase project: Project Settings → API. The anon / publishable key is
   // meant to be public; row level security (supabase/schema.sql) protects the data.
@@ -105,6 +108,25 @@ function setIcon(element, icon) {
     element.textContent = value;
   }
 }
+
+// ---------- Languages ----------
+
+const LANGUAGE_NAMES = {
+  ja: "Japanese",
+  en: "English",
+  de: "German",
+  "zh-tw": "Chinese (traditional)",
+  "zh-cn": "Chinese (simplified)",
+  id: "Indonesian",
+};
+
+// Sets numbered like the Japanese ones (SV2a...): they share the English set
+// and card names from data/ja-images.json / ja-names.json
+const ASIAN_LANGUAGES = new Set(["ja", "zh-tw", "zh-cn", "id"]);
+
+// Languages whose card names aren't the English ones: an English name is
+// searched there by Pokédex number ("charizard" -> 6 -> Glurak, 噴火龍)
+const DEX_LANGUAGES = new Set(["ja", "de", "zh-tw", "zh-cn"]);
 
 // ---------- Helpers ----------
 
@@ -875,19 +897,22 @@ function createCard(card, { binder = null } = {}) {
     element.appendChild(placeholder);
   }
 
-  if (card.lang) {
-    const tag = document.createElement("span");
-    tag.className = "lang-tag";
-    tag.textContent = card.lang.toUpperCase();
-    element.appendChild(tag);
-  }
-
   const content = document.createElement("div");
   content.className = "card-content";
 
   const title = document.createElement("div");
   title.className = "card-title";
   title.textContent = card.name || "Unknown card";
+
+  // Not English: the official English name underneath ("チルタリスex" / "Altaria ex")
+  const titleEn = document.createElement("div");
+  titleEn.className = "card-title-en";
+  element.refreshEnglishName = () => {
+    const english = englishNameOf(card);
+    titleEn.textContent = english && english !== card.name ? english : "";
+  };
+  element.refreshEnglishName();
+  loadEnglishNamesFor(card);
 
   // Line 1: set. Line 2: "20/189 · Holo". In a binder: the version you have;
   // in search: every version the card exists in ("Non-holo / Reverse holo")
@@ -1066,7 +1091,7 @@ function createCard(card, { binder = null } = {}) {
     );
   element.refreshSelected();
 
-  content.append(title, meta, actions);
+  content.append(title, titleEn, meta, actions);
   element.appendChild(content);
 
   const selecting = () => selection.place === place;
@@ -1264,7 +1289,7 @@ function loadSets(language) {
   setRequests[language] ||= Promise.all([
     fetchJson(`${CONFIG.apiBase}/${language}/sets`),
     loadSetDates(),
-    language === "ja" ? loadJaImages() : null, // extra pictures for Japanese cards
+    ASIAN_LANGUAGES.has(language) ? loadJaImages() : null, // extra pictures + English set names
   ])
     .then(([list, dates]) => {
       setMaps[language] = new Map(
@@ -1275,7 +1300,7 @@ function loadSets(language) {
             lang: language,
             name: set.name,
             // Japanese sets: the English name too ("アビスアイ" + "Abyss Eye")
-            nameEn: language === "ja" ? jaSetNames[set.id] || "" : "",
+            nameEn: ASIAN_LANGUAGES.has(language) ? jaSetNames[set.id] || "" : "",
             date: dates[language]?.[set.id] || "",
             // Code printed on cards: "MEW" (English), the set id for Japanese ("SV2a")
             abbr: dates.abbr?.[language]?.[set.id] || "",
@@ -1437,7 +1462,9 @@ function setIdOf(card) {
 // "アビスアイ · Abyss Eye" for Japanese sets with an English name
 function setLabel(set) {
   if (!set) return "";
-  return set.nameEn && set.nameEn !== set.name ? `${set.name} · ${set.nameEn}` : set.name;
+  // German sets have the same ids as the English ones
+  const english = set.nameEn || (set.lang === "de" ? setMaps.en?.get(set.id)?.name : "");
+  return english && english !== set.name ? `${set.name} · ${english}` : set.name;
 }
 const setLabelOf = (card) => setLabel(setInfoOf(card)) || setNameOf(card);
 
@@ -1963,7 +1990,11 @@ function setIdle(idle) {
     "(prefers-reduced-motion: reduce)",
   ).matches;
 
-  if (document.startViewTransition && !reduceMotion) {
+  // No animation while a dialog (e.g. Sort & filter) is open: the animation
+  // would be drawn on top of the dialog
+  const dialogOpen = Boolean(document.querySelector("dialog[open]"));
+
+  if (document.startViewTransition && !reduceMotion && !dialogOpen) {
     document.startViewTransition(apply);
   } else {
     apply();
@@ -2056,7 +2087,7 @@ function buildRequests(source, extra = "") {
     let names = [""];
     if (query) {
       names =
-        language === "ja" && !hasJapanese(query) && dexIds.length
+        DEX_LANGUAGES.has(language) && !hasJapanese(query) && dexIds.length
           ? dexIds.map((id) => `dexId=eq:${id}`)
           : [`name=${encodeURIComponent(query)}`];
     }
@@ -2110,12 +2141,76 @@ function loadJaNames() {
   jaNamesRequest ||= fetch("./data/ja-names.json")
     .then((response) => (response.ok ? response.json() : {}))
     .catch(() => ({}))
-    .then((data) => ({
-      names: data.names || {},
-      extraSets: data.extra?.sets || {},
-      extraCards: data.extra?.cards || [],
-    }));
+    .then((data) => {
+      jaNamesData = {
+        names: data.names || {},
+        extraSets: data.extra?.sets || {},
+        extraCards: data.extra?.cards || [],
+      };
+      return jaNamesData;
+    });
   return jaNamesRequest;
+}
+
+let jaNamesData = null; // once loaded
+
+// ---------- Official English names under non-English cards ----------
+// Japanese / Chinese / Indonesian: from data/ja-names.json (same set codes
+// and numbers). German: the English card with the same id (same sets).
+
+const englishSetCards = new Map(); // English set id -> { names: Map(localId -> name) }
+const englishSetQueue = [];
+let englishSetLoading = 0;
+
+function englishNameOf(card) {
+  if (!card || card.lang === "en" || card.extra) return "";
+  if (card.lang === "de") return englishSetCards.get(setIdOf(card))?.names?.get(card.localId) || "";
+  if (ASIAN_LANGUAGES.has(card.lang)) return jaNamesData?.names?.[setIdOf(card)]?.[card.localId] || "";
+  return "";
+}
+
+// Loads what englishNameOf needs for this card (once), then updates the cards
+function loadEnglishNamesFor(card) {
+  if (!card || card.lang === "en" || card.extra) return;
+
+  if (ASIAN_LANGUAGES.has(card.lang)) {
+    if (!jaNamesData) loadJaNames().then(refreshEnglishNames);
+    return;
+  }
+
+  if (card.lang === "de") {
+    const setId = setIdOf(card);
+    if (englishSetCards.has(setId)) return;
+    englishSetCards.set(setId, { names: null });
+    englishSetQueue.push(setId);
+    pumpEnglishSets();
+  }
+}
+
+// A few sets at a time (a German name search can touch many sets)
+function pumpEnglishSets() {
+  while (englishSetLoading < 4 && englishSetQueue.length) {
+    const setId = englishSetQueue.shift();
+    englishSetLoading += 1;
+    fetchList(`${CONFIG.apiBase}/en/cards?set.id=eq:${encodeURIComponent(setId)}`)
+      .then((list) => {
+        englishSetCards.get(setId).names = new Map(list.map((card) => [card.localId, card.name]));
+        refreshEnglishNames();
+      })
+      .catch(() => (englishSetCards.get(setId).names = new Map()))
+      .finally(() => {
+        englishSetLoading -= 1;
+        pumpEnglishSets();
+      });
+  }
+}
+
+let englishRefreshTimer = null;
+function refreshEnglishNames() {
+  clearTimeout(englishRefreshTimer);
+  englishRefreshTimer = setTimeout(() => {
+    document.querySelectorAll(".card").forEach((card) => card.refreshEnglishName?.());
+  }, 50);
 }
 
 // Words of a name: "Kanazawa's Pikachu" -> ["kanazawa", "s", "pikachu"]
@@ -2268,7 +2363,7 @@ async function runSearch() {
   }
 
   // An English name also finds the Japanese cards of that Pokémon
-  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
+  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.some((language) => DEX_LANGUAGES.has(language))) {
     searchData.source.dexIds = await dexIdsFor(source.query);
     if (requestId !== searchData.requestId) return;
   }
@@ -2295,7 +2390,7 @@ async function runSearch() {
     }
 
     const { language } = requests[index];
-    const byDex = language === "ja" && searchData.source.dexIds.length && !hasJapanese(source.query);
+    const byDex = DEX_LANGUAGES.has(language) && searchData.source.dexIds.length && !hasJapanese(source.query);
 
     result.value.forEach((card) => {
       const full = { ...card, lang: language };
@@ -3147,7 +3242,7 @@ async function runSlotSearch() {
     });
   }
 
-  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.includes("ja")) {
+  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.some((language) => DEX_LANGUAGES.has(language))) {
     request.dexIds = await dexIdsFor(source.query);
     if (requestId !== slotSearch.requestId) return;
   }
@@ -3161,7 +3256,7 @@ async function runSlotSearch() {
   settled.forEach((result, index) => {
     if (result.status !== "fulfilled") return;
     const { language } = requests[index];
-    const byDex = language === "ja" && request.dexIds.length && request.query && !hasJapanese(request.query);
+    const byDex = DEX_LANGUAGES.has(language) && request.dexIds.length && request.query && !hasJapanese(request.query);
     result.value.forEach((card) => {
       const full = { ...card, lang: language };
       if (seen.has(cardKey(full))) return;
@@ -4662,9 +4757,19 @@ function renderCardDetails(fullCard, indexCard) {
   title.textContent = fullCard.name || indexCard.name;
   cardDetails.appendChild(title);
 
+  // Not English: the official English name under the title
+  const english = englishNameOf(indexCard);
+  if (english && english !== title.textContent) {
+    const subtitle = document.createElement("p");
+    subtitle.className = "detail-name-en";
+    subtitle.textContent = english;
+    cardDetails.appendChild(subtitle);
+  }
+
   const official = fullCard.set?.cardCount?.official;
 
   const fields = [
+    ["Language", LANGUAGE_NAMES[indexCard.lang] || indexCard.lang?.toUpperCase()],
     ["Set", setLabel(setInfoOf(indexCard)) || fullCard.set?.name],
     [
       "Card number",

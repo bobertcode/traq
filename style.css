@@ -2571,3 +2571,71 @@ input.size-slider {
 .dense .qty-count {
   font-size: 12px;
 }
+
+/* ---------- Card corners ----------
+   The pictures have white corners baked in (scans are rectangles). Real cards
+   have ~3 mm round corners on 63 × 88 mm: 4.8% of the width, 3.4% of the
+   height. The picture fills a card-shaped box and is clipped to that shape. */
+
+.card-image,
+.pocket .card-image,
+.slot-result img,
+.drag-ghost.card-ghost img {
+  object-fit: cover;
+  border-radius: 4.8% / 3.4%;
+}
+
+.card-image {
+  background: none;
+}
+
+/* Details: exactly card-shaped (63 × 88), real size if it fits, never taller
+   than the screen; corners clipped the same way */
+.detail-image {
+  width: min(100%, calc(var(--px-per-mm, 3.78) * 63px), calc((80vh) * 63 / 88));
+  max-height: none;
+  aspect-ratio: 63 / 88;
+  object-fit: cover;
+  border-radius: 4.8% / 3.4%;
+}
+
+@media (max-width: 650px) {
+  .detail-image {
+    width: min(
+      calc(100% + 32px),
+      calc(var(--px-per-mm, 6) * 63px),
+      calc((100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 63 / 88)
+    );
+    max-height: none;
+    border-radius: 4.8% / 3.4%;
+  }
+}
+
+/* ---------- Official English name under non-English names ---------- */
+
+.card-title-en {
+  margin: -4px 0 6px;
+  color: #9ca3af;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.card-title-en:empty {
+  display: none;
+}
+
+.dense .card-title-en {
+  margin: -2px 0 4px;
+  font-size: 10px;
+}
+
+.cols-4 .card-title-en,
+.cols-5 .card-title-en {
+  display: none;
+}
+
+.detail-name-en {
+  margin: -8px 0 12px;
+  color: #9ca3af;
+  font-size: 15px;
+}
