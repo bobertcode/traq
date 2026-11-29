@@ -39,7 +39,7 @@ create table if not exists public.members (
 
 -- Who can approve sign-ups. Add yourself once (your account's email):
 --   insert into public.admins (user_id)
---   select id from auth.users where email = 'you@example.com'
+--   select id from auth.users where lower(email) = lower('you@example.com') -- any upper / lower case
 --   on conflict do nothing;
 create table if not exists public.admins (
   user_id uuid primary key references auth.users (id) on delete cascade
