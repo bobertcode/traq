@@ -206,6 +206,7 @@ function cardRecord(card, owned = false) {
     ...(Array.isArray(types) ? { types } : {}),
     ...(Array.isArray(variants) ? { variants } : {}),
     ...(card.rarity ? { rarity: card.rarity } : {}),
+    ...(card.tp ? { tp: card.tp, extra: true } : {}),
     owned,
   };
 }
@@ -641,7 +642,20 @@ async function addCards(binder, cards) {
 }
 
 // Collected or not (stored inside the card record, so no database change needed)
-const setCardOwned = (binder, key, owned) => updateCardRecord(binder, key, { owned });
+// How many copies you have (collections). Older cards have no number yet:
+// collected = 1, not collected = 0.
+const quantityOf = (record) => record?.qty ?? (record?.owned ? 1 : 0);
+
+// Collected or not; keeps the number of copies in step (collected = at least 1)
+const setCardOwned = (binder, key, owned) =>
+  updateCardRecord(binder, key, {
+    owned,
+    qty: owned ? Math.max(1, quantityOf(binder.cards[key])) : 0,
+  });
+
+// A number of copies; 0 = not collected
+const setCardQuantity = (binder, key, qty) =>
+  updateCardRecord(binder, key, { qty: Math.max(0, qty), owned: qty > 0 });
 
 // Changes some fields of a card in a binder (owned, types, set name...)
 async function updateCardRecord(binder, key, fields) {
@@ -799,7 +813,8 @@ function imageUrl(card, quality) {
   if (card.image) return `${card.image}/${quality}.webp`;
 
   const productId =
-    card.lang === "ja" && jaImages?.[setIdOf(card)]?.[normalizeCardNumber(card.localId)];
+    card.tp || // extra promo cards (see jaCardsByEnglishName)
+    (card.lang === "ja" && jaImages?.[setIdOf(card)]?.[normalizeCardNumber(card.localId)]);
   return productId
     ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_${quality === "high" ? "in_1000x1000" : "200w"}.jpg`
     : "";
@@ -935,6 +950,7 @@ function createCard(card, { binder = null } = {}) {
     );
 
     refreshOwnedButton();
+    refreshQuantity();
     if (ok) {
       updateBinderInfo();
       refreshBinderStats();
@@ -942,11 +958,43 @@ function createCard(card, { binder = null } = {}) {
     }
   };
 
+  // Collections: [−] 2 [+] = copies you have (tap the card for details)
+  const quantity = document.createElement("div");
+  quantity.className = "qty-control";
+  const minus = Object.assign(document.createElement("button"), { type: "button", textContent: "−" });
+  const count = Object.assign(document.createElement("span"), { className: "qty-count" });
+  const plus = Object.assign(document.createElement("button"), { type: "button", textContent: "+" });
+  minus.setAttribute("aria-label", "One copy less");
+  plus.setAttribute("aria-label", "One copy more");
+  quantity.append(minus, count, plus);
+
+  const refreshQuantity = () => {
+    if (!binder) return;
+    const qty = quantityOf(binder.cards[key]);
+    count.textContent = String(qty);
+    count.setAttribute("aria-label", `${qty} ${qty === 1 ? "copy" : "copies"}`);
+    minus.disabled = qty <= 0;
+  };
+
+  const changeQuantity = async (change) => {
+    const qty = Math.max(0, quantityOf(binder.cards[key]) + change);
+    count.textContent = String(qty); // show it right away
+    element.classList.toggle("missing", qty === 0);
+    const ok = await attempt(() => setCardQuantity(binder, key, qty), "Could not save. Try again.");
+    refreshQuantity();
+    refreshOwnedButton();
+    if (ok) {
+      updateBinderInfo();
+      refreshBinderStats();
+    }
+  };
+
+  minus.addEventListener("click", () => changeQuantity(-1));
+  plus.addEventListener("click", () => changeQuantity(1));
+
   if (binder) {
-    // In a binder: [Details] [⋯] — the ⋯ menu has collect / remove
-    const detailsButton = document.createElement("button");
-    detailsButton.textContent = "Details";
-    detailsButton.addEventListener("click", () => openCardDetails(card));
+    // In a collection: [− 2 +] [⋯] — the ⋯ menu has collect / version / remove
+    refreshQuantity();
 
     const moreButton = document.createElement("button");
     moreButton.className = "more-button";
@@ -996,7 +1044,7 @@ function createCard(card, { binder = null } = {}) {
       ]);
     });
 
-    actions.append(detailsButton, moreButton);
+    actions.append(quantity, moreButton);
     element.classList.add("in-binder");
   } else {
     ownedButton.addEventListener("click", () => openPicker(card));
@@ -2048,6 +2096,108 @@ function matchesSuffixes(card, query) {
   return wanted.every((word) => name.includes(word));
 }
 
+// ---------- English names for Japanese cards ----------
+// data/ja-names.json (made by scripts/update-ja-images.mjs) has the English
+// name of most Japanese cards, from TCGplayer: "altaria ex" then finds
+// チルタリスex even where TCGdex has no Pokédex number for it. It also has
+// Japanese promo cards TCGdex doesn't have at all (e.g. Kanazawa's Pikachu,
+// S-P 144): those become extra cards with their TCGplayer picture.
+// Loaded only when a search is typed in Latin letters.
+
+let jaNamesRequest = null;
+
+function loadJaNames() {
+  jaNamesRequest ||= fetch("./data/ja-names.json")
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}))
+    .then((data) => ({
+      names: data.names || {},
+      extraSets: data.extra?.sets || {},
+      extraCards: data.extra?.cards || [],
+    }));
+  return jaNamesRequest;
+}
+
+// Words of a name: "Kanazawa's Pikachu" -> ["kanazawa", "s", "pikachu"]
+const nameWords = (text) =>
+  text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+
+// Every typed word must be a word of the name (or the start of one, for
+// words of 3+ letters): "altaria ex" matches "Altaria ex", not "Exeggutor"
+function namesMatch(name, query) {
+  const words = nameWords(name);
+  return nameWords(query).every((typed) =>
+    words.some((word) => (typed.length >= 3 ? word.startsWith(typed) : word === typed)),
+  );
+}
+
+// A Japanese set's TCGdex cards, once per set
+const jaSetCards = new Map();
+function loadJaSetCards(setId) {
+  if (!jaSetCards.has(setId)) {
+    jaSetCards.set(
+      setId,
+      fetchList(`${CONFIG.apiBase}/ja/cards?set.id=eq:${encodeURIComponent(setId)}`).catch(() => []),
+    );
+  }
+  return jaSetCards.get(setId);
+}
+
+const JA_NAME_SETS_MAX = 25; // how many sets one name search may load
+const JA_NAME_CARDS_MAX = 400;
+
+// Japanese cards whose English name matches. sets: only these
+// ("ja/<set id>"), or all when empty.
+async function jaCardsByEnglishName(query, sets = []) {
+  if (!query || hasJapanese(query) || nameWords(query).length === 0) return [];
+  const { names, extraSets, extraCards } = await loadJaNames();
+  const allowed = sets.length
+    ? new Set(sets.filter((value) => value.startsWith("ja/")).map((value) => value.slice(3)))
+    : null;
+
+  // TCGdex cards: which numbers in which sets
+  const wanted = new Map(); // set id -> Set(localId)
+  let count = 0;
+  for (const [setId, cards] of Object.entries(names)) {
+    if (allowed && !allowed.has(setId)) continue;
+    for (const [localId, name] of Object.entries(cards)) {
+      if (!namesMatch(name, query)) continue;
+      if (!wanted.has(setId)) wanted.set(setId, new Set());
+      wanted.get(setId).add(localId);
+      count += 1;
+    }
+    if (count > JA_NAME_CARDS_MAX) break;
+  }
+
+  const found = [];
+  const setIds = [...wanted.keys()].slice(0, JA_NAME_SETS_MAX);
+  const lists = await Promise.all(setIds.map(loadJaSetCards));
+  lists.forEach((list, index) => {
+    const numbers = wanted.get(setIds[index]);
+    list.forEach((card) => {
+      if (numbers.has(card.localId)) found.push({ ...card, lang: "ja" });
+    });
+  });
+
+  // Promo cards only TCGplayer has
+  if (!allowed) {
+    extraCards.forEach(([code, localId, name, productId]) => {
+      if (!namesMatch(name, query)) return;
+      found.push({
+        id: `${code}-${localId}`,
+        localId,
+        name,
+        lang: "ja",
+        setName: extraSets[code]?.name || code,
+        tp: productId, // TCGplayer picture
+        extra: true, // not in TCGdex (no details, types or versions there)
+      });
+    });
+  }
+
+  return found;
+}
+
 // "Set Paldean Fates (PAF) · Search "PAF" as a name"
 function showSetHint(element, setNumber, query, asName) {
   const names = setNumber.sets
@@ -2159,6 +2309,20 @@ async function runSearch() {
       byLanguage.get(language).push(full);
     });
   });
+
+  // English name -> Japanese cards (TCGplayer names, and promos TCGdex lacks)
+  if (!setNumber && source.query && source.langs.includes("ja")) {
+    const extra = await jaCardsByEnglishName(source.query, source.sets);
+    if (requestId !== searchData.requestId) return;
+    extra.forEach((card) => {
+      const key = cardKey(card);
+      if (seen.has(key)) return;
+      seen.add(key);
+      card.setName = card.setName || setNameOf(card);
+      if (!byLanguage.has("ja")) byLanguage.set("ja", []);
+      byLanguage.get("ja").push(card);
+    });
+  }
 
   const lists = [...byLanguage.values()];
   searchData.results = searchData.source.sets.length ? lists.flat() : interleave(lists);
@@ -3009,6 +3173,18 @@ async function runSlotSearch() {
     });
   });
 
+  // English name -> Japanese cards (TCGplayer names, and promos TCGdex lacks)
+  if (!setNumber && source.query && source.langs.includes("ja")) {
+    const extra = await jaCardsByEnglishName(source.query, source.sets);
+    if (requestId !== slotSearch.requestId) return;
+    extra.forEach((card) => {
+      if (seen.has(cardKey(card))) return;
+      seen.add(cardKey(card));
+      card.setName = card.setName || setNameOf(card);
+      results.push(card);
+    });
+  }
+
   slotSearch.source = request;
   slotSearch.results = results;
   await showSlotResults();
@@ -3335,6 +3511,7 @@ const enriching = new Set();
 async function enrichBinder(binder) {
   const missing = Object.entries(binder.cards).filter(
     ([key, card]) =>
+      !card.extra && // promo cards TCGdex doesn't have
       (!Array.isArray(card.types) || !Array.isArray(card.variants) || !("rarity" in card)) &&
       !enriching.has(`${binder.id}|${key}`),
   );
@@ -4016,6 +4193,50 @@ $("signUpButton").addEventListener("click", () => {
   });
 });
 
+// ---------- Real card size ----------
+// A Pokémon card is 63 × 88 mm. Browsers don't know how big a screen really
+// is (CSS "mm" are only right on a normal desktop monitor), so traq guesses
+// the screen's pixels per millimetre and you can set it exactly in Settings.
+// --px-per-mm is used by the card details picture.
+
+const SIZE_KEY = "pxPerMmV1";
+const CARD_MM = { width: 63, height: 88 };
+
+function guessPxPerMm() {
+  const phone = window.matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) <= 500;
+  if (phone) return Math.min(screen.width, screen.height) / 66; // phone screens are ~62–70 mm wide
+  const tablet = window.matchMedia("(pointer: coarse)").matches;
+  if (tablet) return 5.2;
+  return 96 / 25.4; // desktop: CSS millimetres
+}
+
+function pxPerMm() {
+  const saved = Number(storageGet(SIZE_KEY));
+  return saved > 0 ? saved : guessPxPerMm();
+}
+
+function applyCardSize() {
+  const value = pxPerMm();
+  document.documentElement.style.setProperty("--px-per-mm", String(value));
+  $("sizeSlider").value = String(value);
+}
+
+$("sizeSlider").addEventListener("input", () => {
+  storageSet(SIZE_KEY, $("sizeSlider").value);
+  applyCardSize();
+});
+
+$("sizeReset").addEventListener("click", () => {
+  try {
+    localStorage.removeItem(SIZE_KEY);
+  } catch {
+    // ignore
+  }
+  applyCardSize();
+});
+
+applyCardSize();
+
 // ---------- Version (latest commit on GitHub) ----------
 
 const VERSION_KEY = "appVersion";
@@ -4392,6 +4613,12 @@ async function openCardDetails(card, { canAdd = false } = {}) {
   $("detailAdd").hidden = !canAdd;
   cardDialog.showModal();
   cardDetails.textContent = "Loading card details...";
+
+  // Promo cards TCGdex doesn't have: show what we know (name, set, number, picture)
+  if (card.extra) {
+    renderCardDetails({ ...card, set: { name: card.setName } }, card);
+    return;
+  }
 
   try {
     // Set names / extra Japanese pictures may not be loaded yet

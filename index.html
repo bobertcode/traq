@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.020" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.021" />
   </head>
 
   <body>
@@ -255,6 +255,20 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
           </button>
           <h2 class="page-title-grow">Settings</h2>
+        </div>
+
+        <!-- Real card size: screens don't tell their size, so it's set once here -->
+        <div class="panel">
+          <div class="panel-title">Real card size</div>
+          <p class="muted panel-note">
+            Hold a real card against the screen and move the slider until the outline is exactly as
+            big. Card details then show cards at their real size (63 × 88 mm).
+          </p>
+          <div class="size-preview-wrap">
+            <div id="sizePreview" class="size-preview"><span>63 × 88 mm</span></div>
+          </div>
+          <input id="sizeSlider" class="size-slider" type="range" min="2.5" max="9" step="0.02" aria-label="Card size" />
+          <button id="sizeReset" class="link-button" type="button">Back to the automatic size</button>
         </div>
 
         <!-- Logged in: change username -->
@@ -487,6 +501,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.020" defer></script>
+    <script src="./app.js?v=0.00.021" defer></script>
   </body>
 </html>

@@ -2459,3 +2459,115 @@ button.binder-page-title:focus-visible {
     object-fit: contain;
   }
 }
+
+/* ---------- Card details: real card size (63 × 88 mm) ----------
+   --px-per-mm comes from Settings → Real card size (or a guess) */
+
+.detail-image {
+  display: block;
+  width: min(100%, calc(var(--px-per-mm, 3.78) * 63px));
+  height: auto;
+  max-height: min(calc(var(--px-per-mm, 3.78) * 88px), 80vh);
+  margin: 0 auto 20px;
+  border-radius: calc(var(--px-per-mm, 3.78) * 3px); /* real cards: ~3 mm corners */
+  object-fit: contain;
+}
+
+@media (max-width: 650px) {
+  /* Phones: may use the dialog's side padding, centred on the screen */
+  .detail-image {
+    width: min(calc(100% + 32px), calc(var(--px-per-mm, 6) * 63px));
+    max-width: none;
+    max-height: min(
+      calc(var(--px-per-mm, 6) * 88px),
+      calc(100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom))
+    );
+    margin: 0 0 16px 50%;
+    transform: translateX(-50%);
+    border-radius: calc(var(--px-per-mm, 6) * 3px);
+  }
+}
+
+/* ---------- Settings: card size outline ---------- */
+
+.size-preview-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 6px 0;
+}
+
+/* Exactly 63 × 88 mm, centred on the screen even if wider than the panel */
+.size-preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--px-per-mm, 3.78) * 63px);
+  height: calc(var(--px-per-mm, 3.78) * 88px);
+  border: 2px dashed #60a5fa;
+  border-radius: calc(var(--px-per-mm, 3.78) * 3px);
+  background: rgb(37 99 235 / 8%);
+  color: #93c5fd;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+input.size-slider {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  -webkit-appearance: auto;
+  appearance: auto;
+  accent-color: #2563eb;
+}
+
+/* ---------- Collections: − 2 + copies ---------- */
+
+.qty-control {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid #4b5563;
+  border-radius: 7px;
+  background: #374151;
+  overflow: hidden;
+}
+
+.card-actions .qty-control button {
+  flex: none;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: white;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.card-actions .qty-control button:disabled {
+  opacity: 0.35;
+}
+
+.qty-count {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dense .card-actions .qty-control button {
+  width: 26px;
+  min-height: 30px;
+  font-size: 15px;
+}
+
+.dense .qty-count {
+  font-size: 12px;
+}

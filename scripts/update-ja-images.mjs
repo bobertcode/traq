@@ -4,6 +4,11 @@
 // It also saves the English name of every Japanese set ("アビスアイ" ->
 // "Abyss Eye"), shown next to the Japanese name and searchable.
 //
+// And data/ja-names.json: the English names of Japanese cards (so "altaria
+// ex" finds チルタリスex), plus Japanese promo cards TCGdex doesn't have at
+// all (e.g. Kanazawa's Pikachu from the Sword & Shield promos), with their
+// TCGplayer picture.
+//
 //   node scripts/update-ja-images.mjs
 //
 // How cards are matched:
@@ -163,20 +168,11 @@ async function loadEnglishDex() {
 const cleanName = (name) =>
   name.replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+-\s+.*$/, "").trim().toLowerCase();
 
-// ---------- Match ----------
+// "Kanazawa's Pikachu - 144/S-P" -> "Kanazawa's Pikachu" (keeps "(...)" parts)
+const englishName = (name) => name.replace(/\s+-\s+\S*\d\S*$/, "").trim();
 
-const result = { updated: new Date().toISOString().slice(0, 10), source: "tcgplayer", cards: {} };
-const debug = []; // with TRAQ_DEBUG=<file>: every match with both names, for checking
-const report = [];
-let found = 0;
-
-await forEachLimited([...missingBySet.entries()], 4, async ([set, missing]) => {
-  const groupIds = GROUP_OVERRIDES[set] || groupsByCode.get(set.toLowerCase());
-  if (!groupIds) {
-    report.push([set, 0, missing.length, "no TCGplayer set"]);
-    return;
-  }
-
+// Products of a TCGplayer set: cards only, plain versions before special ones
+async function productCards(groupIds) {
   const products = [];
   for (const groupId of groupIds) {
     try {
@@ -185,14 +181,13 @@ await forEachLimited([...missingBySet.entries()], 4, async ([set, missing]) => {
       console.warn(`Skipped group ${groupId}: ${error.message}`);
     }
   }
-
-  // Cards only (no booster boxes etc.); plain versions before special ones
-  const cards = products
+  return products
     .map((product) => {
       const extra = Object.fromEntries((product.extendedData || []).map((item) => [item.name, item.value]));
       return {
         id: product.productId,
         name: product.name,
+        rawNumber: extra.Number || "",
         number: extra.Number ? normalizeNumber(extra.Number) : "",
         isCard: Boolean(extra.Number || extra.Rarity),
         special: /\(/.test(product.name),
@@ -200,6 +195,35 @@ await forEachLimited([...missingBySet.entries()], 4, async ([set, missing]) => {
     })
     .filter((card) => card.isCard && card.id)
     .sort((a, b) => Number(a.special) - Number(b.special) || a.id - b.id);
+}
+
+// ---------- Match ----------
+
+const result = { updated: new Date().toISOString().slice(0, 10), source: "tcgplayer", cards: {} };
+const names = { updated: result.updated, names: {}, extra: { sets: {}, cards: [] } };
+const debug = []; // with TRAQ_DEBUG=<file>: every match with both names, for checking
+const report = [];
+const usedGroups = new Set();
+let found = 0;
+
+// Every TCGdex set (pictures only for cards without one, names for all)
+const cardsBySet = new Map();
+jaCards.forEach((card) => {
+  const set = setIdOf(card);
+  if (!cardsBySet.has(set)) cardsBySet.set(set, []);
+  cardsBySet.get(set).push(card);
+});
+
+await forEachLimited([...cardsBySet.entries()], 4, async ([set, allCards]) => {
+  const missing = missingBySet.get(set) || [];
+  const groupIds = GROUP_OVERRIDES[set] || groupsByCode.get(set.toLowerCase());
+  if (!groupIds) {
+    if (missing.length) report.push([set, 0, missing.length, "no TCGplayer set"]);
+    return;
+  }
+  groupIds.forEach((id) => usedGroups.add(id));
+
+  const cards = await productCards(groupIds);
 
   const byNumber = new Map();
   const nameOf = new Map(cards.map((card) => [card.id, card.name]));
@@ -208,7 +232,13 @@ await forEachLimited([...missingBySet.entries()], 4, async ([set, missing]) => {
   });
 
   const images = {};
+  const setNamesEn = {}; // localId -> English card name
   const unmatched = [];
+
+  allCards.forEach((card) => {
+    const id = byNumber.get(normalizeNumber(card.localId));
+    if (id) setNamesEn[card.localId] = englishName(nameOf.get(id));
+  });
 
   missing.forEach((card) => {
     const id = byNumber.get(normalizeNumber(card.localId));
@@ -244,6 +274,7 @@ await forEachLimited([...missingBySet.entries()], 4, async ([set, missing]) => {
       const productIds = productsByDex.get(number) || [];
       if (tcgdexCards.length === 1 && productIds.length === 1) {
         images[normalizeNumber(tcgdexCards[0].localId)] = productIds[0];
+        setNamesEn[tcgdexCards[0].localId] = englishName(nameOf.get(productIds[0]));
       }
     });
   }
@@ -253,11 +284,47 @@ await forEachLimited([...missingBySet.entries()], 4, async ([set, missing]) => {
     if (id) debug.push({ set, id: card.id, name: card.name, product: nameOf.get(id) });
   });
 
+  const byNumberOrder = ([a], [b]) => a.localeCompare(b, "en", { numeric: true });
   const count = Object.keys(images).length;
-  if (count) result.cards[set] = Object.fromEntries(Object.entries(images).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })));
+  if (count) result.cards[set] = Object.fromEntries(Object.entries(images).sort(byNumberOrder));
+  if (Object.keys(setNamesEn).length) names.names[set] = Object.fromEntries(Object.entries(setNamesEn).sort(byNumberOrder));
   found += count;
-  report.push([set, count, missing.length, groupIds.join(",")]);
+  if (missing.length) report.push([set, count, missing.length, groupIds.join(",")]);
 });
+
+// ---------- Japanese promos TCGdex doesn't have ----------
+// TCGplayer promo sets that no TCGdex set uses: their cards become extra
+// cards in traq (English name, set, number, TCGplayer picture).
+
+const promoGroups = groups.filter((group) => /promo/i.test(group.name) && !usedGroups.has(group.groupId));
+await forEachLimited(promoGroups, 4, async (group) => {
+  // "S-P: Sword & Shield Promos" -> "S-P"; "DPt-P Promotional cards" -> "DPt-P"
+  const code =
+    /^([^:]+):/.exec(group.name)?.[1]?.trim() ||
+    /^(\S+)\s+Promo/i.exec(group.name)?.[1] ||
+    group.abbreviation ||
+    `TP${group.groupId}`;
+  const cards = (await productCards([group.groupId])).filter((card) => card.rawNumber);
+  if (!cards.length) return;
+
+  names.extra.sets[code] = {
+    name: group.name.replace(/^[^:]+:\s*/, "").trim(),
+    date: (group.publishedOn || "").slice(0, 10),
+  };
+
+  const seen = new Set();
+  cards.forEach((card) => {
+    const localId = card.rawNumber.split("/")[0].trim();
+    if (!localId || seen.has(localId)) return; // plain version only
+    seen.add(localId);
+    names.extra.cards.push([code, localId, englishName(card.name), card.id]);
+  });
+});
+names.extra.cards.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1], "en", { numeric: true }));
+console.log(
+  `English names for ${Object.values(names.names).reduce((sum, set) => sum + Object.keys(set).length, 0)} Japanese cards; ` +
+    `${names.extra.cards.length} extra promo cards in ${Object.keys(names.extra.sets).length} promo sets`,
+);
 
 report.sort(([a], [b]) => a.localeCompare(b));
 report.forEach(([set, count, total, note]) => console.log(`${set.padEnd(8)} ${String(count).padStart(4)} / ${String(total).padEnd(4)} ${note}`));
@@ -269,4 +336,9 @@ const file = join(root, "data", "ja-images.json");
 await mkdir(dirname(file), { recursive: true });
 await writeFile(file, JSON.stringify(result) + "\n");
 console.log(`Saved ${file}`);
+
+names.names = Object.fromEntries(Object.entries(names.names).sort(([a], [b]) => a.localeCompare(b)));
+const namesFile = join(root, "data", "ja-names.json");
+await writeFile(namesFile, JSON.stringify(names) + "\n");
+console.log(`Saved ${namesFile}`);
 if (process.env.TRAQ_DEBUG) await writeFile(process.env.TRAQ_DEBUG, JSON.stringify(debug, null, 1));
