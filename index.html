@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.056" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.057" />
   </head>
 
   <body>
@@ -351,10 +351,16 @@
         <input id="reportUpload" type="file" accept="image/*" hidden />
       </section>
 
-      <!-- Social: sharing collections, public profiles. A placeholder for now -->
+      <!-- Social: your profile, friend requests, your friends -->
       <section id="socialView" class="view" hidden>
         <div class="page-head">
           <h2 class="page-title-grow">Social</h2>
+          <button id="openSocialSettings" class="tool-button" type="button" aria-label="Social settings" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+            </svg>
+          </button>
         </div>
 
         <!-- Logged out, waiting for approval, or the database isn't set up -->
@@ -372,30 +378,61 @@
 
         <div id="socialContent" hidden>
           <!-- You, as others see you: picture, username, 3 showcase cards -->
-          <section class="social-section">
+          <section class="social-profile">
             <div id="socialMe" class="social-me"></div>
-            <h3 class="social-heading">Showcase</h3>
-            <p class="muted social-note">3 cards everyone sees on your profile. Tap a spot to choose a card.</p>
             <div id="myShowcase" class="showcase"></div>
           </section>
 
-          <!-- Friends: search by username, requests, your friends -->
-          <section class="social-section">
-            <h3 class="social-heading">Friends</h3>
-            <input id="friendSearch" class="scan-search" type="search" placeholder="Search by username" aria-label="Search by username" autocomplete="off" autocapitalize="none" enterkeyhint="search" />
-            <div id="friendResults" class="people-list"></div>
+          <!-- Friend requests (only when there are any) -->
+          <section id="friendRequestsBox" class="social-section" hidden>
+            <h3 class="social-heading">Friend requests</h3>
             <div id="friendRequests" class="people-list"></div>
-            <div id="friendList" class="people-list"></div>
-            <p id="friendsEmpty" class="muted social-note" hidden>No friends yet. Search for a username to send a friend request.</p>
           </section>
 
-          <!-- Collections, binders and Tomobako friends can see -->
+          <!-- Your friends -->
           <section class="social-section">
-            <h3 class="social-heading">Shared with friends</h3>
-            <p class="muted social-note">Your friends see these on your profile. Nothing is shared until you switch it on.</p>
-            <div id="sharedList" class="shared-list"></div>
+            <div class="social-heading-row">
+              <h3 id="friendsHeading" class="social-heading">Friends</h3>
+              <button id="openAddFriend" class="pill-button primary-pill" type="button">Add friend</button>
+            </div>
+            <div id="friendList" class="friend-grid-list"></div>
+            <p id="friendsEmpty" class="muted social-note" hidden>No friends yet. Tap Add friend and search for their username.</p>
           </section>
         </div>
+      </section>
+
+      <!-- Social settings: your showcase cards and what friends can see -->
+      <section id="socialSettingsView" class="view" hidden>
+        <div class="page-head">
+          <button id="socialSettingsBack" class="back-button" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 class="page-title-grow">Social settings</h2>
+        </div>
+        <section class="social-section">
+          <h3 class="social-heading">Showcase</h3>
+          <p class="muted social-note">3 cards everyone sees on your profile. Tap a spot to choose a card, drag a card onto another spot to swap them.</p>
+          <div id="showcaseEditor" class="showcase editable"></div>
+        </section>
+        <section class="social-section">
+          <h3 class="social-heading">Shared with friends</h3>
+          <p class="muted social-note">Your friends see these on your profile. Nothing is shared until you switch it on.</p>
+          <div id="sharedList" class="shared-list"></div>
+        </section>
+      </section>
+
+      <!-- Adding friends: search by username, requests you sent -->
+      <section id="addFriendView" class="view" hidden>
+        <div class="page-head">
+          <button id="addFriendBack" class="back-button" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 class="page-title-grow">Add friend</h2>
+        </div>
+        <input id="friendSearch" class="scan-search" type="search" placeholder="Search by username" aria-label="Search by username" autocomplete="off" autocapitalize="none" enterkeyhint="search" />
+        <p class="muted social-note friend-search-note">Type at least 2 letters of their username.</p>
+        <div id="friendResults" class="people-list"></div>
+        <div id="friendSent" class="people-list"></div>
       </section>
 
       <!-- Someone's profile: their showcase, and for friends their shared collections -->
@@ -835,8 +872,8 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.056" defer></script>
-    <script src="./scans.js?v=0.00.056" defer></script>
-    <script src="./social.js?v=0.00.056" defer></script>
+    <script src="./app.js?v=0.00.057" defer></script>
+    <script src="./scans.js?v=0.00.057" defer></script>
+    <script src="./social.js?v=0.00.057" defer></script>
   </body>
 </html>

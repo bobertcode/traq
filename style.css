@@ -4434,3 +4434,142 @@ input.switch:disabled {
 #friendBinderView .page-head {
   padding-right: 48px; /* room for the profile picture */
 }
+
+/* ---------- Social tab: you on top, friends as tiles ---------- */
+#socialSettingsView > *:not(.page-head),
+#addFriendView > *:not(.page-head) {
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+#socialSettingsView .page-head,
+#addFriendView .page-head,
+#socialView .page-head {
+  padding-right: 48px; /* room for the profile picture */
+}
+
+.social-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 26px;
+  padding: 16px;
+  border: 1px solid #374151;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #1f2937, #161e2c);
+}
+
+.social-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 18px 0 10px;
+}
+
+.social-heading-row .social-heading {
+  margin: 0;
+}
+
+.social-heading-row .pill-button {
+  min-height: 36px;
+  padding: 6px 14px;
+}
+
+.friend-search-note {
+  margin-top: 8px;
+}
+
+/* Friends: picture, name, their showcase small */
+.friend-grid-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.friend-grid-list:empty {
+  display: none;
+}
+
+.friend-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 10px 12px;
+  border: 1px solid #374151;
+  border-radius: 16px;
+  background: #1f2937;
+  color: white;
+}
+
+.friend-tile:active {
+  background: #273244;
+}
+
+.friend-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.friend-tile-showcase {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 100%;
+}
+
+.friend-tile-card {
+  display: block;
+  aspect-ratio: 63 / 88;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #111827;
+}
+
+.friend-tile-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.friend-tile-card.empty {
+  border: 1px dashed #374151;
+  background: none;
+}
+
+.friend-tile-card .card-picture-name {
+  display: none;
+}
+
+/* Showcase in the settings: drag a card onto another spot */
+.showcase.editable .showcase-spot:not(.empty) {
+  touch-action: none; /* dragging doesn't scroll the page */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: box-shadow 0.15s, outline-color 0.15s;
+}
+
+.showcase-spot img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.showcase-spot.dragging {
+  position: relative;
+  z-index: 5;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 55%);
+  transition: none;
+}
+
+.showcase-spot.drop-target {
+  outline: 2px solid #ef4444;
+  outline-offset: 2px;
+}

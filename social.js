@@ -80,51 +80,71 @@ async function loadPeople(ids, force = false) {
   (data || []).forEach((person) => social.people.set(person.id, { ...person, showcase: person.showcase || [] }));
 }
 
-// ---------- The Social tab ----------
-
-async function renderSocial() {
-  if (currentView !== "social") return;
-  const empty = (title, text, action = null) => {
-    $("socialContent").hidden = true;
-    $("socialEmpty").hidden = false;
-    $("socialEmptyTitle").textContent = title;
-    $("socialEmptyText").textContent = text;
-    $("socialEmptyAction").hidden = !action;
-    if (action) {
-      $("socialEmptyAction").textContent = action.label;
-      $("socialEmptyAction").onclick = action.run;
-    }
-  };
-
-  if (!sb) return empty("Friends and shared collections", "Accounts aren't set up in this copy of traq.");
+// Why Social can't be used yet (logged out, waiting...), or null when it can.
+// Loads friendships and the card picture lists first.
+async function socialBlocker() {
+  if (!sb) return { title: "Friends and shared collections", text: "Accounts aren't set up in this copy of traq." };
   if (!user) {
-    return empty("Friends and shared collections", "Log in to find friends by their username, show off 3 cards on your profile and share collections with your friends.", {
-      label: "Log in",
-      run: () => showView("profile"),
-    });
+    return {
+      title: "Friends and shared collections",
+      text: "Log in to find friends by their username, show off 3 cards on your profile and share collections with your friends.",
+      action: { label: "Log in", run: () => showView("profile") },
+    };
   }
-  if (memberStatus === "rejected") return empty("Not approved", "This account wasn't approved, so Social isn't available.");
+  if (memberStatus === "rejected") return { title: "Not approved", text: "This account wasn't approved, so Social isn't available." };
   if (memberStatus !== "approved") {
-    return empty("Waiting for approval", "New accounts are approved by hand. Once yours is, you can find friends and share collections here.");
+    return { title: "Waiting for approval", text: "New accounts are approved by hand. Once yours is, you can find friends and share collections here." };
   }
-
   try {
     await Promise.all([loadSocial(), loadJaImages(), loadEnImages()]);
   } catch (error) {
     console.error(error);
-    return empty("Couldn't load Social", withReason("Check your connection and try again.", error));
+    return { title: "Couldn't load Social", text: withReason("Check your connection and try again.", error) };
   }
-  if (currentView !== "social") return;
   if (social.unavailable) {
-    return empty("Almost there", "Social needs a database update first: run supabase/schema.sql in Supabase (SQL Editor).");
+    return { title: "Almost there", text: "Social needs a database update first: run supabase/schema.sql in Supabase (SQL Editor)." };
+  }
+  return null;
+}
+
+// ---------- The Social tab: you, friend requests, your friends ----------
+
+async function renderSocial() {
+  if (currentView !== "social") return;
+  const blocker = await socialBlocker();
+  if (currentView !== "social") return;
+  $("openSocialSettings").hidden = Boolean(blocker);
+  if (blocker) {
+    $("socialContent").hidden = true;
+    $("socialEmpty").hidden = false;
+    $("socialEmptyTitle").textContent = blocker.title;
+    $("socialEmptyText").textContent = blocker.text;
+    $("socialEmptyAction").hidden = !blocker.action;
+    if (blocker.action) {
+      $("socialEmptyAction").textContent = blocker.action.label;
+      $("socialEmptyAction").onclick = blocker.action.run;
+    }
+    return;
   }
 
   $("socialEmpty").hidden = true;
   $("socialContent").hidden = false;
   renderSocialMe();
-  renderShowcase($("myShowcase"), profile?.showcase || [], true);
-  renderFriends();
-  renderSharedList();
+  renderShowcase($("myShowcase"), profile?.showcase || [], "mine");
+
+  // Requests to you: accept or decline right here
+  const received = social.friendships.filter((item) => item.status === "pending" && item.addressee === user.id);
+  $("friendRequestsBox").hidden = received.length === 0;
+  $("friendRequests").replaceChildren(...received.map((item) => personRow(personOf(otherOf(item)))));
+
+  // Your friends as tiles: picture, name, their showcase small
+  const friends = social.friendships
+    .filter((item) => item.status === "accepted")
+    .map((item) => personOf(otherOf(item)))
+    .sort((a, b) => collator.compare(a.username || "", b.username || ""));
+  $("friendsHeading").textContent = friends.length ? `Friends · ${friends.length}` : "Friends";
+  $("friendList").replaceChildren(...friends.map(friendTile));
+  $("friendsEmpty").hidden = friends.length > 0;
 }
 
 // You: picture and username (as others see it)
@@ -137,7 +157,7 @@ function renderSocialMe() {
     Object.assign(document.createElement("div"), { className: "social-me-name", textContent: name || "No username yet" }),
     Object.assign(document.createElement("div"), {
       className: "muted social-me-sub",
-      textContent: name ? "Friends find you by this name" : "Choose one in Settings so friends can find you",
+      textContent: name ? "Your profile, as others see it" : "Choose one in Settings so friends can find you",
     }),
   );
   const parts = [userAvatar({ username: name, avatar_url: profile?.avatar_url }, "large"), text];
@@ -147,6 +167,30 @@ function renderSocialMe() {
     parts.push(set);
   }
   box.replaceChildren(...parts);
+}
+
+// A friend: big picture, name, their 3 showcase cards small
+function friendTile(person) {
+  const tile = document.createElement("button");
+  tile.type = "button";
+  tile.className = "friend-tile";
+  const mini = document.createElement("div");
+  mini.className = "friend-tile-showcase";
+  for (let index = 0; index < SHOWCASE_SIZE; index++) {
+    const card = (person.showcase || [])[index];
+    const spot = document.createElement("span");
+    spot.className = "friend-tile-card";
+    if (card) spot.appendChild(cardPicture(card));
+    else spot.classList.add("empty");
+    mini.appendChild(spot);
+  }
+  tile.append(
+    userAvatar(person, "large"),
+    Object.assign(document.createElement("span"), { className: "friend-tile-name", textContent: person.username || "No username yet" }),
+    mini,
+  );
+  tile.addEventListener("click", () => openUserProfile(person.id));
+  return tile;
 }
 
 // A user's round picture, or their first letter
@@ -168,29 +212,82 @@ function userAvatar(person, size = "") {
   return avatar;
 }
 
+$("openSocialSettings").addEventListener("click", () => showView("socialSettings"));
+$("openAddFriend").addEventListener("click", () => {
+  scrollPositions.addFriend = 0;
+  showView("addFriend");
+});
+
+// ---------- Social settings: showcase and sharing ----------
+
+async function renderSocialSettings() {
+  if (currentView !== "socialSettings") return;
+  if (await socialBlocker()) {
+    showView("social");
+    return;
+  }
+  if (currentView !== "socialSettings") return;
+  renderShowcase($("showcaseEditor"), profile?.showcase || [], "edit");
+  renderSharedList();
+}
+
+$("socialSettingsBack").addEventListener("click", () => showView("social"));
+
+// ---------- Add friend: search by username ----------
+
+async function renderAddFriend() {
+  if (currentView !== "addFriend") return;
+  if (await socialBlocker()) {
+    showView("social");
+    return;
+  }
+  if (currentView !== "addFriend") return;
+  const results = $("friendResults");
+  if (social.results) {
+    const shown = social.results.map((person) => personRow(person));
+    if (!shown.length) shown.push(Object.assign(document.createElement("p"), { className: "muted social-note", textContent: "No one with that username." }));
+    results.replaceChildren(heading("Results"), ...shown);
+  } else {
+    results.replaceChildren();
+  }
+  // Requests you sent that are still waiting
+  const sent = social.friendships.filter((item) => item.status === "pending" && item.requester === user.id);
+  $("friendSent").replaceChildren(...(sent.length ? [heading("Sent requests"), ...sent.map((item) => personRow(personOf(otherOf(item))))] : []));
+}
+
+$("addFriendBack").addEventListener("click", () => showView("social"));
+
 // ---------- Showcase: 3 cards on a profile ----------
+// mode: "view" (someone's: tap for details), "mine" (the Social tab: tap for
+// details, an empty spot opens the settings) or "edit" (Social settings: pick,
+// change, remove, drag onto another spot to swap). Spots keep their place
+// (an empty spot can sit between cards).
 
 const SHOWCASE_SIZE = 3;
 
 // A card's picture (or its name when there's none)
 function cardPicture(card) {
   const source = imageUrl(card, "low");
-  if (/^https?:\/\//i.test(source)) return Object.assign(document.createElement("img"), { src: source, alt: card.name || "", loading: "lazy" });
+  if (/^https?:\/\//i.test(source)) {
+    return Object.assign(document.createElement("img"), { src: source, alt: card.name || "", loading: "lazy", draggable: false });
+  }
   return Object.assign(document.createElement("span"), { className: "card-picture-name", textContent: card.name || "" });
 }
 
-function renderShowcase(box, cards, editable) {
+function renderShowcase(box, cards, mode) {
   const spots = [];
   for (let index = 0; index < SHOWCASE_SIZE; index++) {
     const card = cards[index];
     const spot = document.createElement("button");
     spot.type = "button";
     spot.className = "showcase-spot";
+    spot.dataset.index = String(index);
     if (card) {
       spot.appendChild(cardPicture(card));
       spot.setAttribute("aria-label", card.name || "Card");
       spot.addEventListener("click", () => {
-        if (!editable) {
+        if (box.dataset.dragged === "true") return; // the end of a drag, not a tap
+        if (mode !== "edit") {
           openCardDetails(card);
           return;
         }
@@ -202,19 +299,82 @@ function renderShowcase(box, cards, editable) {
       });
     } else {
       spot.classList.add("empty");
-      if (editable) {
-        spot.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>';
-        spot.setAttribute("aria-label", "Choose a card for your showcase");
-        spot.addEventListener("click", () => pickShowcaseCard(index));
-      } else {
+      if (mode === "view") {
         spot.disabled = true;
         spot.setAttribute("aria-label", "Empty");
+      } else {
+        spot.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>';
+        spot.setAttribute("aria-label", "Choose a card for your showcase");
+        spot.addEventListener("click", () => (mode === "edit" ? pickShowcaseCard(index) : showView("socialSettings")));
       }
     }
     spots.push(spot);
   }
   box.replaceChildren(...spots);
+  if (mode === "edit") enableShowcaseDrag(box);
 }
+
+// Drag a card onto another spot: the two swap (onto an empty spot: it moves there)
+function enableShowcaseDrag(box) {
+  if (box.dataset.dragReady) return; // once per box (the spots are replaced, the box stays)
+  box.dataset.dragReady = "true";
+  let drag = null;
+
+  const spotAt = (x, y) =>
+    [...box.querySelectorAll(".showcase-spot")].find((spot) => {
+      if (spot === drag?.spot) return false;
+      const rect = spot.getBoundingClientRect();
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    });
+
+  const finish = async (event, drop) => {
+    if (!drag) return;
+    const { spot, moved, from } = drag;
+    const target = drop && moved ? spotAt(event.clientX, event.clientY) : null;
+    box.querySelectorAll(".drop-target").forEach((item) => item.classList.remove("drop-target"));
+    spot.classList.remove("dragging");
+    spot.style.transform = "";
+    drag = null;
+    if (!moved) return;
+    // The click after letting go isn't a tap
+    box.dataset.dragged = "true";
+    setTimeout(() => delete box.dataset.dragged, 0);
+    if (target) await moveShowcaseCard(from, Number(target.dataset.index));
+  };
+
+  box.addEventListener("pointerdown", (event) => {
+    const spot = event.target.closest(".showcase-spot:not(.empty)");
+    if (!spot || event.button > 0) return;
+    drag = { spot, from: Number(spot.dataset.index), x: event.clientX, y: event.clientY, pointer: event.pointerId, moved: false };
+  });
+  box.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 8) return; // a tap wobbles a little
+      drag.moved = true;
+      drag.spot.setPointerCapture(event.pointerId);
+      drag.spot.classList.add("dragging");
+    }
+    event.preventDefault();
+    drag.spot.style.transform = `translate(${dx}px, ${dy}px) scale(1.06)`;
+    const target = spotAt(event.clientX, event.clientY);
+    box.querySelectorAll(".showcase-spot").forEach((item) => item.classList.toggle("drop-target", item === target));
+  });
+  box.addEventListener("pointerup", (event) => finish(event, true));
+  box.addEventListener("pointercancel", (event) => finish(event, false));
+}
+
+async function moveShowcaseCard(from, to) {
+  if (from === to) return;
+  const cards = showcaseSpots();
+  [cards[from], cards[to]] = [cards[to], cards[from]];
+  await saveShowcase(cards);
+}
+
+// The 3 spots (null = empty)
+const showcaseSpots = () => Array.from({ length: SHOWCASE_SIZE }, (_, index) => profile?.showcase?.[index] || null);
 
 function pickShowcaseCard(index) {
   openCardPicker("Card for your showcase", async (card) => {
@@ -225,11 +385,17 @@ function pickShowcaseCard(index) {
   });
 }
 
-// Puts a card in a spot (or empties it); empty spots move to the end
+// Puts a card in a spot (or empties it)
 async function setShowcase(index, card) {
-  const cards = [...(profile?.showcase || [])];
+  const cards = showcaseSpots();
   cards[index] = card;
-  const next = cards.filter(Boolean).slice(0, SHOWCASE_SIZE);
+  return saveShowcase(cards);
+}
+
+async function saveShowcase(cards) {
+  // Empty spots at the end aren't stored
+  const next = [...cards];
+  while (next.length && !next[next.length - 1]) next.pop();
   const ok = await attempt(async () => {
     try {
       await saveProfile({ showcase: next });
@@ -238,37 +404,11 @@ async function setShowcase(index, card) {
       throw error;
     }
   }, "Could not save your showcase.");
-  if (ok) renderSocial();
+  if (ok) renderCurrentView();
   return ok;
 }
 
-// ---------- Friends: search, requests, list ----------
-
-function renderFriends() {
-  const results = $("friendResults");
-  if (social.results) {
-    const shown = social.results.map((person) => personRow(person));
-    if (!shown.length) shown.push(Object.assign(document.createElement("p"), { className: "muted social-note", textContent: "No one with that username." }));
-    results.replaceChildren(heading("Search results"), ...shown);
-  } else {
-    results.replaceChildren();
-  }
-
-  const received = social.friendships.filter((item) => item.status === "pending" && item.addressee === user.id);
-  const sent = social.friendships.filter((item) => item.status === "pending" && item.requester === user.id);
-  const friends = social.friendships
-    .filter((item) => item.status === "accepted")
-    .map((item) => social.people.get(otherOf(item)) || { id: otherOf(item) })
-    .sort((a, b) => collator.compare(a.username || "", b.username || ""));
-
-  const requests = [];
-  if (received.length) requests.push(heading("Friend requests"), ...received.map((item) => personRow(personOf(otherOf(item)))));
-  if (sent.length) requests.push(heading("Sent"), ...sent.map((item) => personRow(personOf(otherOf(item)))));
-  $("friendRequests").replaceChildren(...requests);
-
-  $("friendList").replaceChildren(...(friends.length ? [heading(`Your friends · ${friends.length}`), ...friends.map(personRow)] : []));
-  $("friendsEmpty").hidden = friends.length > 0 || received.length > 0 || sent.length > 0 || Boolean(social.results);
-}
+// ---------- Friends ----------
 
 const personOf = (id) => social.people.get(id) || { id };
 const heading = (text) => Object.assign(document.createElement("div"), { className: "people-heading", textContent: text });
@@ -353,8 +493,7 @@ async function afterFriendChange() {
   } catch (error) {
     console.error(error);
   }
-  if (currentView === "social") renderSocial();
-  if (currentView === "friend") renderFriendProfile();
+  renderCurrentView();
 }
 
 // Username search: as you type
@@ -369,7 +508,7 @@ async function searchFriends() {
   const id = ++social.searchId;
   if (query.length < 2 || !socialReady()) {
     social.results = null;
-    renderFriends();
+    renderAddFriend();
     return;
   }
   // Only letters, numbers and _ . - are in usernames; % and _ are wildcards in ilike
@@ -388,7 +527,7 @@ async function searchFriends() {
   }
   (data || []).forEach((person) => social.people.set(person.id, { ...person, showcase: person.showcase || [] }));
   social.results = (data || []).filter((person) => person.username);
-  renderFriends();
+  renderAddFriend();
 }
 
 // ---------- Shared with friends: your switches ----------
@@ -438,6 +577,7 @@ const SHARE_KIND_NAMES = { collection: "Collection", binder: "Binder", tomodachi
 // ---------- Someone's profile ----------
 
 async function openUserProfile(id) {
+  if (currentView !== "friend") social.profileFrom = currentView; // where Back goes
   social.profileId = id;
   scrollPositions.friend = 0;
   if (currentView === "friend") renderFriendProfile();
@@ -468,7 +608,7 @@ async function renderFriendProfile() {
     relationButtons(id),
   );
   $("friendHead").replaceChildren(userAvatar(person, "large"), text);
-  renderShowcase($("friendShowcase"), person.showcase || [], false);
+  renderShowcase($("friendShowcase"), person.showcase || [], "view");
 
   const shared = $("friendShared");
   if (relation !== "friend") {
@@ -528,7 +668,7 @@ const friendPeople = (userId, tomobako) =>
 const friendCards = (userId, binder) =>
   isTomodachi(binder) ? friendPeople(userId, binder).flatMap((person) => Object.values(person.cards)) : Object.values(binder.cards);
 
-$("friendBack").addEventListener("click", () => showView("social"));
+$("friendBack").addEventListener("click", () => showView(social.profileFrom || "social"));
 $("friendMore").addEventListener("click", () => {
   const id = social.profileId;
   openCardMenu($("friendMore"), [
@@ -724,5 +864,5 @@ $("openSignups").addEventListener("click", () => {
 });
 $("signupsClose").addEventListener("click", () => $("signupsDialog").close());
 
-// Opened on Social / a profile before this file was loaded
-if (currentView === "social") renderSocial();
+// Opened on Social before this file was loaded
+if (tabOfView[currentView] === "social") renderCurrentView();

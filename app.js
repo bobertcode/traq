@@ -878,6 +878,8 @@ const views = {
   grades: $("gradesView"),
   scanReport: $("scanReportView"),
   social: $("socialView"),
+  socialSettings: $("socialSettingsView"),
+  addFriend: $("addFriendView"),
   friend: $("friendView"),
   friendBinder: $("friendBinderView"),
   profile: $("profileView"),
@@ -894,6 +896,8 @@ const tabOfView = {
   grades: "grades",
   scanReport: "grades",
   social: "social",
+  socialSettings: "social", // your showcase and sharing
+  addFriend: "social", // search by username
   friend: "social", // someone's profile
   friendBinder: "social", // a collection a friend shared
   profile: "profile",
@@ -5953,6 +5957,8 @@ const scrollPositions = {
   grades: 0,
   scanReport: 0,
   social: 0,
+  socialSettings: 0,
+  addFriend: 0,
   friend: 0,
   friendBinder: 0,
   profile: 0,
@@ -5970,6 +5976,8 @@ function renderCurrentView() {
   if (currentView === "grades") renderScans(); // scans.js
   if (currentView === "scanReport") renderScanReport(); // scans.js
   if (currentView === "social") renderSocial(); // social.js
+  if (currentView === "socialSettings") renderSocialSettings(); // social.js
+  if (currentView === "addFriend") renderAddFriend(); // social.js
   if (currentView === "friend") renderFriendProfile(); // social.js
   if (currentView === "friendBinder") renderFriendBinder(); // social.js
   if (currentView === "profile") renderProfile();

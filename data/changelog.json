@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.057",
+    "date": "2026-11-29",
+    "changes": [
+      "Social: your profile on top (picture, username, showcase), friend requests, friends as tiles with their showcase, and an Add friend button with its own search page",
+      "Social settings (gear): showcase cards you can drag onto another spot to swap, and the switches for sharing with friends\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.056",
     "date": "2026-11-29",
     "changes": [
