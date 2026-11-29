@@ -64,10 +64,47 @@ function inkFor(color) {
   return luminance > 0.62 ? "#1f2937" : "white";
 }
 
-// Google Material Symbols names (the font in index.html has exactly these).
-// Binders made before still have an emoji, which keeps working.
+// traq's own icons, in the spirit of Pokémon (drawn for traq, 24 × 24, in the
+// cover's ink colour). Saved on a binder as "traq:<name>".
+const TRAQ_STROKE = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+const TRAQ_ICONS = {
+  // A ball to catch with: top half tinted, a band and a button
+  ball: `<path d="M3.2 11a8.85 8.85 0 0 1 17.6 0h-5.9a3 3 0 0 0-5.8 0z" opacity=".45"/><circle cx="12" cy="12" r="9" ${TRAQ_STROKE}/><path d="M3 12h6M15 12h6" ${TRAQ_STROKE}/><circle cx="12" cy="12" r="3" ${TRAQ_STROKE}/>`,
+  // Elements
+  fire: `<path fill-rule="evenodd" d="M12.5 2c.8 3.4 6 6 6 11.5a6.5 6.5 0 0 1-13 0c0-3.3 1.8-5.5 3.4-6.7 0 2.3.9 3.6 2.2 4.2-.4-3.8.4-6.6 1.4-9zM12 20a2.8 2.8 0 0 0 2.8-2.8c0-1.9-2-2.6-2.9-4.2-.8 1.3-2.7 2.3-2.7 4.2A2.8 2.8 0 0 0 12 20z"/>`,
+  water: `<path fill-rule="evenodd" d="M12 2.5c-3.3 4.6-6.5 7.9-6.5 11.8a6.5 6.5 0 0 0 13 0c0-3.9-3.2-7.2-6.5-11.8zM8.7 14.2a3.6 3.6 0 0 0 3.1 3.8l-.2 1.3a4.9 4.9 0 0 1-4.2-5.1z"/>`,
+  grass: `<path d="M20.5 3.5C11 3.5 4.5 7.6 4.5 14.8c0 1.8.5 3.3 1.2 4.4 1.3-4.6 4.6-8 9.8-10.3-4.6 3.2-7.3 6.7-8.4 11 9.4-.6 13.4-7.9 13.4-16.4z"/>`,
+  lightning: `<path d="M13.8 2 4.6 13.6h6.3L9.6 22l9.8-12.4h-6.5z"/>`,
+  psychic: `<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z" ${TRAQ_STROKE}/><circle cx="12" cy="12" r="3.4"/><path d="M12 2v1.6M12 20.4V22M4.6 4.6l1.1 1.1M18.3 18.3l1.1 1.1M19.4 4.6l-1.1 1.1M5.7 18.3l-1.1 1.1" ${TRAQ_STROKE}/>`,
+  fighting: `<path d="M12 2.2l2.3 5.4 5.4-1.5-2.9 4.9 4.9 2.9-5.6.9.5 5.6-4.6-3.3L7.4 20l.5-5.6-5.6-.9 4.9-2.9-2.9-4.9 5.4 1.5z"/>`,
+  dark: `<path d="M15.5 2.8a9.3 9.3 0 1 0 5.9 15.6A8 8 0 0 1 15.5 2.8z"/><path d="M17.5 7.5l.7 1.6 1.7.2-1.3 1.1.4 1.7-1.5-.9-1.5.9.4-1.7-1.3-1.1 1.7-.2z" opacity=".6"/>`,
+  steel: `<path fill-rule="evenodd" d="M12 2.4l8.4 4.85v9.7L12 21.6l-8.4-4.85v-9.7zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/>`,
+  dragon: `<path fill-rule="evenodd" d="M2 12c2.6-5 6.1-7.2 10-7.2s7.4 2.2 10 7.2c-2.6 5-6.1 7.2-10 7.2S4.6 17 2 12zM12 6.9c-1.2 1.5-1.8 3.2-1.8 5.1s.6 3.6 1.8 5.1c1.2-1.5 1.8-3.2 1.8-5.1s-.6-3.6-1.8-5.1z"/><path d="M5 5.5 3 2.5M19 5.5l2-3" ${TRAQ_STROKE}/>`,
+  fairy: `<path d="M10.5 2c.8 4.9 3.3 7.4 8.2 8.2-4.9.8-7.4 3.3-8.2 8.2-.8-4.9-3.3-7.4-8.2-8.2 4.9-.8 7.4-3.3 8.2-8.2z"/><path d="M18.6 14.6c.35 1.9 1.25 2.8 3.15 3.15-1.9.35-2.8 1.25-3.15 3.15-.35-1.9-1.25-2.8-3.15-3.15 1.9-.35 2.8-1.25 3.15-3.15z"/>`,
+  ice: `<path d="M12 2.5v19M3.8 7.25l16.4 9.5M3.8 16.75l16.4-9.5M9.5 3.8 12 6.3l2.5-2.5M9.5 20.2 12 17.7l2.5 2.5M3.5 10.6l3.4.9-.9 3.4M20.5 13.4l-3.4-.9.9-3.4M6 9.1l.9 3.4-3.4.9M18 14.9l-.9-3.4 3.4-.9" ${TRAQ_STROKE} stroke-width="1.8"/>`,
+  ground: `<path d="M2.5 20 8.6 9.2l3.1 4.3 3.4-7.2 6.4 13.7z"/>`,
+  flying: `<path d="M21 4.5c-6.6.3-11.8 3.7-14.6 9.4l-2.9 6.1 2.8-1.3c.9-1.9 2.2-3.5 3.8-4.8l.8 2.7c3.6-1.3 6.2-3.6 7.7-6.9l-3.3.4 2.6-1.7c1.4-1 2.4-2.3 3.1-3.9z"/>`,
+  bug: `<circle cx="12" cy="5.6" r="2.4"/><path fill-rule="evenodd" d="M12 8.2a5.6 6.5 0 1 0 0 13 5.6 6.5 0 1 0 0-13zM11.35 9.4h1.3v11h-1.3z"/><path d="M6.6 11.5 3.5 10M17.4 11.5l3.1-1.5M6.3 15H3M17.7 15H21M7 18.5l-2.6 2M17 18.5l2.6 2M10.6 3.6 9 1.8M13.4 3.6 15 1.8" ${TRAQ_STROKE} stroke-width="1.6"/>`,
+  ghost: `<path fill-rule="evenodd" d="M12 2.8a7.2 7.2 0 0 0-7.2 7.2v11l2.4-1.9 2.4 1.9 2.4-1.9 2.4 1.9 2.4-1.9 2.4 1.9V10A7.2 7.2 0 0 0 12 2.8zM9.4 8.4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm5.2 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>`,
+  poison: `<circle cx="9" cy="14.5" r="6"/><circle cx="17.2" cy="8" r="3.6"/><circle cx="19" cy="17" r="2.2"/><circle cx="12.5" cy="4.2" r="1.6"/>`,
+  // Collecting
+  egg: `<path fill-rule="evenodd" d="M12 2.5c-3.6 0-6.6 6-6.6 11.2a6.6 6.6 0 0 0 13.2 0C18.6 8.5 15.6 2.5 12 2.5zM9.4 8.2a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 1 0 0-3.4zM14.6 12a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 1 0 0-4.4zM9.6 16a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 1 0 0-2.6z"/>`,
+  pack: `<path fill-rule="evenodd" d="M5 3.5l1.75 1.2L8.5 3.5l1.75 1.2L12 3.5l1.75 1.2L15.5 3.5l1.75 1.2L19 3.5v17l-1.75-1.2-1.75 1.2-1.75-1.2L12 20.5l-1.75-1.2-1.75 1.2-1.75-1.2L5 20.5zM12 8.3l-1.1 2.5-2.7.3 2 1.8-.6 2.6 2.4-1.4 2.4 1.4-.6-2.6 2-1.8-2.7-.3z"/>`,
+  cards: `<rect x="3.2" y="5.4" width="10" height="14" rx="1.6" transform="rotate(-14 8.2 12.4)" opacity=".5"/><rect x="10" y="3.6" width="10.2" height="14.4" rx="1.6" transform="rotate(10 15.1 10.8)"/>`,
+  badge: `<path fill-rule="evenodd" d="M12 2l8 4.5v6.2c0 4.3-3.4 7.6-8 9.3-4.6-1.7-8-5-8-9.3V6.5zM12 7.2l-1.3 3-3.2.3 2.4 2.1-.7 3.1 2.8-1.6 2.8 1.6-.7-3.1 2.4-2.1-3.2-.3z"/>`,
+  berry: `<path fill-rule="evenodd" d="M12 7.2a7 7 0 1 0 0 14 7 7 0 1 0 0-14zM9.4 10.1a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 1 0 0-3.2z"/><path d="M12 7.2c0-2.2 1.2-3.8 3.4-4.6M12 7.4c-1.4-1.9-3.6-2.5-5.6-1.6 1.1 1.9 3.3 2.4 5.6 1.6z" ${TRAQ_STROKE}/>`,
+  shiny: `<path d="M12 3.5l2.4 5.2 5.7.6-4.2 3.9 1.2 5.6L12 16l-5.1 2.8 1.2-5.6-4.2-3.9 5.7-.6z"/><path d="M20 2.5v3M18.5 4h3M4 17.5v3M2.5 19h3" ${TRAQ_STROKE} stroke-width="1.6"/>`,
+  evolve: `<circle cx="4.6" cy="17" r="2.3"/><circle cx="11" cy="16" r="3.3"/><circle cx="18.5" cy="14.4" r="4.3"/><path d="M3.8 10C7.8 5.4 14.6 4.8 19.2 7.6M16.2 5.3l3.1 2.3-2 3" ${TRAQ_STROKE}/>`,
+  dex: `<path fill-rule="evenodd" d="M6.5 2.5h11a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM8 9.5h8v6H8zM8.4 4.4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3zM9.5 17.6h5v1.4h-5z"/>`,
+};
+
+// traq's own icons first ("traq:fire"), then Google Material Symbols names
+// (the font in index.html has exactly these). Binders made before still have
+// an emoji, which keeps working.
 const BINDER_ICONS = [
-  "collections_bookmark", "menu_book", "bookmark", "inventory_2", "star", "kid_star",
+  "collections_bookmark",
+  ...Object.keys(TRAQ_ICONS).map((name) => `traq:${name}`),
+  "menu_book", "bookmark", "inventory_2", "star", "kid_star",
   "favorite", "auto_awesome", "verified", "new_releases", "workspace_premium", "military_tech",
   "trophy", "crown", "diamond", "savings", "sell", "local_fire_department",
   "whatshot", "water_drop", "waves", "tsunami", "bolt", "electric_bolt",
@@ -99,7 +136,13 @@ const isSymbolName = (icon) => /^[a-z0-9_]+$/.test(icon || "");
 function setIcon(element, icon) {
   const value = icon || BINDER_ICONS[0];
   element.replaceChildren();
-  if (isSymbolName(value)) {
+  const own = value.startsWith("traq:") && TRAQ_ICONS[value.slice(5)];
+  if (own) {
+    element.insertAdjacentHTML(
+      "beforeend",
+      `<svg class="traq-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${own}</svg>`,
+    );
+  } else if (isSymbolName(value)) {
     const symbol = document.createElement("span");
     symbol.className = "material-symbols-rounded";
     symbol.textContent = value;
@@ -4712,7 +4755,7 @@ function buildChoices() {
     button.className = "icon-choice";
     button.dataset.value = icon;
     setIcon(button, icon);
-    button.setAttribute("aria-label", `Icon ${icon.replaceAll("_", " ")}`);
+    button.setAttribute("aria-label", `Icon ${icon.replace("traq:", "").replaceAll("_", " ")}`);
     button.addEventListener("click", () => {
       editor.icon = icon;
       refreshEditor();

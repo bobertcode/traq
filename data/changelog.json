@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.059",
+    "date": "2026-11-29",
+    "changes": [
+      "New Pokemon-style icons for collections, binders and Tomobako, drawn for traq: a capture ball, all 16 elements (fire, water, grass, lightning, psychic, fighting, dark, steel, dragon, fairy, ice, ground, flying, bug, ghost, poison), egg, booster pack, cards, badge, berry, shiny star, evolution and a dex",
+      "first in the icon picker\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.058",
     "date": "2026-11-29",
     "changes": [
