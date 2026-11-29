@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.038",
+    "date": "2026-11-29",
+    "changes": [
+      "Cardmarket button: a Google search on cardmarket.com with Cardmarket's own name and code for the card, so its page comes first"
+    ]
+  },
+  {
     "version": "v0.00.037",
     "date": "2026-11-29",
     "changes": [

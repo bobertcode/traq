@@ -937,19 +937,19 @@ function loadJaImages() {
 }
 
 // ---------- Cardmarket ----------
-// The Cardmarket button in card details opens the card's own page on
-// Cardmarket, filtered to sellers from Germany and the card's language:
-//   /en/Pokemon/Products/Singles/Abyss-Eye/Mega-Darkrai-ex-V3-m5114?sellerCountry=7&language=7
+// The Cardmarket button in card details opens a Google search made to put the
+// card's Cardmarket page first: only cardmarket.com, with Cardmarket's own
+// words for the card where known.
+//   site:cardmarket.com Abyss Eye Mega Darkrai ex m5114
 // data/cardmarket/*.json (made by scripts/update-cardmarket.mjs from
-// Cardmarket's public catalogue) has "Abyss-Eye/Mega-Darkrai-ex-V3" per
-// Cardmarket product; the card's details from TCGdex give the product id;
-// the code + number at the end comes from the card ("m5" + "114", "MEW" + "006").
-// When the page can't be built for sure, it opens a Google search for the
-// card's name, set and language instead ("Lugia 30th Celebration Japanese").
-// Cardmarket's codes: country 7 = Germany; languages 1 English, 3 German,
-// 6 Simplified Chinese, 7 Japanese, 11 Traditional Chinese.
+// Cardmarket's public catalogue) has "Abyss-Eye/Mega-Darkrai-ex-V3" (set /
+// product name) per Cardmarket product; the card's details from TCGdex give
+// the product id. The code Cardmarket puts at the end of its page addresses
+// comes from the card ("m5" + "114", "MEW" + "006"). Without those: the
+// card's English name, set name and number.
+// (A link from Google can't carry Cardmarket's filters, e.g. sellers from
+// Germany: set them once on the page.)
 
-const CARDMARKET_LANGUAGES = { en: 1, de: 3, "zh-cn": 6, ja: 7, "zh-tw": 11 };
 const CARDMARKET_SHARD = 2500; // product ids per file (see the script)
 const cardmarketShards = new Map();
 
@@ -983,36 +983,33 @@ function cardmarketCode(card) {
   return null;
 }
 
-function cardmarketFilters(card) {
-  const params = new URLSearchParams({ sellerCountry: "7" });
-  const language = CARDMARKET_LANGUAGES[card.lang];
-  if (language) params.set("language", String(language));
-  return params;
+const googleSearch = (words) =>
+  `https://www.google.com/search?${new URLSearchParams({ q: ["site:cardmarket.com", ...words].filter(Boolean).join(" ") })}`;
+
+// "Abyss-Eye/Mega-Darkrai-ex-V3" -> ["Abyss Eye", "Mega Darkrai ex"] (the
+// "V3" = 3rd version of that card in the set: the code tells which one)
+function cardmarketWords(path) {
+  return path
+    .split("/")
+    .map((part) => part.replace(/-V\d+$/, "").replaceAll("-", " ").trim())
+    .filter(Boolean);
 }
 
-const cardmarketSite = () => (navigator.language?.toLowerCase().startsWith("de") ? "de" : "en");
-
-// Fallback: Google search for "<card name> <set name> <language>", in English
-// where known ("Lugia 30th Celebration Japanese")
+// Without Cardmarket's words: "<English name> <English set name> <number>"
 function cardmarketSearchUrl(card) {
   const set = setInfoOf(card);
   const setName =
     set?.nameEn || (card.lang === "de" ? setMaps.en?.get(setIdOf(card))?.name : "") || setNameOf(card);
-  const words = [englishNameOf(card) || card.name, setName, LANGUAGE_NAMES[card.lang]].filter(Boolean);
-  return `https://www.google.com/search?${new URLSearchParams({ q: words.join(" ") })}`;
+  return googleSearch([englishNameOf(card) || card.name, setName, card.localId]);
 }
 
-// The card's own page (or the search if that can't be built)
+// The best search for this card (Cardmarket's own words where known)
 async function cardmarketUrl(card, fullCard) {
   const productId = cardmarketProductOf(fullCard);
-  const code = cardmarketCode(card);
-  if (productId && code) {
-    await loadSets("en");
+  if (productId) {
+    await loadSets("en"); // English set codes ("MEW")
     const path = (await loadCardmarketShard(productId))[productId];
-    const finalCode = cardmarketCode(card); // English set codes may only be known now
-    if (path && finalCode) {
-      return `https://www.cardmarket.com/${cardmarketSite()}/Pokemon/Products/Singles/${path}-${finalCode}?${cardmarketFilters(card)}`;
-    }
+    if (path) return googleSearch([...cardmarketWords(path), cardmarketCode(card)]);
   }
   // The search needs the English name: make sure it's loaded
   if (ASIAN_LANGUAGES.has(card.lang)) await loadJaNames();
