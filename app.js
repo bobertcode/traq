@@ -893,7 +893,8 @@ function loadJaImages() {
 // Cardmarket's public catalogue) has "Abyss-Eye/Mega-Darkrai-ex-V3" per
 // Cardmarket product; the card's details from TCGdex give the product id;
 // the code + number at the end comes from the card ("m5" + "114", "MEW" + "006").
-// When the page can't be built for sure, it opens Cardmarket's search instead.
+// When the page can't be built for sure, it opens a Google search for the
+// card's name, set and language instead ("Lugia 30th Celebration Japanese").
 // Cardmarket's codes: country 7 = Germany; languages 1 English, 3 German,
 // 6 Simplified Chinese, 7 Japanese, 11 Traditional Chinese.
 
@@ -940,11 +941,14 @@ function cardmarketFilters(card) {
 
 const cardmarketSite = () => (navigator.language?.toLowerCase().startsWith("de") ? "de" : "en");
 
-// Fallback: Cardmarket's search for the card's English name, with the filters
+// Fallback: Google search for "<card name> <set name> <language>", in English
+// where known ("Lugia 30th Celebration Japanese")
 function cardmarketSearchUrl(card) {
-  const params = cardmarketFilters(card);
-  params.set("searchString", englishNameOf(card) || card.name || "");
-  return `https://www.cardmarket.com/${cardmarketSite()}/Pokemon/Products/Search?${params}`;
+  const set = setInfoOf(card);
+  const setName =
+    set?.nameEn || (card.lang === "de" ? setMaps.en?.get(setIdOf(card))?.name : "") || setNameOf(card);
+  const words = [englishNameOf(card) || card.name, setName, LANGUAGE_NAMES[card.lang]].filter(Boolean);
+  return `https://www.google.com/search?${new URLSearchParams({ q: words.join(" ") })}`;
 }
 
 // The card's own page (or the search if that can't be built)
@@ -957,6 +961,17 @@ async function cardmarketUrl(card, fullCard) {
     const finalCode = cardmarketCode(card); // English set codes may only be known now
     if (path && finalCode) {
       return `https://www.cardmarket.com/${cardmarketSite()}/Pokemon/Products/Singles/${path}-${finalCode}?${cardmarketFilters(card)}`;
+    }
+  }
+  // The search needs the English name: make sure it's loaded
+  if (ASIAN_LANGUAGES.has(card.lang)) await loadJaNames();
+  if (card.lang === "de" && !englishNameOf(card)) {
+    const setId = setIdOf(card);
+    try {
+      const list = await fetchList(`${CONFIG.apiBase}/en/cards?set.id=eq:${encodeURIComponent(setId)}`);
+      englishSetCards.set(setId, { names: new Map(list.map((item) => [item.localId, item.name])) });
+    } catch {
+      // the German name then
     }
   }
   return cardmarketSearchUrl(card);
