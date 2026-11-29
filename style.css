@@ -1,3 +1,5 @@
+/* Accent colour: Pokéball red (#ee1515), with lighter reds for text on dark
+   backgrounds (#f87171, #fca5a5) and a dark red for selected chips (#7f1d1d) */
 * {
   box-sizing: border-box;
 }
@@ -188,8 +190,8 @@ main {
 }
 
 .tool-button.active {
-  border-color: #2563eb;
-  color: #93c5fd;
+  border-color: #ee1515;
+  color: #fca5a5;
 }
 
 /* Number of active sorts / filters */
@@ -201,7 +203,7 @@ main {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #2563eb;
+  background: #ee1515;
   color: white;
   font-size: 11px;
   font-weight: 700;
@@ -233,7 +235,7 @@ input::placeholder {
 }
 
 input:focus {
-  border-color: #2563eb;
+  border-color: #ee1515;
 }
 
 .status {
@@ -449,7 +451,7 @@ input:focus {
   padding: 11px 20px;
   border: 0;
   border-radius: 8px;
-  background: #2563eb;
+  background: #ee1515;
   color: white;
 }
 
@@ -548,7 +550,7 @@ input:focus {
 }
 
 .tab.active {
-  color: #60a5fa;
+  color: #f87171;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -749,7 +751,7 @@ dialog::backdrop {
 
 /* Coloured cover with the binder icon */
 .binder-cover {
-  --binder-color: #2563eb;
+  --binder-color: #ee1515;
   display: grid;
   place-items: center;
   width: 100%;
@@ -1136,7 +1138,7 @@ input.crop-zoom {
   background: none;
   -webkit-appearance: auto;
   appearance: auto;
-  accent-color: #2563eb;
+  accent-color: #ee1515;
 }
 
 /* ---------- Toast ---------- */
@@ -1256,8 +1258,8 @@ input.set-search {
 }
 
 .set-row[aria-pressed="true"] {
-  border-color: #2563eb;
-  background: #1e3a8a;
+  border-color: #ee1515;
+  background: #7f1d1d;
 }
 
 .set-date {
@@ -1302,8 +1304,8 @@ input.set-search {
 }
 
 .chip[aria-pressed="true"] {
-  border-color: #2563eb;
-  background: #1e3a8a;
+  border-color: #ee1515;
+  background: #7f1d1d;
   color: white;
 }
 
@@ -1318,7 +1320,7 @@ input.set-search {
   padding: 6px 8px;
   border: 0;
   background: none;
-  color: #93c5fd;
+  color: #fca5a5;
   font-size: 14px;
 }
 
@@ -1383,13 +1385,13 @@ input.set-search {
 }
 
 .card.selected {
-  outline: 3px solid #2563eb;
+  outline: 3px solid #ee1515;
   outline-offset: -1px;
 }
 
 .card.selected .select-tick {
-  border-color: #2563eb;
-  background: #2563eb;
+  border-color: #ee1515;
+  background: #ee1515;
 }
 
 /* The tick mark */
@@ -1791,8 +1793,8 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 }
 
 .set-stat[aria-pressed="true"] {
-  border-color: #2563eb;
-  background: #1e3a8a55;
+  border-color: #ee1515;
+  background: #7f1d1d55;
 }
 
 .set-stat-name {
@@ -2058,7 +2060,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 }
 
 .binder-page.drop-target {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid #f87171;
   outline-offset: 2px;
 }
 
@@ -2088,7 +2090,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 
 .pocket.empty:hover,
 .pocket.empty:focus-visible {
-  box-shadow: inset 0 0 0 1px rgb(96 165 250 / 50%);
+  box-shadow: inset 0 0 0 1px rgb(248 113 113 / 50%);
   outline: none;
 }
 
@@ -2115,7 +2117,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 }
 
 .pocket.drop-target {
-  box-shadow: inset 0 0 0 2px #60a5fa, 0 0 0 2px #60a5fa;
+  box-shadow: inset 0 0 0 2px #f87171, 0 0 0 2px #f87171;
 }
 
 /* What follows the finger while dragging */
@@ -2127,7 +2129,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
   margin: -18px 0 0 -40px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: #2563eb;
+  background: #ee1515;
   color: white;
   font-size: 14px;
   font-weight: 600;
@@ -2165,7 +2167,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 }
 
 .add-page:hover {
-  border-color: #60a5fa;
+  border-color: #f87171;
   color: #e5e7eb;
 }
 
@@ -2223,7 +2225,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 
 .slot-result:hover img,
 .slot-result:focus-visible img {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid #f87171;
 }
 
 .slot-more {
@@ -2386,7 +2388,7 @@ button.binder-page-title:focus-visible {
 }
 
 .section-count {
-  color: #93c5fd;
+  color: #fca5a5;
   font-size: 12px;
   font-weight: 500;
 }
@@ -2503,10 +2505,10 @@ button.binder-page-title:focus-visible {
   place-items: center;
   width: calc(var(--px-per-mm, 3.78) * 63px);
   height: calc(var(--px-per-mm, 3.78) * 88px);
-  border: 2px dashed #60a5fa;
+  border: 2px dashed #f87171;
   border-radius: calc(var(--px-per-mm, 3.78) * 3px);
-  background: rgb(37 99 235 / 8%);
-  color: #93c5fd;
+  background: rgb(238 21 21 / 8%);
+  color: #fca5a5;
   font-size: 14px;
   font-weight: 600;
 }
@@ -2520,7 +2522,7 @@ input.size-slider {
   background: none;
   -webkit-appearance: auto;
   appearance: auto;
-  accent-color: #2563eb;
+  accent-color: #ee1515;
 }
 
 /* ---------- Collections: − 2 + copies ---------- */
@@ -2683,4 +2685,56 @@ input.size-slider {
 .selection-bar,
 .toast {
   translate: 0 var(--viewport-fix, 0px);
+}
+
+/* ---------- Set divider: line after the last word, even on 2 rows ----------
+   The line is drawn across the whole name at the height of its last row; the
+   text has the page colour behind it, so the line only shows after it. */
+
+.set-divider {
+  align-items: flex-end;
+  --line-color: #374151;
+}
+
+.set-divider.complete {
+  --line-color: #f59e0b;
+}
+
+.set-divider-name {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.3;
+  background: linear-gradient(var(--line-color), var(--line-color)) no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 calc(100% - 0.65em); /* middle of the last row */
+}
+
+.set-divider-name::before {
+  content: none; /* the dot moved onto the text */
+}
+
+.set-divider-text {
+  padding-right: 8px;
+  background: #111827; /* page colour: hides the line behind the text */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* The coloured dot in front of the name */
+.set-divider-text::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 999px;
+  background: var(--set-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-color) 25%, transparent);
+  vertical-align: 1px;
+}
+
+.set-divider-meta {
+  line-height: 1.3;
+  padding-left: 0;
 }

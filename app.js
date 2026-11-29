@@ -3765,19 +3765,21 @@ function createSetDivider(card, stat) {
   divider.dataset.set = setKeyOf(card);
   divider.style.setProperty("--set-color", setColor(setKeyOf(card)));
 
+  // The line runs behind the name and shows after its last word (also when
+  // the name takes 2 rows), right up to the date
   const name = document.createElement("span");
   name.className = "set-divider-name";
-  name.textContent = setLabelOf(card) || setIdOf(card);
-
-  const line = document.createElement("span");
-  line.className = "set-divider-line";
+  const text = document.createElement("span");
+  text.className = "set-divider-text";
+  text.textContent = setLabelOf(card) || setIdOf(card);
+  name.appendChild(text);
 
   const meta = document.createElement("span");
   meta.className = "set-divider-meta";
   const progress = stat ? `${stat.complete ? "★ " : ""}${stat.owned}/${stat.total}` : "";
   meta.textContent = [info?.date, card.lang?.toUpperCase(), progress].filter(Boolean).join(" · ");
 
-  divider.append(name, line, meta);
+  divider.append(name, meta);
   return divider;
 }
 
