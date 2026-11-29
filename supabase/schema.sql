@@ -23,6 +23,101 @@ create table if not exists public.profiles (
 create unique index if not exists profiles_username_lower_idx
   on public.profiles (lower(username));
 
+-- ---------- Members: every sign-up waits for approval ----------
+-- A new account can log in, but sees and saves nothing in the database until
+-- an admin approves it (Profile → Sign-ups in the app). Accounts that existed
+-- before this was set up are approved.
+
+create table if not exists public.members (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  email text,
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected')),
+  requested_at timestamptz not null default now(),
+  decided_at timestamptz
+);
+
+-- Who can approve sign-ups. Add yourself once (your account's email):
+--   insert into public.admins (user_id)
+--   select id from auth.users where email = 'you@example.com'
+--   on conflict do nothing;
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users (id) on delete cascade
+);
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admins where user_id = auth.uid());
+$$;
+
+create or replace function public.is_approved(uid uuid default auth.uid())
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.members where user_id = uid and status = 'approved');
+$$;
+
+-- Every new account: a member row, waiting
+create or replace function public.add_new_member()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.members (user_id, email) values (new.id, new.email)
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_member on auth.users;
+create trigger on_auth_user_created_member
+  after insert on auth.users
+  for each row execute function public.add_new_member();
+
+-- Accounts from before: approved (later sign-ups already have their row)
+insert into public.members (user_id, email, status, decided_at)
+select id, email, 'approved', now() from auth.users
+on conflict (user_id) do nothing;
+
+-- Admins: everyone's sign-up, waiting ones first
+create or replace function public.list_members()
+returns table (user_id uuid, email text, username text, status text, requested_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select m.user_id, m.email, p.username, m.status, m.requested_at
+  from public.members m
+  left join public.profiles p on p.id = m.user_id
+  where public.is_admin()
+  order by (m.status = 'pending') desc, m.requested_at desc;
+$$;
+
+create or replace function public.set_member_status(target uuid, new_status text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only admins can approve sign-ups';
+  end if;
+  if new_status not in ('pending', 'approved', 'rejected') then
+    raise exception 'Unknown status %', new_status;
+  end if;
+  update public.members set status = new_status, decided_at = now() where user_id = target;
+end;
+$$;
+
+alter table public.members enable row level security;
+alter table public.admins enable row level security;
+grant select on public.members, public.admins to authenticated;
+
+drop policy if exists "Own member row" on public.members;
+create policy "Own member row" on public.members
+  for select to authenticated
+  using (user_id = (select auth.uid()) or (select public.is_admin()));
+
+drop policy if exists "Own admin row" on public.admins;
+create policy "Own admin row" on public.admins
+  for select to authenticated
+  using (user_id = (select auth.uid()));
+
+revoke execute on function public.list_members() from public, anon;
+revoke execute on function public.set_member_status(uuid, text) from public, anon;
+grant execute on function public.list_members() to authenticated;
+grant execute on function public.set_member_status(uuid, text) to authenticated;
+
 -- ---------- Binders ----------
 
 create table if not exists public.binders (
@@ -73,6 +168,7 @@ grant select, insert, update, delete
   to authenticated;
 
 -- ---------- Row level security: everyone only sees their own rows ----------
+-- (and only once approved; friends' shared binders: see Social at the end)
 
 alter table public.profiles enable row level security;
 alter table public.binders enable row level security;
@@ -87,15 +183,16 @@ create policy "Own profile" on public.profiles
 drop policy if exists "Own binders" on public.binders;
 create policy "Own binders" on public.binders
   for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+  using ((select auth.uid()) = user_id and (select public.is_approved()))
+  with check ((select auth.uid()) = user_id and (select public.is_approved()));
 
 drop policy if exists "Own binder cards" on public.binder_cards;
 create policy "Own binder cards" on public.binder_cards
   for all to authenticated
-  using ((select auth.uid()) = user_id)
+  using ((select auth.uid()) = user_id and (select public.is_approved()))
   with check (
     (select auth.uid()) = user_id
+    and (select public.is_approved())
     and exists (
       select 1 from public.binders b
       where b.id = binder_id and b.user_id = (select auth.uid())
@@ -130,3 +227,120 @@ drop policy if exists "Avatar delete own" on storage.objects;
 create policy "Avatar delete own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ---------- Social: friends, showcase, shared collections ----------
+-- Approved users can find each other by username and see each other's
+-- profile (username, picture, 3 showcase cards). Friends (a request the other
+-- one accepted) also see the collections, binders and Tomobako shared with
+-- friends. Nothing else of yours is visible to anyone.
+
+-- 3 cards on your profile, visible to every approved user
+alter table public.profiles add column if not exists showcase jsonb not null default '[]'::jsonb;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_showcase_max3') then
+    alter table public.profiles add constraint profiles_showcase_max3
+      check (jsonb_typeof(showcase) = 'array' and jsonb_array_length(showcase) <= 3);
+  end if;
+end;
+$$;
+
+drop policy if exists "Approved users see approved profiles" on public.profiles;
+create policy "Approved users see approved profiles" on public.profiles
+  for select to authenticated
+  using ((select public.is_approved()) and public.is_approved(id));
+
+-- Friend requests: requester asked, addressee accepts (one row per pair)
+create table if not exists public.friendships (
+  requester uuid not null references auth.users (id) on delete cascade,
+  addressee uuid not null references auth.users (id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted')),
+  created_at timestamptz not null default now(),
+  accepted_at timestamptz,
+  primary key (requester, addressee),
+  check (requester <> addressee)
+);
+
+create unique index if not exists friendships_pair_idx
+  on public.friendships (least(requester, addressee), greatest(requester, addressee));
+create index if not exists friendships_addressee_idx on public.friendships (addressee);
+
+create or replace function public.are_friends(a uuid, b uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.friendships
+    where status = 'accepted'
+      and ((requester = a and addressee = b) or (requester = b and addressee = a))
+  );
+$$;
+
+-- Accepting goes through this (so a request can't be rewritten)
+create or replace function public.accept_friend(other uuid)
+returns void language sql security definer set search_path = public as $$
+  update public.friendships
+  set status = 'accepted', accepted_at = now()
+  where requester = other and addressee = auth.uid() and status = 'pending'
+    and public.is_approved();
+$$;
+
+revoke execute on function public.accept_friend(uuid) from public, anon;
+grant execute on function public.accept_friend(uuid) to authenticated;
+
+alter table public.friendships enable row level security;
+grant select, insert, delete on public.friendships to authenticated;
+
+drop policy if exists "See own friendships" on public.friendships;
+create policy "See own friendships" on public.friendships
+  for select to authenticated
+  using ((select auth.uid()) in (requester, addressee));
+
+drop policy if exists "Send friend requests" on public.friendships;
+create policy "Send friend requests" on public.friendships
+  for insert to authenticated
+  with check (
+    requester = (select auth.uid())
+    and status = 'pending'
+    and (select public.is_approved())
+    and public.is_approved(addressee)
+  );
+
+-- Declining, cancelling a request, removing a friend
+drop policy if exists "Remove own friendships" on public.friendships;
+create policy "Remove own friendships" on public.friendships
+  for delete to authenticated
+  using ((select auth.uid()) in (requester, addressee));
+
+-- Shared with friends: a collection, binder or Tomobako (its people come with it)
+alter table public.binders add column if not exists shared boolean not null default false;
+
+create or replace function public.binder_is_shared(binder uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.binders b
+    where b.id = binder
+      and (
+        b.shared
+        or (b.kind = 'person' and exists (
+          select 1 from public.binders t where t.id::text = b.layout and t.shared
+        ))
+      )
+  );
+$$;
+
+drop policy if exists "Friends see shared binders" on public.binders;
+create policy "Friends see shared binders" on public.binders
+  for select to authenticated
+  using (
+    (select public.is_approved())
+    and public.binder_is_shared(id)
+    and public.are_friends((select auth.uid()), user_id)
+  );
+
+drop policy if exists "Friends see shared binder cards" on public.binder_cards;
+create policy "Friends see shared binder cards" on public.binder_cards
+  for select to authenticated
+  using (
+    (select public.is_approved())
+    and public.binder_is_shared(binder_id)
+    and public.are_friends((select auth.uid()), user_id)
+  );

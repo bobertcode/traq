@@ -1,5 +1,16 @@
 [
   {
+    "version": "v0.00.054",
+    "date": "2026-11-29",
+    "changes": [
+      "Sign-ups are approved by hand: new accounts wait (working on the device) until an admin approves them in Profile, Sign-ups",
+      "Social: find people by username, friend requests, your friends",
+      "Showcase: 3 cards on your profile that everyone sees",
+      "Share collections, binders and Tomobako with friends, and look at what your friends share",
+      "Needs the database update in supabase/schema.sql\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.053",
     "date": "2026-11-29",
     "changes": [

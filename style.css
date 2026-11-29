@@ -4022,3 +4022,415 @@ button.centering-card.empty:active {
   outline: 2px dashed rgb(239 68 68 / 60%);
   outline-offset: 3px;
 }
+
+/* ---------- Social: you, showcase, friends, sharing ---------- */
+#socialContent,
+#friendView > *:not(.page-head),
+#friendBinderView > *:not(.page-head) {
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.social-section {
+  margin-bottom: 26px;
+}
+
+.social-heading {
+  margin: 18px 0 6px;
+  font-size: 17px;
+}
+
+.social-note {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.social-me {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.social-me-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.social-me-name {
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.social-me-sub {
+  font-size: 13px;
+}
+
+.friend-head {
+  margin: 4px 0 6px;
+}
+
+/* A user's round picture or first letter */
+.user-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #374151;
+  color: white;
+  font-weight: 700;
+}
+
+.user-avatar.large {
+  width: 72px;
+  height: 72px;
+  font-size: 28px;
+}
+
+.user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 3 showcase cards */
+.showcase {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.showcase-spot {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 63 / 88;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  background: #1f2937;
+  color: #9ca3af;
+}
+
+.showcase-spot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.showcase-spot.empty {
+  border-style: dashed;
+}
+
+.showcase-spot.empty svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.showcase-spot:disabled {
+  opacity: 0.5;
+}
+
+.card-picture-name {
+  padding: 6px;
+  color: #9ca3af;
+  font-size: 11px;
+  text-align: center;
+}
+
+/* People: search results, requests, friends */
+.people-list:empty {
+  display: none;
+}
+
+.people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.people-heading {
+  margin-top: 4px;
+  color: #9ca3af;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #374151;
+  border-radius: 14px;
+  background: #1f2937;
+}
+
+.person-row-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: white;
+  text-align: left;
+}
+
+.person-row-name {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relation-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.person-row .pill-button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.friend-badge {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(34 197 94 / 15%);
+  color: #86efac;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* Shared with friends: one switch per collection */
+.shared-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shared-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid #374151;
+  border-radius: 14px;
+  background: #1f2937;
+}
+
+.shared-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.shared-row-name {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shared-row-kind {
+  font-size: 12px;
+}
+
+input.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  border-radius: 999px;
+  background: #4b5563;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+input.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: white;
+  transition: transform 0.15s;
+}
+
+input.switch:checked {
+  background: #ef4444;
+}
+
+input.switch:checked::after {
+  transform: translateX(20px);
+}
+
+input.switch:disabled {
+  opacity: 0.6;
+}
+
+/* A friend's shared collections and their cards */
+.friend-shared {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+}
+
+.friend-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 3), 1fr);
+  gap: 8px;
+}
+
+#friendBinderBody > .friend-grid {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+
+.friend-card {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 63 / 88;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: #1f2937;
+}
+
+.friend-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.friend-card.missing {
+  opacity: 0.35;
+}
+
+.friend-card.empty {
+  border: 1px dashed #374151;
+  background: none;
+}
+
+.friend-page,
+.friend-person {
+  margin-bottom: 20px;
+}
+
+.friend-page .people-heading {
+  margin-bottom: 8px;
+}
+
+.friend-person-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.friend-person-name {
+  flex: 1;
+  font-weight: 650;
+}
+
+/* ---------- Approval ---------- */
+.member-note {
+  max-width: 480px;
+  margin: 0 auto 16px;
+  padding: 12px 14px;
+  border: 1px solid rgb(245 197 66 / 40%);
+  border-radius: 12px;
+  background: rgb(245 197 66 / 8%);
+  color: #fde68a;
+  font-size: 14px;
+}
+
+.count-badge {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.signup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.signup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid #374151;
+  border-radius: 12px;
+  background: #1f2937;
+}
+
+.signup-row.pending {
+  border-color: rgb(245 197 66 / 50%);
+}
+
+.signup-text {
+  flex: 1;
+  min-width: 140px;
+}
+
+.signup-name {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.signup-meta {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.signup-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.signup-buttons .pill-button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+#friendView .page-head,
+#friendBinderView .page-head {
+  padding-right: 48px; /* room for the profile picture */
+}

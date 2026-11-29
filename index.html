@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.053" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.054" />
   </head>
 
   <body>
@@ -357,20 +357,75 @@
           <h2 class="page-title-grow">Social</h2>
         </div>
 
-        <div class="grades-empty">
+        <!-- Logged out, waiting for approval, or the database isn't set up -->
+        <div id="socialEmpty" class="grades-empty" hidden>
           <svg class="grades-art social-art" viewBox="0 0 120 120" aria-hidden="true">
             <circle cx="42" cy="42" r="16" />
             <path d="M14 96a28 28 0 0 1 56 0" />
             <circle cx="82" cy="48" r="13" class="social-second" />
             <path d="M64 98a24 24 0 0 1 44-12" class="social-second" />
           </svg>
-          <h3>Share your collections</h3>
-          <p class="muted">
-            Make your collections public and share them, look at other collectors' profiles and the
-            collections they've shared.
-          </p>
-          <p class="muted grades-soon">Coming in a future update.</p>
+          <h3 id="socialEmptyTitle">Friends and shared collections</h3>
+          <p id="socialEmptyText" class="muted"></p>
+          <button id="socialEmptyAction" class="primary-button" type="button" hidden>Log in</button>
         </div>
+
+        <div id="socialContent" hidden>
+          <!-- You, as others see you: picture, username, 3 showcase cards -->
+          <section class="social-section">
+            <div id="socialMe" class="social-me"></div>
+            <h3 class="social-heading">Showcase</h3>
+            <p class="muted social-note">3 cards everyone sees on your profile. Tap a spot to choose a card.</p>
+            <div id="myShowcase" class="showcase"></div>
+          </section>
+
+          <!-- Friends: search by username, requests, your friends -->
+          <section class="social-section">
+            <h3 class="social-heading">Friends</h3>
+            <input id="friendSearch" class="scan-search" type="search" placeholder="Search by username" aria-label="Search by username" autocomplete="off" autocapitalize="none" enterkeyhint="search" />
+            <div id="friendResults" class="people-list"></div>
+            <div id="friendRequests" class="people-list"></div>
+            <div id="friendList" class="people-list"></div>
+            <p id="friendsEmpty" class="muted social-note" hidden>No friends yet. Search for a username to send a friend request.</p>
+          </section>
+
+          <!-- Collections, binders and Tomobako friends can see -->
+          <section class="social-section">
+            <h3 class="social-heading">Shared with friends</h3>
+            <p class="muted social-note">Your friends see these on your profile. Nothing is shared until you switch it on.</p>
+            <div id="sharedList" class="shared-list"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Someone's profile: their showcase, and for friends their shared collections -->
+      <section id="friendView" class="view" hidden>
+        <div class="page-head">
+          <button id="friendBack" class="back-button" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 id="friendTitle" class="page-title-grow report-title">Profile</h2>
+          <button id="friendMore" class="tool-button" type="button" aria-label="More" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+          </button>
+        </div>
+        <div id="friendHead" class="social-me friend-head"></div>
+        <h3 class="social-heading">Showcase</h3>
+        <div id="friendShowcase" class="showcase"></div>
+        <h3 class="social-heading">Shared collections</h3>
+        <div id="friendShared" class="friend-shared"></div>
+      </section>
+
+      <!-- One collection, binder or Tomobako a friend shared (look only) -->
+      <section id="friendBinderView" class="view" hidden>
+        <div class="page-head">
+          <button id="friendBinderBack" class="back-button" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 id="friendBinderTitle" class="page-title-grow report-title">Collection</h2>
+        </div>
+        <p id="friendBinderInfo" class="muted social-note"></p>
+        <div id="friendBinderBody"></div>
       </section>
 
       <!-- Profile -->
@@ -421,8 +476,16 @@
         </form>
 
         <p id="authMessage" class="status" role="status"></p>
+        <p id="memberNote" class="member-note" hidden></p>
 
         <div class="menu-list">
+          <button id="openSignups" class="menu-item" type="button" hidden>
+            <span>Sign-ups</span>
+            <span class="menu-value">
+              <span id="signupCount" class="count-badge" hidden></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+            </span>
+          </button>
           <button id="openSettings" class="menu-item" type="button">
             <span>Settings</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
@@ -716,6 +779,16 @@
       </div>
     </dialog>
 
+    <!-- Admins: approve or reject new accounts -->
+    <dialog id="signupsDialog" class="small-dialog version-dialog">
+      <h2 class="dialog-title">Sign-ups</h2>
+      <p class="muted social-note">New accounts can only sync and use Social once you approve them.</p>
+      <div id="signupList" class="signup-list"><span class="muted">Loading…</span></div>
+      <div class="detail-actions">
+        <button id="signupsClose" class="primary-button" type="button">Close</button>
+      </div>
+    </dialog>
+
     <!-- Add / edit a person of a Tomobako: name + picture -->
     <dialog id="personDialog" class="small-dialog">
       <form id="personForm">
@@ -762,7 +835,8 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.053" defer></script>
-    <script src="./scans.js?v=0.00.053" defer></script>
+    <script src="./app.js?v=0.00.054" defer></script>
+    <script src="./scans.js?v=0.00.054" defer></script>
+    <script src="./social.js?v=0.00.054" defer></script>
   </body>
 </html>

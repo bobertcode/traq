@@ -199,9 +199,34 @@ const sb =
     : null;
 
 let user = null; // logged-in Supabase user, or null for guest
-let profile = null; // { username, avatar_url }
+let profile = null; // { username, avatar_url, showcase }
 
-const cloud = () => Boolean(sb && user);
+// Every sign-up waits for approval (supabase/schema.sql, Members): until then
+// the account works like a guest (everything saved on this device).
+// "approved" | "pending" | "rejected" | null (logged out)
+let memberStatus = null;
+let isAdmin = false;
+
+const cloud = () => Boolean(sb && user && memberStatus === "approved");
+
+// Missing table / column / function: that part of supabase/schema.sql hasn't been run yet
+const notSetUp = (error) => ["42P01", "42703", "42883", "PGRST202", "PGRST204", "PGRST205"].includes(error?.code);
+
+// The account's sign-up status. Without the Members part of the database (not
+// set up yet) every account counts as approved, like before.
+async function loadMemberStatus() {
+  const { data, error } = await sb.from("members").select("status").eq("user_id", user.id).maybeSingle();
+  if (error) {
+    if (notSetUp(error)) return "approved";
+    throw error;
+  }
+  return data?.status || "pending";
+}
+
+async function loadIsAdmin() {
+  const { data, error } = await sb.from("admins").select("user_id").eq("user_id", user.id).maybeSingle();
+  return !error && Boolean(data);
+}
 
 // ---------- Binders ----------
 // In memory: [{ id, name, color, icon, createdAt, cards: { "<lang>/<id>": card } }]
@@ -342,50 +367,65 @@ function saveLocal() {
 // pages: see supabase/schema.sql). Collections still work then.
 let cloudHasBinderColumns = true;
 
-async function loadCloudBinders() {
+// false when the database is missing the "shared" column (Social part of
+// supabase/schema.sql): sharing with friends is off then
+let cloudHasSharing = true;
+
+// userId: whose binders (your own, or a friend's: then only what they share)
+async function loadCloudBinders(userId = user.id) {
+  const own = userId === user.id;
   const select = (columns) =>
     sb
       .from("binders")
       .select(`${columns}, binder_cards(card_key, card, added_at)`)
+      .eq("user_id", userId)
       .order("created_at");
 
-  let { data: rows, error } = await select("id, name, color, icon, created_at, kind, layout, pages");
-
-  // 42703 = unknown column: the binder SQL hasn't been run yet
+  // Newest columns first; 42703 = unknown column: that part of the SQL hasn't been run yet
+  let { data: rows, error } = await select("id, name, color, icon, created_at, kind, layout, pages, shared");
   if (error?.code === "42703") {
-    cloudHasBinderColumns = false;
+    if (own) cloudHasSharing = false;
+    ({ data: rows, error } = await select("id, name, color, icon, created_at, kind, layout, pages"));
+  } else if (!error && own) {
+    cloudHasSharing = true;
+  }
+  if (error?.code === "42703") {
+    if (own) cloudHasBinderColumns = false;
     ({ data: rows, error } = await select("id, name, color, icon, created_at"));
-  } else if (!error) {
+  } else if (!error && own) {
     cloudHasBinderColumns = true;
   }
   if (error) throw error;
 
-  return rows.map((row) => {
-    const binder = {
-      id: row.id,
-      kind: row.kind || "collection",
-      layout: row.layout || "3x3",
-      pages: row.pages || [],
-      name: row.name,
-      color: row.color,
-      icon: row.icon,
-      createdAt: row.created_at,
-      cards: Object.fromEntries(
-        (row.binder_cards || [])
-          .sort((a, b) => a.added_at.localeCompare(b.added_at))
-          .map((item) => [item.card_key, item.card]),
-      ),
-    };
-    // A person: the layout column holds the group, the icon column the photo
-    if (isPerson(binder)) {
-      binder.group = row.layout;
-      binder.photo = row.icon || "";
-      binder.icon = "";
-      delete binder.layout;
-    }
-    normalizePages(binder);
-    return binder;
-  });
+  return rows.map(binderFromRow);
+}
+
+function binderFromRow(row) {
+  const binder = {
+    id: row.id,
+    kind: row.kind || "collection",
+    layout: row.layout || "3x3",
+    pages: row.pages || [],
+    name: row.name,
+    color: row.color,
+    icon: row.icon,
+    createdAt: row.created_at,
+    shared: Boolean(row.shared),
+    cards: Object.fromEntries(
+      (row.binder_cards || [])
+        .sort((a, b) => a.added_at.localeCompare(b.added_at))
+        .map((item) => [item.card_key, item.card]),
+    ),
+  };
+  // A person: the layout column holds the group, the icon column the photo
+  if (isPerson(binder)) {
+    binder.group = row.layout;
+    binder.photo = row.icon || "";
+    binder.icon = "";
+    delete binder.layout;
+  }
+  normalizePages(binder);
+  return binder;
 }
 
 const binderColumnsMissing = () =>
@@ -792,15 +832,11 @@ async function setCardsOwned(binder, keys, owned) {
 // ---------- Profile data ----------
 
 async function loadProfile() {
-  const data = await run(
-    sb
-      .from("profiles")
-      .select("username, avatar_url")
-      .eq("id", user.id)
-      .maybeSingle(),
-  );
-
-  return data || { username: "", avatar_url: "" };
+  const select = (columns) => sb.from("profiles").select(columns).eq("id", user.id).maybeSingle();
+  let { data, error } = await select("username, avatar_url, showcase");
+  if (error?.code === "42703") ({ data, error } = await select("username, avatar_url")); // no showcase column yet
+  if (error) throw error;
+  return { username: "", avatar_url: "", ...data, showcase: data?.showcase || [] };
 }
 
 async function saveProfile(fields) {
@@ -842,6 +878,8 @@ const views = {
   grades: $("gradesView"),
   scanReport: $("scanReportView"),
   social: $("socialView"),
+  friend: $("friendView"),
+  friendBinder: $("friendBinderView"),
   profile: $("profileView"),
   settings: $("settingsView"),
 };
@@ -856,6 +894,8 @@ const tabOfView = {
   grades: "grades",
   scanReport: "grades",
   social: "social",
+  friend: "social", // someone's profile
+  friendBinder: "social", // a collection a friend shared
   profile: "profile",
   settings: "profile",
 };
@@ -4929,6 +4969,18 @@ function renderProfile() {
   } else if (authMessage.dataset.sticky !== "true") {
     authMessage.textContent = "";
   }
+
+  // Waiting for approval / not approved
+  const note = $("memberNote");
+  note.hidden = !user || memberStatus === "approved";
+  note.textContent =
+    memberStatus === "rejected"
+      ? "This account wasn't approved. Your binders stay saved on this device."
+      : "Your account is waiting for approval. Until then your binders are saved on this device, and they move into your account once it's approved.";
+
+  // Admins: the sign-ups to approve
+  $("openSignups").hidden = !isAdmin;
+  if (isAdmin && typeof refreshSignupCount === "function") refreshSignupCount(); // social.js
 }
 
 function renderSettings() {
@@ -5064,7 +5116,7 @@ $("signUpButton").addEventListener("click", () => {
       setAuthMessage(error.message);
     } else if (!data.session) {
       setAuthMessage(
-        "Check your email and tap the link to finish creating your account.",
+        "Check your email and tap the link to finish creating your account. New accounts are approved by hand before they can sync.",
       );
     } else {
       setAuthMessage("");
@@ -5446,7 +5498,29 @@ async function setUser(newUser) {
 
   const version = ++authVersion;
 
+  memberStatus = null;
+  isAdmin = false;
+
   if (user) {
+    try {
+      memberStatus = await loadMemberStatus();
+    } catch (error) {
+      console.error(error);
+      memberStatus = "pending"; // can't tell: keep everything on this device
+    }
+    if (version !== authVersion) return;
+  }
+
+  if (user && memberStatus !== "approved") {
+    // Waiting for approval (or not approved): like a guest, on this device
+    binders = loadLocalBinders();
+    try {
+      profile = await loadProfile();
+    } catch {
+      profile = { username: "", avatar_url: "", showcase: [] };
+    }
+    if (version !== authVersion) return;
+  } else if (user) {
     // Guest binders on this device move into the account
     const guest = loadLocalBinders();
 
@@ -5456,19 +5530,21 @@ async function setUser(newUser) {
         storageSet(BINDERS_KEY, "[]");
       }
 
-      const [loadedBinders, loadedProfile] = await Promise.all([
+      const [loadedBinders, loadedProfile, admin] = await Promise.all([
         loadCloudBinders(),
         loadProfile(),
+        loadIsAdmin(),
       ]);
 
       if (version !== authVersion) return;
       binders = loadedBinders;
       profile = loadedProfile;
+      isAdmin = admin;
     } catch (error) {
       console.error(error);
       if (version !== authVersion) return;
       binders = [];
-      profile = { username: "", avatar_url: "" };
+      profile = { username: "", avatar_url: "", showcase: [] };
       showToast("Could not load your account data. Check your connection.");
     }
   } else {
@@ -5477,10 +5553,36 @@ async function setUser(newUser) {
   }
 
   setAuthMessage("");
+  if (typeof resetSocial === "function") resetSocial(); // social.js: friends etc. are loaded again for the new account
   renderHeadAvatar();
   refreshSearchCards();
   renderCurrentView();
 }
+
+// Waiting for approval: checked again whenever the app comes back, so an
+// approved account switches over without logging in again
+async function recheckMemberStatus() {
+  if (!sb || !user || memberStatus === "approved") return;
+  try {
+    const status = await loadMemberStatus();
+    if (status === memberStatus) return;
+    if (status === "approved") {
+      const current = user;
+      user = null; // setUser treats it as a new login: moves this device's binders in
+      await setUser(current);
+      showToast("Your account is approved. Welcome!");
+    } else {
+      memberStatus = status;
+      renderCurrentView();
+    }
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") recheckMemberStatus();
+});
 
 // ---------- Scan: take a picture of a card ----------
 // The camera fills a frame with a card-shaped outline; the shutter keeps
@@ -5830,6 +5932,8 @@ const scrollPositions = {
   grades: 0,
   scanReport: 0,
   social: 0,
+  friend: 0,
+  friendBinder: 0,
   profile: 0,
   settings: 0,
 };
@@ -5844,6 +5948,9 @@ function renderCurrentView() {
   if (currentView === "scan") renderScan();
   if (currentView === "grades") renderScans(); // scans.js
   if (currentView === "scanReport") renderScanReport(); // scans.js
+  if (currentView === "social") renderSocial(); // social.js
+  if (currentView === "friend") renderFriendProfile(); // social.js
+  if (currentView === "friendBinder") renderFriendBinder(); // social.js
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }
