@@ -130,13 +130,43 @@ const BINDER_ICONS = [
   "face", "pet_supplies",
 ];
 
-// A Pokémon as the icon: "pkmn:<National Pokédex number>". Pictures from
-// PokéAPI (loaded when shown, like the card pictures): the official artwork
-// on covers (~130 KB, once), the small game sprite (~2 KB) while choosing.
+// A Pokémon as the icon: "pkmn:<National Pokédex number>[:<style>][:shiny]",
+// e.g. "pkmn:25", "pkmn:94:home", "pkmn:6:pixel:shiny". Pictures from PokéAPI
+// (fan-hosted copies of the official pictures, loaded when shown like the
+// card pictures). While choosing, the small game sprite (~2 KB) is shown.
 const POKEMON_SPRITES = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon";
-const pokemonArtwork = (id) => `${POKEMON_SPRITES}/other/official-artwork/${id}.png`;
+const POKEMON_STYLES = {
+  official: { label: "Official", path: (id, shiny) => `other/official-artwork/${shiny ? "shiny/" : ""}${id}.png` }, // ~130 KB
+  home: { label: "3D", path: (id, shiny) => `other/home/${shiny ? "shiny/" : ""}${id}.png` }, // ~90 KB, Pokémon HOME
+  pixel: { label: "Pixel", path: (id, shiny) => `${shiny ? "shiny/" : ""}${id}.png`, pixelated: true }, // ~2 KB, the games' sprites
+  animated: { label: "Animated", path: (id, shiny) => `other/showdown/${shiny ? "shiny/" : ""}${id}.gif`, pixelated: true }, // ~50 KB, up to ~#1000
+  flat: { label: "Flat", path: (id) => `other/dream-world/${id}.svg`, noShiny: true }, // ~20 KB, older Pokémon only
+};
 const pokemonSprite = (id) => `${POKEMON_SPRITES}/${id}.png`;
-const pokemonIconId = (icon) => /^pkmn:(\d{1,4})$/.exec(icon || "")?.[1] || null;
+
+// { id, style, shiny } of a Pokémon icon, or null
+function pokemonIconInfo(icon) {
+  const match = /^pkmn:(\d{1,4})((?::[a-z]+)*)$/.exec(icon || "");
+  if (!match) return null;
+  const parts = match[2].split(":").filter(Boolean);
+  const style = parts.find((part) => POKEMON_STYLES[part]) || "official";
+  return { id: match[1], style, shiny: parts.includes("shiny") };
+}
+const pokemonIconValue = ({ id, style = "official", shiny = false }) =>
+  `pkmn:${id}${style !== "official" ? `:${style}` : ""}${shiny ? ":shiny" : ""}`;
+
+// The pictures to try, best first (a style without this Pokémon: the next one)
+function pokemonIconUrls({ id, style, shiny }) {
+  const order = [style, style === "animated" ? "pixel" : "official", "official", "pixel"];
+  const urls = [];
+  [...new Set(order)].forEach((name) => {
+    const { path, noShiny, pixelated } = POKEMON_STYLES[name];
+    const useShiny = shiny && !noShiny;
+    urls.push({ url: `${POKEMON_SPRITES}/${path(id, useShiny)}`, pixelated: Boolean(pixelated), style: name });
+    if (shiny && !noShiny) urls.push({ url: `${POKEMON_SPRITES}/${path(id, false)}`, pixelated: Boolean(pixelated), style: name });
+  });
+  return urls;
+}
 
 // A Material Symbols name ("star"), or an emoji from older binders
 const isSymbolName = (icon) => /^[a-z0-9_]+$/.test(icon || "");
@@ -146,21 +176,29 @@ function setIcon(element, icon) {
   const value = icon || BINDER_ICONS[0];
   element.replaceChildren();
   const own = value.startsWith("traq:") && TRAQ_ICONS[value.slice(5)];
-  const pokemon = pokemonIconId(value);
+  const pokemon = pokemonIconInfo(value);
   if (pokemon) {
+    const urls = pokemonIconUrls(pokemon);
     const image = Object.assign(document.createElement("img"), {
       className: "pokemon-icon",
-      src: pokemonArtwork(pokemon),
       alt: "",
       draggable: false,
       decoding: "async",
     });
-    // Artwork missing: the small sprite instead
-    image.onerror = () => {
-      image.onerror = null;
-      image.classList.add("sprite");
-      image.src = pokemonSprite(pokemon);
+    // Not there in this style: the next picture
+    let next = 0;
+    const load = () => {
+      const { url, pixelated, style } = urls[next++];
+      // Sized for the picture actually shown
+      image.className = `pokemon-icon style-${style}`;
+      image.classList.toggle("sprite", pixelated);
+      image.src = url;
     };
+    image.onerror = () => {
+      if (next < urls.length) load();
+      else image.onerror = null;
+    };
+    load();
     element.appendChild(image);
   } else if (own) {
     element.insertAdjacentHTML(
@@ -4804,10 +4842,26 @@ function refreshEditor() {
     );
   });
 
-  // The chosen Pokémon among the search results
+  // The chosen Pokémon among the search results, and its picture style
+  const chosen = pokemonIconInfo(editor.icon);
   $("pokemonIconResults").querySelectorAll("button").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.value === editor.icon));
+    button.setAttribute("aria-pressed", String(Boolean(chosen) && button.dataset.id === chosen.id));
   });
+  $("pokemonStyle").hidden = !chosen;
+  if (chosen) {
+    $("pokemonStyleChoices").replaceChildren(
+      ...Object.entries(POKEMON_STYLES).map(([name, style]) =>
+        createChip(style.label, chosen.style === name, () => {
+          editor.icon = pokemonIconValue({ ...chosen, style: name });
+          refreshEditor();
+        }),
+      ),
+      createChip("✦ Shiny", chosen.shiny, () => {
+        editor.icon = pokemonIconValue({ ...chosen, shiny: !chosen.shiny });
+        refreshEditor();
+      }),
+    );
+  }
 
   binderPreview.replaceChildren(createCover(editor));
 
@@ -4917,7 +4971,7 @@ async function showPokemonResults() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "pokemon-choice";
-      button.dataset.value = `pkmn:${id}`;
+      button.dataset.id = String(id);
       button.title = `${en}${ja ? ` · ${ja}` : ""} (#${id})`;
       button.setAttribute("aria-label", en);
       button.append(
@@ -4925,7 +4979,9 @@ async function showPokemonResults() {
         Object.assign(document.createElement("span"), { textContent: en }),
       );
       button.addEventListener("click", () => {
-        editor.icon = `pkmn:${id}`;
+        // Keeps the picture style chosen before
+        const before = pokemonIconInfo(editor.icon);
+        editor.icon = pokemonIconValue({ id, style: before?.style, shiny: before?.shiny });
         refreshEditor();
       });
       return button;

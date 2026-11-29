@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.062",
+    "date": "2026-11-29",
+    "changes": [
+      "Pokemon icons: choose the picture style (Official artwork, 3D from Pokemon HOME, Pixel game sprite, Animated, Flat drawing) and Shiny colours",
+      "a style a Pokemon doesn\u0027t have falls back to another\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.061",
     "date": "2026-11-29",
     "changes": [

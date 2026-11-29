@@ -4691,3 +4691,33 @@ input.switch:disabled {
   margin: 4px 2px;
   font-size: 13px;
 }
+
+/* Game sprites and animations have empty space round them: shown bigger */
+.binder-cover:has(.pokemon-icon) {
+  overflow: hidden;
+}
+
+.pokemon-icon.sprite {
+  height: 135%;
+  max-width: 135%;
+}
+
+.binder-cover.small .pokemon-icon.sprite {
+  height: 150%;
+  max-width: 150%;
+}
+
+.pokemon-style {
+  margin-bottom: 12px;
+}
+
+.pokemon-style .chips {
+  flex-wrap: wrap;
+}
+
+/* The animations are cut close round the Pokémon: normal size, kept sharp */
+.pokemon-icon.sprite.style-animated,
+.binder-cover.small .pokemon-icon.sprite.style-animated {
+  height: 88%;
+  max-width: 88%;
+}
