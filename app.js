@@ -839,6 +839,7 @@ const views = {
   tomodachi: $("tomodachiView"),
   binder: $("binderView"),
   scan: $("scanView"),
+  grades: $("gradesView"),
   profile: $("profileView"),
   settings: $("settingsView"),
 };
@@ -850,6 +851,7 @@ const tabOfView = {
   tomodachi: "collection",
   binder: "collection",
   scan: "scan",
+  grades: "grades",
   profile: "profile",
   settings: "profile",
 };
@@ -945,8 +947,12 @@ function loadJaImages() {
 // Cardmarket's public catalogue) has "Abyss-Eye/Mega-Darkrai-ex-V3" (set /
 // product name) per Cardmarket product; the card's details from TCGdex give
 // the product id. The code Cardmarket puts at the end of its page addresses
-// comes from the card ("m5" + "114", "MEW" + "006"). Without those: the
-// card's English name, set name and number.
+// comes from the card ("m5" + "114", "MEW" + "006"). Without Cardmarket's
+// words: the card's English name, the set name as printed ("30th
+// CELEBRATION", else its English name) and the code or number. Cards in an
+// Asian language get their language too ("Japanese"): those have their own
+// pages on Cardmarket. English and German cards share one page, so no
+// language word for them.
 // (A link from Google can't carry Cardmarket's filters, e.g. sellers from
 // Germany: set them once on the page.)
 
@@ -995,12 +1001,23 @@ function cardmarketWords(path) {
     .filter(Boolean);
 }
 
-// Without Cardmarket's words: "<English name> <English set name> <number>"
+const CARDMARKET_LANGUAGE_WORDS = { ja: "Japanese", "zh-tw": "Chinese", "zh-cn": "Chinese", id: "Indonesian" };
+const cardmarketLanguage = (card) => CARDMARKET_LANGUAGE_WORDS[card.lang] || "";
+
+// Without Cardmarket's words: "<English name> <set name> <code or number> <language>"
 function cardmarketSearchUrl(card) {
   const set = setInfoOf(card);
+  // The set's own name when it's in Latin letters ("30th CELEBRATION"), as
+  // Cardmarket uses it; else its English name ("アビスアイ" -> "Abyss Eye")
+  const printed = set?.name && !hasJapanese(set.name) ? set.name : "";
   const setName =
-    set?.nameEn || (card.lang === "de" ? setMaps.en?.get(setIdOf(card))?.name : "") || setNameOf(card);
-  return googleSearch([englishNameOf(card) || card.name, setName, card.localId]);
+    printed || set?.nameEn || (card.lang === "de" ? setMaps.en?.get(setIdOf(card))?.name : "") || setNameOf(card);
+  return googleSearch([
+    englishNameOf(card) || card.name,
+    setName,
+    cardmarketCode(card) || card.localId,
+    cardmarketLanguage(card),
+  ]);
 }
 
 // The best search for this card (Cardmarket's own words where known)
@@ -1009,7 +1026,7 @@ async function cardmarketUrl(card, fullCard) {
   if (productId) {
     await loadSets("en"); // English set codes ("MEW")
     const path = (await loadCardmarketShard(productId))[productId];
-    if (path) return googleSearch([...cardmarketWords(path), cardmarketCode(card)]);
+    if (path) return googleSearch([...cardmarketWords(path), cardmarketCode(card), cardmarketLanguage(card)]);
   }
   // The search needs the English name: make sure it's loaded
   if (ASIAN_LANGUAGES.has(card.lang)) await loadJaNames();
@@ -5561,10 +5578,10 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Left- or right-handed (Settings) ----------
 // Where things go so they're under your thumb: the side buttons on Scan
 // (flashlight, upload) and the order of the pill menu. Saved on this device.
-//   Right-handed pill menu: Scan · Home · Collection · Profile
-//   Left-handed: the same, mirrored
+//   Right-handed pill menu: Scan · Grades · Home · Collection · Profile
+//   (Home in the middle). Left-handed: the same, mirrored
 
-const TAB_ORDER = ["scan", "home", "collection", "profile"];
+const TAB_ORDER = ["scan", "grades", "home", "collection", "profile"];
 
 function orderTabs() {
   const order = hand === "left" ? [...TAB_ORDER].reverse() : TAB_ORDER;
@@ -5674,12 +5691,13 @@ const scrollPositions = {
   tomodachi: 0,
   binder: 0,
   scan: 0,
+  grades: 0,
   profile: 0,
   settings: 0,
 };
 let currentView = "home";
 let lastMainView = "home"; // where Profile's back button returns to
-const tabLastView = { home: "home", collection: "collection", scan: "scan", profile: "profile" };
+const tabLastView = { home: "home", collection: "collection", scan: "scan", grades: "grades", profile: "profile" };
 
 function renderCurrentView() {
   if (currentView === "collection") renderCollection();

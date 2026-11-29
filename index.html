@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.038" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.039" />
   </head>
 
   <body>
@@ -265,6 +265,31 @@
         </p>
       </section>
 
+      <!-- Grades: where analysed scans will be collected, with their centering
+           measurements. A placeholder for now -->
+      <section id="gradesView" class="view" hidden>
+        <div class="page-head">
+          <h2 class="page-title-grow">Grades</h2>
+        </div>
+
+        <div class="grades-empty">
+          <svg class="grades-art" viewBox="0 0 120 150" aria-hidden="true">
+            <rect x="20" y="15" width="80" height="112" rx="6" />
+            <rect x="30" y="27" width="60" height="88" rx="3" class="grades-inner" />
+            <path d="M8 71h14M98 71h14M60 3v14M60 125v14" class="grades-guide" />
+            <text x="10" y="64">L</text>
+            <text x="104" y="64">R</text>
+          </svg>
+          <h3>Your graded scans will live here</h3>
+          <p class="muted">
+            Every card you scan and have analysed will be collected here, with its centering
+            measurements: how even the borders are left to right and top to bottom. You can look
+            each one up and compare.
+          </p>
+          <p class="muted grades-soon">Coming in a future update.</p>
+        </div>
+      </section>
+
       <!-- Profile -->
       <section id="profileView" class="view" hidden>
         <div class="page-head">
@@ -425,6 +450,15 @@
           <rect x="9" y="7" width="6" height="10" rx="1.2" />
         </svg>
         <span>Scan</span>
+      </button>
+
+      <button class="tab" type="button" data-view="grades">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="6" y="3" width="12" height="18" rx="2" />
+          <rect x="9" y="6.5" width="6" height="11" rx="1" />
+          <path d="M2 12h3M19 12h3" />
+        </svg>
+        <span>Grades</span>
       </button>
 
       <button class="tab active" type="button" data-view="home" aria-current="page">
@@ -642,6 +676,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.038" defer></script>
+    <script src="./app.js?v=0.00.039" defer></script>
   </body>
 </html>

@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.039",
+    "date": "2026-11-29",
+    "changes": [
+      "Cardmarket search: adds the language for Japanese, Chinese and Indonesian cards, the set name as printed (30th CELEBRATION) and Cardmarket's card code",
+      "New Grades tab (placeholder): where analysed scans with their centering will be collected; Home now sits in the middle of the pill menu"
+    ]
+  },
+  {
     "version": "v0.00.038",
     "date": "2026-11-29",
     "changes": [

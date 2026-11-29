@@ -488,7 +488,7 @@ input:focus {
   z-index: 10;
   display: flex;
   gap: 4px;
-  width: min(420px, calc(100% - 32px));
+  width: min(460px, calc(100% - 24px));
   margin: 0 auto;
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 14%);
@@ -514,7 +514,7 @@ input:focus {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 24px) / 4); /* 4 tabs, 6px padding each side, 3 gaps of 4px */
+  width: calc((100% - 28px) / 5); /* 5 tabs, 6px padding each side, 4 gaps of 4px */
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
@@ -547,6 +547,13 @@ input:focus {
   color: #9ca3af;
   font-size: 12px;
   transition: color 0.2s;
+}
+
+.tab span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tab svg {
@@ -3228,4 +3235,52 @@ input.size-slider {
   color: #d1d5db;
   font-size: 14px;
   line-height: 1.45;
+}
+
+/* ---------- Grades (placeholder) ---------- */
+
+.grades-empty {
+  max-width: 420px;
+  margin: 24px auto 0;
+  text-align: center;
+}
+
+.grades-empty h3 {
+  margin: 16px 0 8px;
+  font-size: 18px;
+}
+
+.grades-empty p {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.grades-soon {
+  font-weight: 600;
+}
+
+.grades-art {
+  width: 120px;
+  height: 150px;
+  fill: none;
+  stroke: #6b7280;
+  stroke-width: 2;
+}
+
+.grades-art .grades-inner {
+  stroke: #ef5350;
+  stroke-dasharray: 4 3;
+}
+
+.grades-art .grades-guide {
+  stroke: #9ca3af;
+  stroke-linecap: round;
+}
+
+.grades-art text {
+  fill: #9ca3af;
+  stroke: none;
+  font-size: 11px;
+  font-weight: 700;
 }
