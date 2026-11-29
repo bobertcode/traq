@@ -840,6 +840,7 @@ const views = {
   binder: $("binderView"),
   scan: $("scanView"),
   grades: $("gradesView"),
+  scanReport: $("scanReportView"),
   social: $("socialView"),
   profile: $("profileView"),
   settings: $("settingsView"),
@@ -853,6 +854,7 @@ const tabOfView = {
   binder: "collection",
   scan: "grades", // the camera is opened from the Scans tab
   grades: "grades",
+  scanReport: "grades",
   social: "social",
   profile: "profile",
   settings: "profile",
@@ -3762,6 +3764,7 @@ function cleanupDrag() {
 const slotDialog = $("slotDialog");
 const slotSearch = {
   binder: null,
+  onPick: null, // set: the dialog picks a card for something else (e.g. a scan)
   pageIndex: 0,
   slotIndex: 0,
   requestId: 0,
@@ -3798,11 +3801,23 @@ function slotSource() {
 }
 
 function openSlotSearch(binder, pageIndex, slotIndex) {
-  Object.assign(slotSearch, { binder, pageIndex, slotIndex });
+  Object.assign(slotSearch, { binder, pageIndex, slotIndex, onPick: null });
   const number = pageIndex * pocketsPerPage(binder) + slotIndex + 1;
   $("slotTitle").textContent = `Card for pocket ${number}`;
   $("slotQuery").value = "";
 
+  slotFilters();
+  updateFilterBadges();
+  slotDialog.showModal();
+  runSlotSearch();
+  if (!slotFilters().sets.length) $("slotQuery").focus();
+}
+
+// The same search, to pick a card for something else (title, onPick(card))
+function openCardPicker(title, onPick) {
+  Object.assign(slotSearch, { binder: null, onPick });
+  $("slotTitle").textContent = title;
+  $("slotQuery").value = "";
   slotFilters();
   updateFilterBadges();
   slotDialog.showModal();
@@ -4009,7 +4024,7 @@ function showMoreSlotResults() {
       .join(" ") || card.name;
     button.appendChild(label);
 
-    button.addEventListener("click", () => putInSlot(card));
+    button.addEventListener("click", () => (slotSearch.onPick ? slotSearch.onPick(card) : putInSlot(card)));
     grid.appendChild(button);
   });
 
@@ -5115,11 +5130,11 @@ const RUNNING_VERSION = new URL(document.currentScript?.src || location.href).se
 const UPDATE_TRY_KEY = "updateTriedV1"; // the version a reload was already tried for
 let updateCheck = null;
 
-// Not in the middle of something (a dialog, typing, a scan photo)
+// Not in the middle of something (a dialog, typing, measuring a scan)
 const safeToReload = () =>
   !document.querySelector("dialog[open]") &&
   !document.activeElement?.matches?.("input, textarea") &&
-  !scan.photo;
+  !scan.busy;
 
 function checkForUpdate() {
   if (!RUNNING_VERSION || updateCheck) return;
@@ -5468,9 +5483,10 @@ async function setUser(newUser) {
 
 // ---------- Scan: take a picture of a card ----------
 // The camera fills a frame with a card-shaped outline; the shutter keeps
-// what's inside the outline. What happens with the picture comes in a later
-// update; for now it's only shown. Without camera access (or a browser that
-// can't show the camera on the page) the phone's own camera app is used.
+// what's inside the outline (plus a margin, so the card's edges are in the
+// picture). The picture then goes to scans.js, which measures the centering
+// and opens the report. Without camera access (or a browser that can't show
+// the camera on the page) the phone's own camera app is used.
 //
 // The camera is switched fully off (no camera-in-use indicator) when you
 // leave Scan, take a picture or the app goes to the background. It's only
@@ -5496,21 +5512,18 @@ const scan = {
   torch: false, // flashlight on
   torchSupported: false, // the camera has a flashlight the browser can switch
   starting: null, // the camera request while it runs
-  photoUrl: "", // the picture taken (object URL), shown instead of the camera
-  photo: null, // its Blob, for what scanning will do later
+  busy: false, // measuring a picture
+  target: null, // { reportId, side }: the picture is for an existing report (scans.js)
 };
 
-function setScanState({ live = false, photo = false, message = "", fallback = false, start = false }) {
+function setScanState({ live = false, message = "", fallback = false, start = false }) {
   scanVideo.hidden = !live;
-  $("scanFrame").hidden = photo;
-  $("scanPhoto").hidden = !photo;
   $("scanMessage").textContent = message;
   $("scanMessage").hidden = !message;
-  $("scanShutter").hidden = photo || !live;
-  $("scanRetake").hidden = !photo;
-  $("scanFileButton").hidden = photo || !fallback;
-  $("scanStart").hidden = photo || !start;
-  $("scanUploadButton").hidden = photo;
+  $("scanShutter").hidden = !live || scan.busy;
+  $("scanFileButton").hidden = !fallback;
+  $("scanStart").hidden = !start;
+  $("scanUploadButton").hidden = scan.busy;
   $("scanTorch").hidden = !live || !scan.torchSupported;
   $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
 }
@@ -5538,17 +5551,14 @@ async function setTorch(on) {
 
 // Shows Scan as it is, without asking for the camera
 function renderScan() {
-  if (scan.photo) setScanState({ photo: true });
-  else if (scan.stream) setScanState({ live: true });
+  const back = scan.target?.side === "back";
+  $("scanTitle").textContent = back ? "Scan the back" : scan.target ? "Scan the front" : "Scan";
+  if (scan.stream) setScanState({ live: true });
   else if (!scan.starting) setScanState({ message: "The camera is off.", start: true });
 }
 
 // Switches the camera on (asks for access if needed)
 async function startScan() {
-  if (scan.photo) {
-    setScanState({ photo: true });
-    return;
-  }
   if (scan.stream) {
     setScanState({ live: true });
     return;
@@ -5567,8 +5577,8 @@ async function startScan() {
 
   try {
     const stream = await scan.starting;
-    // Left Scan (or took a photo another way) while the camera was starting
-    if (currentView !== "scan" || document.hidden || scan.photo) {
+    // Left Scan (or picked a picture another way) while the camera was starting
+    if (currentView !== "scan" || document.hidden || scan.busy) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
@@ -5603,16 +5613,29 @@ function stopCamera() {
   scanVideo.srcObject = null;
 }
 
-function showScanPhoto(blob) {
-  if (scan.photoUrl) URL.revokeObjectURL(scan.photoUrl);
-  scan.photo = blob;
-  scan.photoUrl = URL.createObjectURL(blob);
-  $("scanPhoto").src = scan.photoUrl;
+// A picture (camera or upload): camera off, measure it, open the report
+async function useScanPicture(blob) {
+  if (scan.busy) return;
+  scan.busy = true;
   stopCamera();
-  setScanState({ photo: true });
+  setScanState({ message: "Measuring the centering…" });
+  try {
+    await handleScanImage(blob, scan.target); // scans.js
+    scan.target = null;
+  } catch (error) {
+    console.error("Scan:", error);
+    showToast(withReason("Could not measure that picture.", error));
+    renderScan();
+  } finally {
+    scan.busy = false;
+  }
 }
 
-// Keeps the part of the camera picture inside the card outline
+// How much picture to keep around the outline, so the card's own edges
+// (where its centering is measured from) are in it even if it sits a bit off
+const SCAN_MARGIN = 0.08;
+
+// Keeps the part of the camera picture inside the card outline, plus a margin
 function takeScanPhoto() {
   const { videoWidth, videoHeight } = scanVideo;
   if (!videoWidth || !videoHeight) return;
@@ -5624,10 +5647,12 @@ function takeScanPhoto() {
   const offsetX = (stage.width - videoWidth * scale) / 2;
   const offsetY = (stage.height - videoHeight * scale) / 2;
 
-  const sx = Math.max(0, (frame.left - stage.left - offsetX) / scale);
-  const sy = Math.max(0, (frame.top - stage.top - offsetY) / scale);
-  const sw = Math.min(videoWidth - sx, frame.width / scale);
-  const sh = Math.min(videoHeight - sy, frame.height / scale);
+  const marginX = frame.width * SCAN_MARGIN;
+  const marginY = frame.height * SCAN_MARGIN;
+  const sx = Math.max(0, (frame.left - marginX - stage.left - offsetX) / scale);
+  const sy = Math.max(0, (frame.top - marginY - stage.top - offsetY) / scale);
+  const sw = Math.min(videoWidth - sx, (frame.width + 2 * marginX) / scale);
+  const sh = Math.min(videoHeight - sy, (frame.height + 2 * marginY) / scale);
 
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(sw);
@@ -5639,20 +5664,13 @@ function takeScanPhoto() {
   setTimeout(() => $("scanStage").classList.remove("flash"), 250);
 
   canvas.toBlob(
-    (blob) => (blob ? showScanPhoto(blob) : showToast("Could not take the picture.")),
+    (blob) => (blob ? useScanPicture(blob) : showToast("Could not take the picture.")),
     "image/jpeg",
-    0.9,
+    0.92,
   );
 }
 
 $("scanShutter").addEventListener("click", takeScanPhoto);
-$("scanRetake").addEventListener("click", () => {
-  if (scan.photoUrl) URL.revokeObjectURL(scan.photoUrl);
-  scan.photo = null;
-  scan.photoUrl = "";
-  $("scanPhoto").removeAttribute("src");
-  startScan();
-});
 $("scanFileButton").addEventListener("click", () => $("scanFile").click());
 $("scanTorch").addEventListener("click", () => setTorch(!scan.torch));
 // A picture you already have (photo library or files)
@@ -5660,19 +5678,27 @@ $("scanUploadButton").addEventListener("click", () => $("scanUpload").click());
 $("scanUpload").addEventListener("change", () => {
   const file = $("scanUpload").files?.[0];
   $("scanUpload").value = "";
-  if (file) showScanPhoto(file);
+  if (file) useScanPicture(file);
 });
 $("scanFile").addEventListener("change", () => {
   const file = $("scanFile").files?.[0];
   $("scanFile").value = "";
-  if (file) showScanPhoto(file);
+  if (file) useScanPicture(file);
 });
 
 $("scanStart").addEventListener("click", startScan);
 
-// Scans page: the Scan button opens the camera; back returns to the scans
-$("openScan").addEventListener("click", () => showView("scan"));
-$("scanBack").addEventListener("click", () => showView("grades"));
+// Scans page: the Scan button opens the camera. Back: to the report the
+// picture was for, or to the scans
+$("openScan").addEventListener("click", () => {
+  scan.target = null;
+  showView("scan");
+});
+$("scanBack").addEventListener("click", () => {
+  const toReport = Boolean(scan.target);
+  scan.target = null;
+  showView(toReport ? "scanReport" : "grades");
+});
 
 // The camera goes off while the app is in the background. Coming back shows
 // "Start camera" instead of asking for access by itself.
@@ -5800,6 +5826,7 @@ const scrollPositions = {
   binder: 0,
   scan: 0,
   grades: 0,
+  scanReport: 0,
   social: 0,
   profile: 0,
   settings: 0,
@@ -5813,6 +5840,8 @@ function renderCurrentView() {
   if (currentView === "tomodachi") renderTomodachi();
   if (currentView === "binder") renderBinder();
   if (currentView === "scan") renderScan();
+  if (currentView === "grades") renderScans(); // scans.js
+  if (currentView === "scanReport") renderScanReport(); // scans.js
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }

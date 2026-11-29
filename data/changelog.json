@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.043",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan measures centering: outer and inner edges as dotted lines on the photo, left/right/top/bottom to two decimals, measured 24 times",
+      "Scan reports with front and back, lines can be dragged into place, link a scan to a card",
+      "Scans folder: all reports, searchable by Pokemon (all cards of it, all copies), saved on this device"
+    ]
+  },
+  {
     "version": "v0.00.042",
     "date": "2026-11-29",
     "changes": [

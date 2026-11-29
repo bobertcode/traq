@@ -1,0 +1,1015 @@
+// traq scans: centering reports. Loaded after app.js (uses its helpers).
+//
+// A scan report is one card: a photo of the front, optionally the back, and
+// for each the centering measured from the photo. Reports live in the Scans
+// tab, can be linked to a card from the database and searched by Pokémon.
+//
+// Centering: on every side the card has an outer edge (card / background)
+// and an inner edge (border / picture). The border widths left vs right and
+// top vs bottom give the centering, e.g. 48.52 / 51.48. traq finds the edges
+// itself (see analyseCentering); the lines can be dragged when it's off.
+//
+// Saved on this device (IndexedDB: photos are too big for localStorage).
+
+// ---------- Storage ----------
+
+const SCANS_DB = "traqScans";
+const SCANS_STORE = "scans";
+let scansDbRequest = null;
+let scans = null; // all reports once loaded: [{ id, createdAt, card, sides: { front, back } }]
+let scansLoading = null;
+
+function scansDb() {
+  scansDbRequest ||= new Promise((resolve, reject) => {
+    const request = indexedDB.open(SCANS_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(SCANS_STORE, { keyPath: "id" });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }).catch((error) => {
+    scansDbRequest = null; // try again next time
+    throw error;
+  });
+  return scansDbRequest;
+}
+
+async function scansTransaction(mode, work) {
+  const db = await scansDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(SCANS_STORE, mode);
+    const request = work(transaction.objectStore(SCANS_STORE));
+    transaction.oncomplete = () => resolve(request?.result);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+function ensureScans() {
+  if (scans) return Promise.resolve(scans);
+  scansLoading ||= scansTransaction("readonly", (store) => store.getAll())
+    .then((list) => (scans = list || []))
+    .catch((error) => {
+      console.error("Could not load the scans:", error);
+      scansLoading = null;
+      scans = [];
+      showToast(withReason("Could not open your scans on this device.", error));
+      return scans;
+    });
+  return scansLoading;
+}
+
+async function saveScanReport(report) {
+  report.updatedAt = new Date().toISOString();
+  await scansTransaction("readwrite", (store) => store.put(report));
+  if (!scans.includes(report)) scans.push(report);
+}
+
+async function deleteScanReport(report) {
+  await scansTransaction("readwrite", (store) => store.delete(report.id));
+  scans = scans.filter((item) => item !== report);
+  Object.values(report.sides).forEach((side) => side && forgetUrls(side));
+}
+
+// Object URLs for the stored pictures (made once per picture)
+const scanUrls = new Map();
+const urlFor = (blob) => {
+  if (!scanUrls.has(blob)) scanUrls.set(blob, URL.createObjectURL(blob));
+  return scanUrls.get(blob);
+};
+function forgetUrls(side) {
+  [side.image, side.thumb].forEach((blob) => {
+    if (scanUrls.has(blob)) URL.revokeObjectURL(scanUrls.get(blob));
+    scanUrls.delete(blob);
+  });
+}
+
+// ---------- Measuring the centering ----------
+// Works on the picture at 3 sizes (up to the stored picture's own size). At each size, 8 strips across the card
+// (rows for the left and right edges, columns for the top and bottom) are
+// turned into a colour profile; the edges are where the colour changes most.
+// On each side the best pair "outer edge + inner edge" is picked, with the
+// border between them 1.5-11 % of the card. The middle value (median) of all
+// 24 measurements per line is the result: glare, a scratch or text in one
+// strip don't move it. A second round repeats it with the card's size from the
+// first. How much the single measurements agree is kept as the spread.
+
+const CENTERING_SIZES = [560, 800, 1040];
+const CENTERING_STRIPS = [0.26, 0.33, 0.4, 0.47, 0.54, 0.61, 0.68, 0.75];
+const BORDER_RANGE = { x: [0.02, 0.11], y: [0.015, 0.09] }; // border / card width or height
+const LINE_KEYS = ["oL", "iL", "iR", "oR", "oT", "iT", "iB", "oB"];
+
+function readPixels(source, width) {
+  const sourceWidth = source.naturalWidth || source.width;
+  const sourceHeight = source.naturalHeight || source.height;
+  const w = Math.min(width, sourceWidth);
+  const h = Math.round((sourceHeight * w) / sourceWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(source, 0, 0, w, h);
+  return { data: context.getImageData(0, 0, w, h).data, w, h };
+}
+
+// Mean colour (r, g, b) at each position along one axis, over a strip across the other
+function colourProfile(px, axis, from, to) {
+  const { data, w, h } = px;
+  const length = axis === "x" ? w : h;
+  const across = axis === "x" ? h : w;
+  const start = Math.max(0, Math.floor(from));
+  const end = Math.min(across, Math.ceil(to));
+  const sums = new Float32Array(length * 3);
+  for (let t = start; t < end; t++) {
+    for (let i = 0; i < length; i++) {
+      const p = axis === "x" ? (t * w + i) * 4 : (i * w + t) * 4;
+      sums[i * 3] += data[p];
+      sums[i * 3 + 1] += data[p + 1];
+      sums[i * 3 + 2] += data[p + 2];
+    }
+  }
+  const count = Math.max(1, end - start);
+  for (let k = 0; k < sums.length; k++) sums[k] /= count;
+  return sums;
+}
+
+// How strongly the colour changes at each position
+function edgeStrength(profile) {
+  const n = profile.length / 3;
+  const smooth = new Float32Array(profile.length);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) {
+      const a = profile[Math.max(0, i - 1) * 3 + c];
+      const b = profile[i * 3 + c];
+      const d = profile[Math.min(n - 1, i + 1) * 3 + c];
+      smooth[i * 3 + c] = (a + b + d) / 3;
+    }
+  }
+  const strength = new Float32Array(n);
+  for (let i = 2; i < n - 2; i++) {
+    let sum = 0;
+    for (let c = 0; c < 3; c++) sum += Math.abs(smooth[(i + 2) * 3 + c] - smooth[(i - 2) * 3 + c]);
+    strength[i] = sum;
+  }
+  return strength;
+}
+
+// The colour a few pixels before vs a few pixels after each position. A real
+// edge is a step (different colour on each side); a speck or a thin line is
+// not, so it doesn't count. GAP pixels around the position are left out.
+const STEP_GAP = 3;
+const STEP_WIDTH = 6;
+
+function stepStrength(profile) {
+  const n = profile.length / 3;
+  const sums = new Float64Array((n + 1) * 3); // running sums per colour
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) sums[(i + 1) * 3 + c] = sums[i * 3 + c] + profile[i * 3 + c];
+  }
+  const mean = (from, to, c) => (sums[to * 3 + c] - sums[from * 3 + c]) / (to - from);
+  const step = new Float32Array(n);
+  for (let i = STEP_GAP + STEP_WIDTH; i < n - STEP_GAP - STEP_WIDTH; i++) {
+    let sum = 0;
+    for (let c = 0; c < 3; c++) {
+      sum += Math.abs(mean(i + STEP_GAP, i + STEP_GAP + STEP_WIDTH, c) - mean(i - STEP_GAP - STEP_WIDTH, i - STEP_GAP, c));
+    }
+    step[i] = sum;
+  }
+  return step;
+}
+
+// Where the colour changes along one line: step (which edges count) and fine
+// (exactly where an edge is)
+function edgesOf(profile) {
+  return { step: stepStrength(profile), fine: edgeStrength(profile), profile };
+}
+function reverseProfile(profile) {
+  const n = profile.length / 3;
+  const out = new Float32Array(profile.length);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) out[(n - 1 - i) * 3 + c] = profile[i * 3 + c];
+  }
+  return out;
+}
+const reverseEdges = (edges) => ({
+  step: Float32Array.from(edges.step).reverse(),
+  fine: Float32Array.from(edges.fine).reverse(),
+  profile: reverseProfile(edges.profile),
+});
+
+// Mean colour between two positions, and how different two colours are
+function meanColour(profile, from, to) {
+  const n = profile.length / 3;
+  const start = Math.max(0, Math.round(from));
+  const end = Math.min(n, Math.round(to));
+  const sum = [0, 0, 0];
+  for (let i = start; i < end; i++) for (let c = 0; c < 3; c++) sum[c] += profile[i * 3 + c];
+  const count = Math.max(1, end - start);
+  return sum.map((value) => value / count);
+}
+const colourDistance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+
+// Edges between two positions: [{ at, strength }], strongest first per spot
+function edgeCandidates(edges, from, to) {
+  const { step, fine } = edges;
+  let max = 0;
+  for (let i = from; i < to; i++) max = Math.max(max, step[i]);
+  const found = [];
+  for (let i = Math.max(1, from); i < Math.min(step.length - 1, to); i++) {
+    if (step[i] < max * 0.12 || step[i] < step[i - 1] || step[i] < step[i + 1]) continue;
+    const last = found[found.length - 1];
+    // A sharp edge keeps the step high over a few pixels: one edge, not several
+    if (last && i - last.peak <= STEP_GAP + STEP_WIDTH) {
+      if (step[i] > last.strength) Object.assign(last, { peak: i, strength: step[i] });
+      continue;
+    }
+    found.push({ peak: i, strength: step[i] });
+  }
+  // The exact spot: the sharpest change near the step's peak, placed between
+  // pixels from the shape of the change around it (a parabola through 3 points)
+  return found.map(({ peak, strength }) => {
+    let at = peak;
+    for (let j = Math.max(0, peak - STEP_GAP - 1); j <= Math.min(fine.length - 1, peak + STEP_GAP + 1); j++) {
+      if (fine[j] > fine[at]) at = j;
+    }
+    if (at > 0 && at < fine.length - 1) {
+      const a = fine[at - 1], b = fine[at], c = fine[at + 1];
+      const curve = a - 2 * b + c;
+      if (curve < 0) at += Math.max(-0.5, Math.min(0.5, (a - c) / (2 * curve)));
+    }
+    return { at, strength };
+  });
+}
+
+// One side, read from the outside in: { outer, inner } positions, or null.
+// An edge counts when the colour changes and stays different: background to
+// card, border to picture. Text printed on a border changes it only briefly
+// (the border colour comes back), so it isn't taken for an edge.
+// The outer edge is the outermost such edge; the inner edge is the first one
+// after it at a plausible border width. Without background around the card
+// (cropped = true, or nothing found otherwise) the outer edge is the picture's
+// edge. (Seen along one line, "background, edge, border, edge" and "border,
+// edge, picture, edge" look alike: background first, so photos with some
+// background around the card read right.)
+function findBorder(edges, cardLength, range, cropped = false) {
+  const { profile } = edges;
+  const n = edges.step.length;
+  const minBorder = Math.max(4, range[0] * cardLength);
+  const maxBorder = range[1] * cardLength;
+  const outerZone = Math.round(n * 0.3);
+  const persist = Math.max(6, cardLength * 0.03); // how long a change has to last
+  const reach = STEP_GAP + STEP_WIDTH;
+  const candidates = edgeCandidates(edges, 0, Math.min(n, Math.round(outerZone + maxBorder)));
+  if (!candidates.length) return null;
+  const strongest = Math.max(...candidates.map((edge) => edge.strength));
+
+  // Does the colour after this edge stay different from `before`?
+  const lasts = (edge, before) => {
+    const after = meanColour(profile, edge.at + STEP_GAP, edge.at + STEP_GAP + persist);
+    const difference = colourDistance(after, before);
+    return difference > 30 && difference > 0.55 * edge.strength;
+  };
+
+  // The first lasting edge after a border starting at `outer`
+  const innerAfter = (outer) => {
+    const border = meanColour(profile, outer + STEP_GAP, outer + Math.max(STEP_GAP + 2, minBorder - STEP_GAP));
+    for (const edge of candidates) {
+      if (edge.at < outer + minBorder) continue;
+      if (edge.at > outer + maxBorder) return null;
+      if (edge.strength < strongest * 0.2) continue;
+      if (lasts(edge, border)) return edge;
+    }
+    return null;
+  };
+
+  // No background: the border starts at the picture's edge
+  const fromEdge = () => {
+    const inner = innerAfter(0);
+    return inner ? { outer: 0, inner: inner.at } : null;
+  };
+  if (cropped) return fromEdge();
+
+  // Background around the card: the outermost lasting edge that starts a border
+  for (const edge of candidates) {
+    if (edge.at > outerZone) break;
+    if (edge.strength < strongest * 0.3) continue;
+    const outside = meanColour(profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
+    if (!lasts(edge, outside)) continue;
+    const inner = innerAfter(edge.at);
+    if (inner) return { outer: edge.at, inner: inner.at };
+  }
+  return fromEdge();
+}
+
+// All 4 sides in one strip position; positions as fractions of the picture
+function measureStrip(px, fraction, card, cropped) {
+  const result = {};
+
+  const rowBand = Math.max(2, px.h * 0.03);
+  const rows = edgesOf(colourProfile(px, "x", px.h * fraction - rowBand / 2, px.h * fraction + rowBand / 2));
+  const left = findBorder(rows, card.w, BORDER_RANGE.x, cropped);
+  const right = findBorder(reverseEdges(rows), card.w, BORDER_RANGE.x, cropped);
+  if (left) Object.assign(result, { oL: left.outer / px.w, iL: left.inner / px.w });
+  if (right) Object.assign(result, { oR: (px.w - 1 - right.outer) / px.w, iR: (px.w - 1 - right.inner) / px.w });
+
+  const columnBand = Math.max(2, px.w * 0.03);
+  const columns = edgesOf(colourProfile(px, "y", px.w * fraction - columnBand / 2, px.w * fraction + columnBand / 2));
+  const top = findBorder(columns, card.h, BORDER_RANGE.y, cropped);
+  const bottom = findBorder(reverseEdges(columns), card.h, BORDER_RANGE.y, cropped);
+  if (top) Object.assign(result, { oT: top.outer / px.h, iT: top.inner / px.h });
+  if (bottom) Object.assign(result, { oB: (px.h - 1 - bottom.outer) / px.h, iB: (px.h - 1 - bottom.inner) / px.h });
+  return result;
+}
+
+const median = (values) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+// How much single measurements typically differ from the middle one (robust:
+// one wrong strip doesn't blow it up)
+const spreadOf = (values) => {
+  if (values.length < 2) return 0;
+  const middle = median(values);
+  return 1.4826 * median(values.map((value) => Math.abs(value - middle)));
+};
+
+// Left / right share in %, e.g. 48.52 (the other side is 100 - it)
+const shareOf = (a, b) => (a + b > 0 ? (a / (a + b)) * 100 : 50);
+
+function centeringOf(lines) {
+  const left = shareOf(lines.iL - lines.oL, lines.oR - lines.iR);
+  const top = shareOf(lines.iT - lines.oT, lines.oB - lines.iB);
+  return { left, right: 100 - left, top, bottom: 100 - top };
+}
+
+// Where the lines go when an edge couldn't be found (drag them into place)
+const FALLBACK_LINES = { oL: 0.06, iL: 0.11, iR: 0.89, oR: 0.94, oT: 0.05, iT: 0.09, iB: 0.91, oB: 0.95 };
+
+// cropped: the picture ends at the card's edge (no background around it)
+function analyseCentering(source, cropped = false) {
+  const pictures = CENTERING_SIZES.map((width) => readPixels(source, width));
+  let card = { w: 0.9, h: 0.9 }; // card size as a share of the picture (first guess)
+  let strips = [];
+
+  for (let round = 0; round < 2; round++) {
+    strips = [];
+    pictures.forEach((px) => {
+      CENTERING_STRIPS.forEach((fraction) => {
+        strips.push(measureStrip(px, fraction, { w: px.w * card.w, h: px.h * card.h }, cropped));
+      });
+    });
+    const outerL = median(strips.map((s) => s.oL).filter((v) => v != null));
+    const outerR = median(strips.map((s) => s.oR).filter((v) => v != null));
+    const outerT = median(strips.map((s) => s.oT).filter((v) => v != null));
+    const outerB = median(strips.map((s) => s.oB).filter((v) => v != null));
+    if (outerL == null || outerR == null || outerT == null || outerB == null) break;
+    card = { w: Math.max(0.3, outerR - outerL), h: Math.max(0.3, outerB - outerT) };
+  }
+
+  const lines = {};
+  const missing = [];
+  LINE_KEYS.forEach((key) => {
+    const value = median(strips.map((s) => s[key]).filter((v) => v != null));
+    if (value == null) missing.push(key);
+    lines[key] = value ?? FALLBACK_LINES[key];
+  });
+  keepLineOrder(lines);
+
+  // How much the single strips agree (one centering value per strip)
+  const lr = strips
+    .filter((s) => LINE_KEYS.slice(0, 4).every((key) => s[key] != null))
+    .map((s) => shareOf(s.iL - s.oL, s.oR - s.iR));
+  const tb = strips
+    .filter((s) => LINE_KEYS.slice(4).every((key) => s[key] != null))
+    .map((s) => shareOf(s.iT - s.oT, s.oB - s.iB));
+
+  return {
+    lines,
+    stats: {
+      measurements: strips.length,
+      lrCount: lr.length,
+      tbCount: tb.length,
+      lrSpread: spreadOf(lr),
+      tbSpread: spreadOf(tb),
+      missing,
+    },
+  };
+}
+
+// Is the picture cut at the card's edge (no background around it)? A card
+// has rounded corners: then the picture's corners show what's behind the
+// card while the middle of each picture edge shows the card's border. With
+// background all around, corners and edge middles look the same.
+function looksCutAtCardEdge(source) {
+  const px = readPixels(source, 300);
+  const patch = (cx, cy) => {
+    const size = Math.max(2, Math.round(Math.min(px.w, px.h) * 0.02));
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let y = Math.max(0, cy - size); y < Math.min(px.h, cy + size); y++) {
+      for (let x = Math.max(0, cx - size); x < Math.min(px.w, cx + size); x++) {
+        const p = (y * px.w + x) * 4;
+        sum[0] += px.data[p]; sum[1] += px.data[p + 1]; sum[2] += px.data[p + 2];
+        count += 1;
+      }
+    }
+    return sum.map((value) => value / count);
+  };
+  const inset = 2;
+  const corners = [patch(inset, inset), patch(px.w - 1 - inset, inset), patch(inset, px.h - 1 - inset), patch(px.w - 1 - inset, px.h - 1 - inset)];
+  const edges = [patch(px.w >> 1, inset), patch(px.w >> 1, px.h - 1 - inset), patch(inset, px.h >> 1), patch(px.w - 1 - inset, px.h >> 1)];
+  const average = (list) => [0, 1, 2].map((c) => list.reduce((sum, colour) => sum + colour[c], 0) / list.length);
+  const a = average(corners);
+  const b = average(edges);
+  const difference = Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  // The edge middles also have to agree with each other (one border colour)
+  const edgeSpread = Math.max(...edges.map((colour) => Math.abs(colour[0] - b[0]) + Math.abs(colour[1] - b[1]) + Math.abs(colour[2] - b[2])));
+  return difference > 60 && edgeSpread < 60;
+}
+
+function measureCentering(source) {
+  const cropped = looksCutAtCardEdge(source);
+  return { ...analyseCentering(source, cropped), cropped };
+}
+
+// outer < inner < inner < outer on both axes (also after dragging)
+const MIN_GAP = 0.002;
+function keepLineOrder(lines) {
+  [["oL", "iL", "iR", "oR"], ["oT", "iT", "iB", "oB"]].forEach((keys) => {
+    for (let k = 1; k < keys.length; k++) {
+      if (lines[keys[k]] < lines[keys[k - 1]] + MIN_GAP) lines[keys[k]] = Math.min(1, lines[keys[k - 1]] + MIN_GAP);
+    }
+  });
+}
+
+// ---------- Pictures ----------
+
+const SCAN_MAX_SIZE = 1600; // px, long side of the stored picture
+const SCAN_THUMB_HEIGHT = 320;
+
+async function blobToImage(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+const canvasToBlob = (canvas, quality) =>
+  new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not save the picture"))), "image/jpeg", quality),
+  );
+
+function drawScaled(source, width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+// A photo -> one side of a report: stored picture, small preview, centering
+async function buildSide(blob) {
+  const image = await blobToImage(blob);
+  const scale = Math.min(1, SCAN_MAX_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = drawScaled(image, image.naturalWidth * scale, image.naturalHeight * scale);
+  const thumbCanvas = drawScaled(canvas, (canvas.width * SCAN_THUMB_HEIGHT) / canvas.height, SCAN_THUMB_HEIGHT);
+  const { lines, stats, cropped } = measureCentering(canvas);
+  return {
+    image: await canvasToBlob(canvas, 0.88),
+    thumb: await canvasToBlob(thumbCanvas, 0.8),
+    w: canvas.width,
+    h: canvas.height,
+    lines,
+    auto: { ...lines }, // what traq measured (to go back to after dragging)
+    stats,
+    cropped, // read as cut at the card's edge (no background around it)
+    adjusted: false,
+  };
+}
+
+// From the Scan page (app.js): a new report, or a new picture for one
+async function handleScanImage(blob, target) {
+  await ensureScans();
+  const side = await buildSide(blob);
+  let report = target && scans.find((item) => item.id === target.reportId);
+  if (report) {
+    if (report.sides[target.side]) forgetUrls(report.sides[target.side]);
+    report.sides[target.side] = side;
+  } else {
+    report = { id: uuid(), createdAt: new Date().toISOString(), card: null, sides: { front: side, back: null } };
+  }
+  await saveScanReport(report);
+  openScanReport(report);
+  if (!target) showToast("Saved in Scans.");
+}
+
+// ---------- Scans page: all reports, searchable ----------
+
+const scanSearch = $("scanSearch");
+
+function scanName(report) {
+  return report.card?.name || "Not linked to a card";
+}
+
+// "Pikachu" finds every Pikachu card (Pikachu ex, Pikachu V...), also by its English name
+function scanMatches(report, query) {
+  if (!query) return true;
+  const card = report.card;
+  if (!card) return false;
+  return [card.name, card.nameEn].some((name) => name && namesMatch(name, query));
+}
+
+const formatShare = (value) => value.toFixed(2);
+
+function centeringSummary(side) {
+  if (!side) return "";
+  const c = centeringOf(side.lines);
+  return `L/R ${formatShare(c.left)}/${formatShare(c.right)} · T/B ${formatShare(c.top)}/${formatShare(c.bottom)}`;
+}
+
+async function renderScans() {
+  await ensureScans();
+  if (currentView !== "grades") return;
+
+  const query = scanSearch.value.trim();
+  const shown = scans
+    .filter((report) => scanMatches(report, query))
+    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
+  $("scansEmpty").hidden = scans.length > 0;
+  $("scanTools").hidden = scans.length === 0;
+
+  // "5 scans · 3 different cards"
+  const cards = new Set(shown.filter((report) => report.card).map((report) => cardKey(report.card)));
+  const parts = [`${shown.length.toLocaleString()} ${shown.length === 1 ? "scan" : "scans"}`];
+  if (cards.size > 1) parts.push(`${cards.size} different cards`);
+  $("scanSummary").textContent = scans.length ? parts.join(" · ") : "";
+
+  $("scanList").replaceChildren(...shown.map(createScanRow));
+  $("scanNoMatch").hidden = !(scans.length && query && !shown.length);
+}
+
+function createScanRow(report) {
+  const front = report.sides.front;
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "scan-row";
+
+  const picture = document.createElement("img");
+  picture.className = "scan-row-thumb";
+  picture.alt = "";
+  picture.src = urlFor(front.thumb);
+
+  const text = document.createElement("span");
+  text.className = "scan-row-text";
+
+  const name = document.createElement("span");
+  name.className = "scan-row-name";
+  name.textContent = scanName(report);
+  name.classList.toggle("muted", !report.card);
+
+  const meta = document.createElement("span");
+  meta.className = "scan-row-meta muted";
+  const date = new Date(report.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  meta.textContent = [
+    report.card ? [setLabelOf(report.card), numberLabel(report.card)].filter(Boolean).join(" · ") : "",
+    report.sides.back ? "Front & back" : "Front",
+    date,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const values = document.createElement("span");
+  values.className = "scan-row-values";
+  values.textContent = centeringSummary(front);
+
+  text.append(name, meta, values);
+  row.append(picture, text);
+  row.addEventListener("click", () => openScanReport(report));
+  return row;
+}
+
+let scanSearchTimer = null;
+scanSearch.addEventListener("input", () => {
+  clearTimeout(scanSearchTimer);
+  scanSearchTimer = setTimeout(renderScans, 150);
+});
+
+// ---------- One report ----------
+
+let openScanId = null;
+const adjusting = { front: false, back: false };
+
+function openScanReport(report) {
+  openScanId = report.id;
+  adjusting.front = adjusting.back = false;
+  scrollPositions.scanReport = 0;
+  if (currentView === "scanReport") renderScanReport();
+  else showView("scanReport");
+}
+
+const currentScanReport = () => scans?.find((report) => report.id === openScanId);
+
+async function renderScanReport() {
+  await ensureScans();
+  if (currentView !== "scanReport") return;
+  const report = currentScanReport();
+  if (!report) {
+    showView("grades");
+    return;
+  }
+  $("reportTitle").textContent = report.card?.name || "Scan report";
+  renderReportCard(report);
+  $("reportFront").replaceChildren(createReportSide(report, "front"));
+  $("reportBackSide").replaceChildren(createReportSide(report, "back"));
+}
+
+// The card this scan is of (or a button to pick it)
+function renderReportCard(report) {
+  const box = $("reportCard");
+  box.replaceChildren();
+  const card = report.card;
+
+  if (!card) {
+    const text = document.createElement("p");
+    text.className = "muted report-card-note";
+    text.textContent = "Which card is this? Link it to find it again by its Pokémon.";
+    const link = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "primary-button",
+      textContent: "Link to a card",
+    });
+    link.addEventListener("click", () => linkScanToCard(report));
+    box.append(text, link);
+    return;
+  }
+
+  const picture = document.createElement("button");
+  picture.type = "button";
+  picture.className = "report-card-picture";
+  picture.setAttribute("aria-label", `Details of ${card.name}`);
+  const source = imageUrl(card, "low");
+  if (/^https?:\/\//i.test(source)) {
+    const image = Object.assign(document.createElement("img"), { src: source, alt: "", loading: "lazy" });
+    picture.appendChild(image);
+  }
+  picture.addEventListener("click", () => openCardDetails(card));
+
+  const text = document.createElement("div");
+  text.className = "report-card-text";
+  const name = Object.assign(document.createElement("div"), { className: "report-card-name", textContent: card.name });
+  const english = card.nameEn && card.nameEn !== card.name
+    ? Object.assign(document.createElement("div"), { className: "muted report-card-en", textContent: card.nameEn })
+    : null;
+  const meta = Object.assign(document.createElement("div"), {
+    className: "muted report-card-meta",
+    textContent: [setLabelOf(card), numberLabel(card), LANGUAGE_NAMES[card.lang]].filter(Boolean).join(" · "),
+  });
+  text.append(...[name, english, meta].filter(Boolean));
+
+  const change = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Change",
+  });
+  change.addEventListener("click", () => linkScanToCard(report));
+
+  box.append(picture, text, change);
+}
+
+function linkScanToCard(report) {
+  openCardPicker("Which card is this?", async (card) => {
+    report.card = {
+      id: card.id,
+      localId: card.localId,
+      name: card.name,
+      nameEn: englishNameOf(card) || "",
+      lang: card.lang,
+      image: card.image,
+      setName: card.setName || setNameOf(card),
+      ...(card.tp ? { tp: card.tp, extra: true } : {}),
+    };
+    const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
+    if (!ok) return;
+    slotDialog.close();
+    renderScanReport();
+  });
+}
+
+// One side (front / back): picture with the lines, the numbers, buttons
+function createReportSide(report, sideName) {
+  const side = report.sides[sideName];
+  const box = document.createElement("section");
+  box.className = "report-side";
+
+  const head = document.createElement("div");
+  head.className = "report-side-head";
+  const title = Object.assign(document.createElement("h3"), { textContent: sideName === "front" ? "Front" : "Back" });
+  head.appendChild(title);
+  box.appendChild(head);
+
+  if (!side) {
+    const empty = Object.assign(document.createElement("p"), {
+      className: "muted report-empty",
+      textContent: "No photo of the back yet. Add one to measure its centering too.",
+    });
+    const add = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "secondary-button",
+      textContent: "Add back photo",
+    });
+    add.addEventListener("click", () => pickSidePhoto(add, report, "back"));
+    box.append(empty, add);
+    return box;
+  }
+
+  // Picture + lines
+  const figure = document.createElement("div");
+  figure.className = "report-figure";
+  const picture = Object.assign(document.createElement("img"), { src: urlFor(side.image), alt: `${title.textContent} of the card` });
+  const overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  overlay.classList.add("report-lines");
+  overlay.setAttribute("viewBox", `0 0 ${side.w} ${side.h}`);
+  overlay.setAttribute("preserveAspectRatio", "none");
+  figure.append(picture, overlay);
+  figure.classList.toggle("adjusting", adjusting[sideName]);
+
+  const numbers = document.createElement("div");
+  numbers.className = "report-numbers";
+
+  const redraw = () => {
+    drawLines(overlay, side, adjusting[sideName]);
+    fillNumbers(numbers, side);
+  };
+  redraw();
+  // Dragging redraws only the lines and numbers; letting go saves and redraws
+  // the whole report (e.g. "Measure again" can be used then)
+  if (adjusting[sideName]) {
+    enableDragging(overlay, side, redraw, async () => {
+      await saveScanReport(report);
+      renderScanReport();
+    });
+  }
+
+  // Buttons
+  const actions = document.createElement("div");
+  actions.className = "report-actions";
+  const adjust = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "toggle-pill",
+    textContent: adjusting[sideName] ? "Done" : "Adjust lines",
+  });
+  adjust.setAttribute("aria-pressed", String(adjusting[sideName]));
+  adjust.addEventListener("click", () => {
+    adjusting[sideName] = !adjusting[sideName];
+    renderScanReport();
+  });
+
+  const remeasure = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Measure again",
+  });
+  remeasure.disabled = !side.adjusted;
+  remeasure.title = "Back to the lines traq found";
+  remeasure.addEventListener("click", async () => {
+    side.lines = { ...side.auto };
+    side.adjusted = false;
+    await attempt(() => saveScanReport(report), "Could not save the scan.");
+    renderScanReport();
+  });
+
+  const replace = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "New photo",
+  });
+  replace.addEventListener("click", () => pickSidePhoto(replace, report, sideName));
+
+  // The picture ends at the card's edge (no background): read it that way
+  const cut = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "toggle-pill",
+    textContent: "Cut at card edge",
+  });
+  cut.setAttribute("aria-pressed", String(Boolean(side.cropped)));
+  cut.title = "The photo ends exactly at the card's edge, with no background around it";
+  cut.addEventListener("click", async () => {
+    cut.disabled = true;
+    const ok = await attempt(async () => {
+      const image = await blobToImage(side.image);
+      const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), !side.cropped);
+      Object.assign(side, { lines, auto: { ...lines }, stats, cropped: !side.cropped, adjusted: false });
+      await saveScanReport(report);
+    }, "Could not measure the picture again.");
+    if (ok) renderScanReport();
+    else cut.disabled = false;
+  });
+
+  actions.append(adjust, remeasure, cut, replace);
+  if (sideName === "back") {
+    const remove = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "pill-button",
+      textContent: "Remove",
+    });
+    remove.addEventListener("click", async () => {
+      if (!confirm("Remove the photo of the back?")) return;
+      forgetUrls(side);
+      report.sides.back = null;
+      await attempt(() => saveScanReport(report), "Could not save the scan.");
+      renderScanReport();
+    });
+    actions.appendChild(remove);
+  }
+
+  const hint = Object.assign(document.createElement("p"), {
+    className: "muted report-hint",
+    textContent: "Drag a line onto the card's edge (white: outer edge, red: where the border ends).",
+  });
+  hint.hidden = !adjusting[sideName];
+
+  box.append(figure, hint, actions, numbers);
+  return box;
+}
+
+// Camera or upload for one side of a report
+function pickSidePhoto(anchor, report, sideName) {
+  openCardMenu(anchor, [
+    {
+      label: "Take a photo",
+      action: () => {
+        scan.target = { reportId: report.id, side: sideName };
+        showView("scan");
+      },
+    },
+    {
+      label: "Upload a photo",
+      action: () => {
+        reportUpload.dataset.side = sideName;
+        reportUpload.click();
+      },
+    },
+  ]);
+}
+
+const reportUpload = $("reportUpload");
+reportUpload.addEventListener("change", async () => {
+  const file = reportUpload.files?.[0];
+  reportUpload.value = "";
+  const report = currentScanReport();
+  if (!file || !report) return;
+  showToast("Measuring the centering…");
+  try {
+    await handleScanImage(file, { reportId: report.id, side: reportUpload.dataset.side || "back" });
+  } catch (error) {
+    console.error(error);
+    showToast(withReason("Could not measure that picture.", error));
+  }
+});
+
+// The dotted lines and the numbers on the picture
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgElement(name, attributes) {
+  const element = document.createElementNS(SVG_NS, name);
+  Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
+  return element;
+}
+
+function drawLines(svg, side, editable) {
+  const { w, h, lines } = side;
+  const unit = Math.min(w, h) / 100; // 1 % of the picture's short side
+  const c = centeringOf(lines);
+  svg.replaceChildren();
+
+  const vertical = (key) => ({ x1: lines[key] * w, y1: 0, x2: lines[key] * w, y2: h });
+  const horizontal = (key) => ({ x1: 0, y1: lines[key] * h, x2: w, y2: lines[key] * h });
+
+  LINE_KEYS.forEach((key) => {
+    const position = key.endsWith("L") || key.endsWith("R") ? vertical(key) : horizontal(key);
+    const outer = key.startsWith("o");
+    // A dark line under the dotted one keeps it visible on light and dark cards
+    svg.appendChild(svgElement("line", { ...position, class: "line-shadow", "stroke-width": unit * 0.9 }));
+    svg.appendChild(
+      svgElement("line", {
+        ...position,
+        class: outer ? "line-outer" : "line-inner",
+        "stroke-width": unit * 0.45,
+        "stroke-dasharray": `${unit * 1.6} ${unit * 1.1}`,
+      }),
+    );
+    if (editable) {
+      svg.appendChild(svgElement("line", { ...position, class: "line-handle", "data-key": key, "stroke-width": unit * 6 }));
+    }
+  });
+
+  // The share of each side, inside the card next to its border
+  const size = unit * 4.2;
+  const label = (text, x, y, anchor) => {
+    const element = svgElement("text", { x, y, class: "line-label", "font-size": size, "text-anchor": anchor, "stroke-width": size * 0.22 });
+    element.textContent = text;
+    svg.appendChild(element);
+  };
+  const middleY = ((lines.iT + lines.iB) / 2) * h;
+  const middleX = ((lines.iL + lines.iR) / 2) * w;
+  label(`${formatShare(c.left)}%`, lines.iL * w + unit * 1.5, middleY, "start");
+  label(`${formatShare(c.right)}%`, lines.iR * w - unit * 1.5, middleY + size * 1.4, "end");
+  label(`${formatShare(c.top)}%`, middleX, lines.iT * h + size * 1.2, "middle");
+  label(`${formatShare(c.bottom)}%`, middleX, lines.iB * h - unit * 1.5, "middle");
+}
+
+function fillNumbers(box, side) {
+  const c = centeringOf(side.lines);
+  const cell = (name, value) => {
+    const element = document.createElement("div");
+    element.className = "report-number";
+    const label = Object.assign(document.createElement("span"), { className: "muted", textContent: name });
+    const number = Object.assign(document.createElement("strong"), { textContent: `${formatShare(value)} %` });
+    element.append(label, number);
+    return element;
+  };
+
+  const ratios = document.createElement("div");
+  ratios.className = "report-ratios";
+  ratios.textContent = `Left / right ${formatShare(c.left)} / ${formatShare(c.right)} · Top / bottom ${formatShare(c.top)} / ${formatShare(c.bottom)}`;
+
+  // How sure: how much the single measurements agreed (or set by hand)
+  const quality = document.createElement("p");
+  quality.className = "muted report-quality";
+  const { stats } = side;
+  if (side.adjusted) {
+    quality.textContent = "Lines adjusted by hand.";
+  } else if (stats.missing.length) {
+    quality.textContent = "Some edges couldn't be found: tap Adjust lines and drag them onto the card's edges.";
+  } else {
+    quality.textContent =
+      `Measured ${stats.measurements} times · agreement ±${stats.lrSpread.toFixed(2)} (left/right), ` +
+      `±${stats.tbSpread.toFixed(2)} (top/bottom).` +
+      (Math.max(stats.lrSpread, stats.tbSpread) > 2 ? " The measurements differ a lot: check the lines." : "");
+  }
+
+  box.replaceChildren(
+    cell("Left", c.left),
+    cell("Right", c.right),
+    cell("Top", c.top),
+    cell("Bottom", c.bottom),
+    ratios,
+    quality,
+  );
+}
+
+// Adjust lines: drag a line (finger or mouse) to move it
+function enableDragging(svg, side, redraw, save) {
+  let key = null;
+
+  const position = (event) => {
+    const box = svg.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)),
+    };
+  };
+
+  svg.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest?.(".line-handle");
+    if (!handle) return;
+    key = handle.dataset.key;
+    svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+
+  svg.addEventListener("pointermove", (event) => {
+    if (!key) return;
+    const point = position(event);
+    const vertical = key.endsWith("L") || key.endsWith("R");
+    const keys = vertical ? ["oL", "iL", "iR", "oR"] : ["oT", "iT", "iB", "oB"];
+    const index = keys.indexOf(key);
+    const low = index > 0 ? side.lines[keys[index - 1]] + MIN_GAP : 0;
+    const high = index < keys.length - 1 ? side.lines[keys[index + 1]] - MIN_GAP : 1;
+    side.lines[key] = Math.min(high, Math.max(low, vertical ? point.x : point.y));
+    side.adjusted = true;
+    redraw();
+  });
+
+  const end = () => {
+    if (!key) return;
+    key = null;
+    save().catch((error) => showToast(withReason("Could not save the scan.", error)));
+  };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+}
+
+$("reportBack").addEventListener("click", () => showView("grades"));
+$("reportDelete").addEventListener("click", async () => {
+  const report = currentScanReport();
+  if (!report || !confirm("Delete this scan report and its photos?")) return;
+  const ok = await attempt(() => deleteScanReport(report), "Could not delete the scan.");
+  if (ok) showView("grades");
+});

@@ -3022,18 +3022,12 @@ input.size-slider {
   background: #0b1220;
 }
 
-.scan-stage video,
-.scan-photo {
+.scan-stage video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.scan-photo {
-  object-fit: contain;
-  padding: 16px;
 }
 
 /* Card outline (63 × 88 mm): only the white line, everything else stays
@@ -3438,4 +3432,269 @@ input.size-slider {
 
 .social-art .social-second {
   stroke: #ef5350;
+}
+
+/* ---------- Scans page: search + list of reports ---------- */
+
+.scan-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+input.scan-search {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  background: #1f2937;
+  color: white;
+}
+
+.scan-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 10px;
+}
+
+.scan-list:empty {
+  display: none;
+}
+
+.scan-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #374151;
+  border-radius: 14px;
+  background: #1f2937;
+  color: white;
+  text-align: left;
+}
+
+.scan-row-thumb {
+  flex: none;
+  width: 52px;
+  aspect-ratio: 63 / 88;
+  border-radius: 4px;
+  object-fit: cover;
+  background: #111827;
+}
+
+.scan-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.scan-row-name {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-row-meta {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-row-values {
+  color: #e5e7eb;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Scan report ---------- */
+
+.report-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#scanReportView .page-head {
+  padding-right: 48px; /* room for the profile picture */
+}
+
+.report-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 560px;
+  margin: 0 auto 16px;
+  padding: 12px;
+  border: 1px solid #374151;
+  border-radius: 14px;
+  background: #1f2937;
+}
+
+.report-card-note {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+}
+
+.report-card-picture {
+  flex: none;
+  width: 56px;
+  aspect-ratio: 63 / 88;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: #111827;
+}
+
+.report-card-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.report-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-card-name {
+  font-weight: 650;
+}
+
+.report-card-en,
+.report-card-meta {
+  font-size: 13px;
+}
+
+.report-side {
+  max-width: 560px;
+  margin: 0 auto 22px;
+}
+
+.report-side-head h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.report-empty {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+/* The photo with the dotted lines on top */
+.report-figure {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0b1220;
+  line-height: 0;
+}
+
+.report-figure img {
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.report-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.report-figure.adjusting .report-lines {
+  pointer-events: auto;
+  touch-action: none; /* dragging a line doesn't scroll the page */
+}
+
+.report-lines .line-shadow {
+  stroke: rgb(0 0 0 / 55%);
+}
+
+.report-lines .line-outer {
+  stroke: white;
+}
+
+.report-lines .line-inner {
+  stroke: #ef5350;
+}
+
+.report-lines .line-handle {
+  stroke: transparent;
+  cursor: grab;
+}
+
+.report-figure.adjusting .line-handle:hover {
+  stroke: rgb(255 255 255 / 12%);
+}
+
+.report-lines .line-label {
+  fill: white;
+  stroke: rgb(0 0 0 / 75%);
+  paint-order: stroke;
+  font-family: system-ui, sans-serif;
+  font-weight: 700;
+}
+
+.report-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+/* Left / Right / Top / Bottom under the photo */
+.report-numbers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.report-number {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border: 1px solid #374151;
+  border-radius: 12px;
+  background: #1f2937;
+  text-align: center;
+}
+
+.report-number span {
+  font-size: 12px;
+}
+
+.report-number strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-ratios {
+  grid-column: 1 / -1;
+  color: #e5e7eb;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.report-quality {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
 }

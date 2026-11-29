@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.042" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.043" />
   </head>
 
   <body>
@@ -231,13 +231,12 @@
           <button id="scanBack" class="back-button" type="button" aria-label="Back to your scans">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
           </button>
-          <h2 class="page-title-grow">Scan</h2>
+          <h2 id="scanTitle" class="page-title-grow">Scan</h2>
         </div>
 
         <div id="scanStage" class="scan-stage">
           <video id="scanVideo" playsinline muted autoplay hidden></video>
           <div id="scanFrame" class="scan-frame" aria-hidden="true"></div>
-          <img id="scanPhoto" class="scan-photo" alt="The card you took a picture of" hidden />
           <p id="scanMessage" class="scan-message" hidden></p>
         </div>
 
@@ -246,7 +245,6 @@
         <div class="scan-actions">
           <div class="scan-main">
             <button id="scanShutter" class="scan-shutter" type="button" aria-label="Take picture" hidden></button>
-            <button id="scanRetake" class="secondary-button" type="button" hidden>Retake</button>
             <button id="scanStart" class="primary-button" type="button" hidden>Start camera</button>
             <button id="scanFileButton" class="secondary-button" type="button" hidden>Take a photo</button>
           </div>
@@ -272,8 +270,8 @@
         <input id="scanUpload" type="file" accept="image/*" hidden />
 
         <p class="muted scan-note">
-          Line the card up with the outline and take a picture, or upload one. What you can do with a
-          scanned card comes in a future update.
+          Line the card up with the outline, straight from above on a dark background, and take a
+          picture (or upload one). traq then measures its centering.
         </p>
       </section>
 
@@ -285,7 +283,15 @@
           <h2 class="page-title-grow">Scans</h2>
         </div>
 
-        <div class="grades-empty">
+        <!-- Search by Pokémon: all scans of it, also of different cards -->
+        <div id="scanTools" class="scan-tools" hidden>
+          <input id="scanSearch" class="scan-search" type="search" placeholder="Search scans by Pokémon" aria-label="Search scans by Pokémon" autocomplete="off" enterkeyhint="search" />
+          <span id="scanSummary" class="toolbar-info muted"></span>
+        </div>
+        <div id="scanList" class="scan-list"></div>
+        <p id="scanNoMatch" class="status" hidden>No scans of that Pokémon. Only scans linked to a card can be found by name.</p>
+
+        <div id="scansEmpty" class="grades-empty" hidden>
           <svg class="grades-art" viewBox="0 0 120 150" aria-hidden="true">
             <rect x="20" y="15" width="80" height="112" rx="6" />
             <rect x="30" y="27" width="60" height="88" rx="3" class="grades-inner" />
@@ -293,13 +299,13 @@
             <text x="10" y="64">L</text>
             <text x="104" y="64">R</text>
           </svg>
-          <h3>Your scans will live here</h3>
+          <h3>No scans yet</h3>
           <p class="muted">
-            Every card you scan and have analysed will be collected here, with its centering
-            measurements: how even the borders are left to right and top to bottom. You can look
-            each one up and compare.
+            Scan a card and traq measures its centering: how even the borders are left to right and
+            top to bottom. Every scan is kept here as a report, front and back, and can be linked to
+            the card so you find it again by its Pokémon.
           </p>
-          <p class="muted grades-soon">Coming in a future update. For now you can already take pictures with Scan.</p>
+          <p class="muted grades-soon">Saved on this device.</p>
         </div>
 
         <button id="openScan" class="scan-fab" type="button">
@@ -309,6 +315,22 @@
           </svg>
           <span>Scan</span>
         </button>
+      </section>
+
+      <!-- One scan report: the card, front and back with their centering -->
+      <section id="scanReportView" class="view" hidden>
+        <div class="page-head">
+          <button id="reportBack" class="back-button" type="button" aria-label="Back to your scans">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 id="reportTitle" class="page-title-grow report-title">Scan report</h2>
+          <button id="reportDelete" class="pill-button" type="button">Delete</button>
+        </div>
+
+        <div id="reportCard" class="report-card"></div>
+        <div id="reportFront"></div>
+        <div id="reportBackSide"></div>
+        <input id="reportUpload" type="file" accept="image/*" hidden />
       </section>
 
       <!-- Social: sharing collections, public profiles. A placeholder for now -->
@@ -722,6 +744,7 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.042" defer></script>
+    <script src="./app.js?v=0.00.043" defer></script>
+    <script src="./scans.js?v=0.00.043" defer></script>
   </body>
 </html>
