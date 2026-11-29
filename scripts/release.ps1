@@ -81,7 +81,8 @@ if (Test-Path $changelogPath) {
   $noteChanges = @($Note -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
   if ($entries.Count -and $entries[0].version -eq "unreleased") {
-    $changelog = ([regex]'"version":\s*"unreleased",\s*"date":\s*""').Replace(
+    # Its date may be empty or already filled in
+    $changelog = ([regex]'"version":\s*"unreleased",\s*"date":\s*"[^"]*"').Replace(
       $changelog,
       "`"version`": `"$version`",`n    `"date`": `"$today`"",
       1

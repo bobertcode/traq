@@ -1,6 +1,14 @@
 [
   {
-    "version": "unreleased",
+    "version": "v0.00.050",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan report: the front and back cards show a mini picture of the scanned card with its 4 centering numbers on it, easy to recognise on a screenshot",
+      "The centering numbers are back on the photo, in their centering colour"
+    ]
+  },
+  {
+    "version": "v0.00.049",
     "date": "2026-11-29",
     "changes": [
       "Scan report: front and back centering at a glance as two small cards, each number where it belongs (top, left, right, bottom)",
