@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.041",
+    "date": "2026-11-29",
+    "changes": [
+      "New Social tab (placeholder) for sharing collections and public profiles; Home sits in the middle of the pill menu again",
+      "Collection page: By type is an on/off toggle (groups with dividers first, then your sort)",
+      "Inside a collection: By set toggle (sets with dividers first, then your sort)",
+      "Thin gold outline on finished collections, binders and Tomobako"
+    ]
+  },
+  {
     "version": "v0.00.040",
     "date": "2026-11-29",
     "changes": [

@@ -488,7 +488,7 @@ input:focus {
   z-index: 10;
   display: flex;
   gap: 4px;
-  width: min(420px, calc(100% - 32px));
+  width: min(460px, calc(100% - 24px));
   margin: 0 auto;
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 14%);
@@ -514,7 +514,7 @@ input:focus {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 24px) / 4); /* 4 tabs, 6px padding each side, 3 gaps of 4px */
+  width: calc((100% - 28px) / 5); /* 5 tabs, 6px padding each side, 4 gaps of 4px */
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
@@ -2927,7 +2927,7 @@ input.size-slider {
 
 /* Everything collected: gold, like a complete set */
 .person-card.complete {
-  border-color: rgb(251 191 36 / 45%);
+  border-color: rgb(251 191 36 / 55%);
 }
 
 .person-card.complete .person-count {
@@ -3391,4 +3391,45 @@ input.size-slider {
 
 .kind-divider.complete .kind-divider-line {
   background: linear-gradient(90deg, #f59e0b, transparent);
+}
+
+/* ---------- On/off toggles: "By type", "By set" ---------- */
+
+.toggle-pill {
+  flex: none;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  background: #1f2937;
+  color: #d1d5db;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.toggle-pill[aria-pressed="true"] {
+  border-color: #ef5350;
+  background: #6b2b2b;
+  color: white;
+}
+
+/* Binders (pages) have no grouping */
+.slot-binder #binderGroup {
+  display: none;
+}
+
+/* ---------- Everything collected: thin gold outline ---------- */
+
+.binder-tile.complete {
+  border-color: rgb(251 191 36 / 55%);
+}
+
+/* ---------- Social (placeholder) ---------- */
+
+.social-art {
+  height: 120px;
+}
+
+.social-art .social-second {
+  stroke: #ef5350;
 }

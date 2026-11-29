@@ -840,6 +840,7 @@ const views = {
   binder: $("binderView"),
   scan: $("scanView"),
   grades: $("gradesView"),
+  social: $("socialView"),
   profile: $("profileView"),
   settings: $("settingsView"),
 };
@@ -852,6 +853,7 @@ const tabOfView = {
   binder: "collection",
   scan: "grades", // the camera is opened from the Scans tab
   grades: "grades",
+  social: "social",
   profile: "profile",
   settings: "profile",
 };
@@ -1795,12 +1797,26 @@ const emptyFilters = () => ({
   sets: [], // "<language>/<set id>"
   rarities: [], // "Special illustration rare", ...
   collected: "all", // all | yes | no (binders only)
+  groupBySet: false, // collections: sets first, with dividers (toggle in the toolbar)
 });
+
+// Collections sorted by set first (before the "By set" toggle): grouped by
+// set now, with the set taken out of the sort levels
+function migrateGroupBySet(filters) {
+  Object.entries(filters).forEach(([place, value]) => {
+    if (place === "search" || place === "slot" || !value?.sort) return;
+    if (value.groupBySet === undefined && value.sort[0]?.field === "set") {
+      value.groupBySet = true;
+      value.sort = value.sort.slice(1);
+    }
+  });
+  return filters;
+}
 
 let allFilters = (() => {
   try {
     const data = JSON.parse(storageGet(FILTERS_KEY) || "{}");
-    return data && typeof data === "object" ? data : {};
+    return data && typeof data === "object" ? migrateGroupBySet(data) : {};
   } catch {
     return {};
   }
@@ -1893,13 +1909,15 @@ function applyFilters(cards, filters) {
     return true;
   });
 
-  if (!filters.sort.length) return shown;
+  // Grouped by set: the set always comes first, then the sort levels
+  const levels = filters.groupBySet ? [{ field: "set", dir: "asc" }, ...filters.sort] : filters.sort;
+  if (!levels.length) return shown;
 
   // Sort level 1, then level 2 for ties, and so on; then the default order
   const order = new Map(shown.map((card, index) => [card, index]));
 
   return shown.sort((a, b) => {
-    for (const { field, dir } of filters.sort) {
+    for (const { field, dir } of levels) {
       const result = SORT_FIELDS[field]?.compare(a, b) || 0;
       if (result) return dir === "desc" ? -result : result;
     }
@@ -2896,7 +2914,6 @@ const COLLECTION_SORTS = {
   nameDesc: { label: "Name Z → A", compare: (a, b) => collator.compare(b.name, a.name) },
   most: { label: "Most cards", compare: (a, b) => cardList(b).length - cardList(a).length },
   progress: { label: "Most collected (%)", compare: (a, b) => progress(b) - progress(a) },
-  type: { label: "Type (collection, binder, Tomobako)", compare: (a, b) => kindRank(a) - kindRank(b) },
 };
 
 // Collections, then binders, then Tomobako
@@ -2905,12 +2922,29 @@ function kindRank(binder) {
   return KIND_RANKS[binder.kind || "collection"] ?? 0;
 }
 
-// "Collections first" / "Binders first" from before became "Type"
+// Group by type (toggle next to Sort): collections, binders, Tomobako, each
+// with a divider; the chosen sort then orders each group
+const COLLECTION_GROUP_KEY = "collectionGroupV1";
+let collectionGroup = storageGet(COLLECTION_GROUP_KEY) === "on";
+
+// Sorting by type ("Type", "Collections first", "Binders first") from
+// before became the toggle
 let collectionSort = (() => {
   const saved = storageGet(COLLECTION_SORT_KEY);
-  if (saved === "collections" || saved === "binders") return "type";
+  if (["type", "collections", "binders"].includes(saved)) {
+    collectionGroup = true;
+    storageSet(COLLECTION_GROUP_KEY, "on");
+    storageSet(COLLECTION_SORT_KEY, "oldest");
+    return "oldest";
+  }
   return COLLECTION_SORTS[saved] ? saved : "oldest";
 })();
+
+$("collectionGroup").addEventListener("click", () => {
+  collectionGroup = !collectionGroup;
+  storageSet(COLLECTION_GROUP_KEY, collectionGroup ? "on" : "off");
+  renderCollection();
+});
 
 $("collectionSort").addEventListener("click", () => {
   openCardMenu($("collectionSort"), [
@@ -2930,13 +2964,20 @@ function renderCollection() {
   binderGrid.replaceChildren();
   $("collectionSort").classList.toggle("active", collectionSort !== "oldest");
 
-  // Ties keep the order they were made in
+  // Grouped by type first (when on), then the sort; ties keep the order they were made in
   const sorted = topLevelBinders().sort(
-    (a, b) => COLLECTION_SORTS[collectionSort].compare(a, b) || binders.indexOf(a) - binders.indexOf(b),
+    (a, b) =>
+      (collectionGroup ? kindRank(a) - kindRank(b) : 0) ||
+      COLLECTION_SORTS[collectionSort].compare(a, b) ||
+      binders.indexOf(a) - binders.indexOf(b),
   );
+  $("collectionGroup").setAttribute("aria-pressed", String(collectionGroup));
+  $("collectionInfo").textContent = sorted.length
+    ? `${sorted.length.toLocaleString()} ${sorted.length === 1 ? "collection" : "collections"}`
+    : "";
 
-  // Sorted by type: a divider before each type, like the set dividers
-  const byType = collectionSort === "type";
+  // Grouped by type: a divider before each type, like the set dividers
+  const byType = collectionGroup;
   let lastKind = null;
 
   sorted.forEach((binder) => {
@@ -2969,6 +3010,7 @@ function renderCollection() {
         ? `Tomobako · ${peopleLabel(peopleOf(binder).length)}`
         : "Collection";
 
+    tile.classList.toggle("complete", isBinderComplete(binder)); // gold outline when all collected
     tile.append(createCover(binder), name, kind, count);
     tile.addEventListener("click", () => openBinder(binder));
     binderGrid.appendChild(tile);
@@ -4069,8 +4111,9 @@ function renderBinderCards() {
   const stats = binderSetStats(binder);
   renderSetStats(binder, stats);
 
-  // Sorted by set first: a divider where a new set starts
-  const bySet = filters.sort[0]?.field === "set";
+  // Grouped by set (toggle): a divider where a new set starts
+  const bySet = Boolean(filters.groupBySet);
+  $("binderGroup").setAttribute("aria-pressed", String(bySet));
 
   binderCards.classList.remove("pages-mode");
   binderCards.replaceChildren(...renderBinderGrid(binder, bySet, stats));
@@ -5623,11 +5666,11 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Left- or right-handed (Settings) ----------
 // Where things go so they're under your thumb: the side buttons on Scan
 // (flashlight, upload) and the order of the pill menu. Saved on this device.
-//   Right-handed pill menu: Scans · Home · Collection · Profile
-//   Left-handed: the same, mirrored. The Scan button on the Scans page sits
-//   on the thumb's side too (CSS: .left-handed).
+//   Right-handed pill menu: Scans · Social · Home · Collection · Profile
+//   (Home in the middle). Left-handed: the same, mirrored. The Scan button
+//   on the Scans page sits on the thumb's side too (CSS: .left-handed).
 
-const TAB_ORDER = ["grades", "home", "collection", "profile"];
+const TAB_ORDER = ["grades", "social", "home", "collection", "profile"];
 
 function orderTabs() {
   const order = hand === "left" ? [...TAB_ORDER].reverse() : TAB_ORDER;
@@ -5738,12 +5781,13 @@ const scrollPositions = {
   binder: 0,
   scan: 0,
   grades: 0,
+  social: 0,
   profile: 0,
   settings: 0,
 };
 let currentView = "home";
 let lastMainView = "home"; // where Profile's back button returns to
-const tabLastView = { home: "home", collection: "collection", grades: "grades", profile: "profile" };
+const tabLastView = { home: "home", collection: "collection", grades: "grades", social: "social", profile: "profile" };
 
 function renderCurrentView() {
   if (currentView === "collection") renderCollection();
@@ -5962,6 +6006,15 @@ loadMoreButton.addEventListener("click", showMoreSearchResults);
 $("searchFilter").addEventListener("click", () => openFilters("search"));
 $("binderFilter").addEventListener("click", () => {
   if (openBinderId) openFilters(openBinderId);
+});
+
+// "By set": the open collection's cards grouped by set, with dividers
+$("binderGroup").addEventListener("click", () => {
+  if (!openBinderId) return;
+  const filters = filtersFor(openBinderId);
+  filters.groupBySet = !filters.groupBySet;
+  saveFilters();
+  renderBinderCards();
 });
 
 // A tab opens the page you were last on in it (e.g. the open binder).
