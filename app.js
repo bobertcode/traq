@@ -6162,16 +6162,30 @@ function fixBottomBars() {
 }
 
 // The window is shorter than the screen (home-screen iPhone app): nudge iOS
+const viewportMeta = document.querySelector('meta[name="viewport"]');
+
 function nudgeWindowSize() {
   if (!runsAsHomeScreenApp() || !isApple()) return;
   if (screenHeightNow() - window.innerHeight < 10) return; // already right
   if (document.querySelector("dialog[open]")) return;
+  // 1. A changed viewport setting makes iOS lay the page out again
+  if (viewportMeta) {
+    const setting = viewportMeta.content;
+    viewportMeta.content = `${setting}, maximum-scale=1`;
+    requestAnimationFrame(() => (viewportMeta.content = setting));
+  }
+  // 2. So does a page that briefly changes height, and a 1-pixel scroll
+  const root = document.documentElement;
+  root.style.minHeight = "calc(100% + 1px)";
   const y = window.scrollY;
   window.scrollTo(0, y + 1);
-  requestAnimationFrame(() => window.scrollTo(0, y));
+  requestAnimationFrame(() => {
+    window.scrollTo(0, y);
+    root.style.minHeight = "";
+  });
 }
 
-[150, 700, 1600].forEach((delay) => setTimeout(nudgeWindowSize, delay));
+[100, 400, 900, 1800, 3000].forEach((delay) => setTimeout(nudgeWindowSize, delay));
 window.addEventListener("pageshow", () => setTimeout(nudgeWindowSize, 150));
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) setTimeout(nudgeWindowSize, 150);

@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.048",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan keeps the original photo: Measure again finds, straightens and measures the card again from it; Save photo to keep or send it",
+      "Card search also tries an enhanced copy of the photo (auto levels, contrast, colour) when the normal one finds no card; rejects outlines mixed from the card and its top-loader",
+      "Pill menu: stronger fix for sitting too high after opening the app"
+    ]
+  },
+  {
     "version": "v0.00.047",
     "date": "2026-11-29",
     "changes": [

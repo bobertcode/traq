@@ -76,7 +76,7 @@ const urlFor = (blob) => {
   return scanUrls.get(blob);
 };
 function forgetUrls(side) {
-  [side.image, side.thumb].forEach((blob) => {
+  [side.image, side.thumb, side.original].filter(Boolean).forEach((blob) => {
     if (scanUrls.has(blob)) URL.revokeObjectURL(scanUrls.get(blob));
     scanUrls.delete(blob);
   });
@@ -882,7 +882,9 @@ function lineCandidates(maps, vertical) {
 
 // The card's 4 corners from straight lines (top-left, top-right, bottom-right,
 // bottom-left, in the source's pixels), or null
-function cornersFromLines(source) {
+// exact: the picture the edges are placed on in the end (the original when
+// the lines were found on an enhanced copy)
+function cornersFromLines(source, exact = source) {
   const maps = edgeMaps(source);
   const verticals = lineCandidates(maps, true);
   const horizontals = lineCandidates(maps, false);
@@ -915,14 +917,19 @@ function cornersFromLines(source) {
           if (outside > 75) continue;
           // Strong edges all round, proportions close to a card's
           const strength = Math.min(left.score, right.score, top.score, bottom.score) * 2 + left.score + right.score + top.score + bottom.score;
-          const value = (strength * (1 - (error / 0.03) * 0.6)) / (1 + outside / 30);
+          // Opposite sides of one rectangle are parallel (a slightly tilted
+          // phone makes them differ a little); lines mixed from the card and
+          // the top-loader it sits crooked in are not
+          const parallel =
+            Math.exp(-(((left.slope - right.slope) / 0.04) ** 2)) * Math.exp(-(((top.slope - bottom.slope) / 0.04) ** 2));
+          const value = (strength * (1 - (error / 0.03) * 0.8) * parallel) / (1 + outside / 30);
           if (!best || value > best.value) best = { value, lines: { left: L, right: R, top: T, bottom: B } };
         }
       }
     }
   }
   if (!best) return null;
-  return refineCorners(source, best.lines, maps.w);
+  return refineCorners(exact, best.lines, maps.w);
 }
 
 // Places rough side lines (at map width mapWidth) exactly on the photo at
@@ -969,11 +976,54 @@ function refineCorners(source, roughLines, mapWidth) {
   return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
 }
 
+// An enhanced copy of the photo, like a photo editor's filters: auto levels
+// per colour (darkest -> black, lightest -> white), more contrast and
+// stronger colours. A grey or silver border then stands out more against
+// white plastic. Only for finding the card; it's measured on the original.
+function enhancedCopy(source) {
+  const width = source.naturalWidth || source.width;
+  const height = source.naturalHeight || source.height;
+  const canvas = drawScaled(source, width, height);
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const image = context.getImageData(0, 0, width, height);
+  const data = image.data;
+  // Levels: the 1st and 99th percentile of each colour
+  const low = [0, 0, 0];
+  const high = [255, 255, 255];
+  for (let c = 0; c < 3; c++) {
+    const counts = new Uint32Array(256);
+    for (let i = c; i < data.length; i += 16) counts[data[i]] += 1; // every 4th pixel
+    const total = counts.reduce((sum, n) => sum + n, 0);
+    let seen = 0;
+    for (let v = 0; v < 256; v++) {
+      seen += counts[v];
+      if (seen < total * 0.01) low[c] = v;
+      if (seen <= total * 0.99) high[c] = v;
+    }
+    if (high[c] - low[c] < 20) high[c] = low[c] + 20;
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    const levelled = [0, 1, 2].map((c) => Math.min(1, Math.max(0, (data[i + c] - low[c]) / (high[c] - low[c]))));
+    // Contrast: an S-curve pushes the mid-tones apart
+    const curved = levelled.map((v) => v * v * (3 - 2 * v));
+    // Colour: further away from the grey of the same brightness
+    const grey = (curved[0] + curved[1] + curved[2]) / 3;
+    for (let c = 0; c < 3; c++) data[i + c] = Math.min(255, Math.max(0, (grey + (curved[c] - grey) * 1.6) * 255));
+  }
+  context.putImageData(image, 0, 0);
+  return canvas;
+}
+
 // The card's 4 corners in the picture (top-left, top-right, bottom-right,
 // bottom-left), or null when they can't be found for sure: straight lines
-// first, the colour map when they don't give a card-shaped outline.
+// first, then the same on an enhanced copy, the colour map last.
 function findCardCorners(source) {
-  return cornersFromLines(source) || cornersFromColourMap(source);
+  const fromLines = cornersFromLines(source);
+  if (fromLines) return fromLines;
+  const enhanced = enhancedCopy(source);
+  // Lines found on the enhanced copy are placed exactly on the original
+  const fromEnhanced = cornersFromLines(enhanced, source);
+  return fromEnhanced || cornersFromColourMap(source);
 }
 
 // The card's 4 corners from the colour map (see cardMap), or null.
@@ -1171,6 +1221,7 @@ function straightenCard(source) {
 
 const SCAN_MAX_SIZE = 1600; // px, long side of the stored picture
 const SCAN_WORK_SIZE = 2400; // px, long side the photo is straightened at
+const SCAN_ORIGINAL_SIZE = 2000; // px, long side of the kept original photo
 const SCAN_THUMB_HEIGHT = 320;
 
 async function blobToImage(blob) {
@@ -1217,7 +1268,16 @@ async function buildSide(blob, fromCamera = false) {
   const prior = straight ? straight.known : aimed;
   const { lines, stats, cropped } = measureCentering(canvas, prior);
   if (straight) stats.turned = straight.angle;
+
+  // The photo as taken (smaller), to measure again later or to send
+  const originalScale = Math.min(1, SCAN_ORIGINAL_SIZE / Math.max(photo.width, photo.height));
+  const original = await canvasToBlob(
+    originalScale < 1 ? drawScaled(photo, photo.width * originalScale, photo.height * originalScale) : photo,
+    0.88,
+  );
   return {
+    original,
+    fromCamera,
     image: await canvasToBlob(canvas, 0.88),
     thumb: await canvasToBlob(thumbCanvas, 0.8),
     w: canvas.width,
@@ -1514,14 +1574,35 @@ function createReportSide(report, sideName) {
     className: "pill-button",
     textContent: "Measure again",
   });
-  remeasure.disabled = !side.adjusted;
-  remeasure.title = "Back to the lines traq found";
+  // From the original photo: find, straighten and measure again (with the
+  // newest way of doing it). Older scans without it: back to traq's lines.
+  remeasure.disabled = !side.original && !side.adjusted;
+  remeasure.title = side.original ? "Find, straighten and measure the card again" : "Back to the lines traq found";
   remeasure.addEventListener("click", async () => {
-    side.lines = { ...side.auto };
-    side.adjusted = false;
-    await attempt(() => saveScanReport(report), "Could not save the scan.");
-    renderScanReport();
+    remeasure.disabled = true;
+    const ok = await attempt(async () => {
+      if (side.original) {
+        const fresh = await buildSide(side.original, side.fromCamera);
+        forgetUrls(side);
+        report.sides[sideName] = fresh;
+      } else {
+        side.lines = { ...side.auto };
+        side.adjusted = false;
+      }
+      await saveScanReport(report);
+    }, "Could not measure again.");
+    if (ok) renderScanReport();
+    else remeasure.disabled = false;
   });
+
+  // The original photo, to keep or send (share sheet on phones)
+  const save = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Save photo",
+  });
+  save.hidden = !side.original;
+  save.addEventListener("click", () => shareScanPhoto(side.original, `traq-scan-${sideName}.jpg`));
 
   const replace = Object.assign(document.createElement("button"), {
     type: "button",
@@ -1567,7 +1648,7 @@ function createReportSide(report, sideName) {
     else turn.disabled = false;
   });
 
-  actions.append(adjust, remeasure, cut, turn, replace);
+  actions.append(adjust, remeasure, cut, turn, replace, save);
   if (sideName === "back") {
     const remove = Object.assign(document.createElement("button"), {
       type: "button",
@@ -1592,6 +1673,23 @@ function createReportSide(report, sideName) {
 
   box.append(figure, hint, actions, numbers);
   return box;
+}
+
+// Share sheet with the photo (Save Image, Messages...), else open it
+async function shareScanPhoto(blob, name) {
+  const file = new File([blob], name, { type: "image/jpeg" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (error) {
+      if (error?.name !== "AbortError") showToast(withReason("Could not share the photo.", error));
+    }
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = urlFor(blob);
+  link.download = name;
+  link.click();
 }
 
 // Upside down (e.g. a card photographed sideways, turned the wrong way):
