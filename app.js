@@ -885,125 +885,96 @@ function loadJaImages() {
   return jaImagesRequest;
 }
 
-// ---------- Cardmarket price ----------
-// The price shown is Cardmarket's "From" price (the cheapest listing) from
-// Cardmarket's daily price guide, which TCGdex includes in a card's details.
-// Fetched only for cards that are on screen, a few at a time, and kept for
-// the day. Reverse holo copies use the reverse holo price.
-
-const PRICES_KEY = "pricesV1";
-const today = () => new Date().toISOString().slice(0, 10);
-
-// key -> { low, lowHolo, product } | null (no price)
-const priceCache = new Map();
-(() => {
-  try {
-    const saved = JSON.parse(storageGet(PRICES_KEY) || "null");
-    if (saved?.date === today()) {
-      Object.entries(saved.prices || {}).forEach(([key, value]) => priceCache.set(key, value));
-    }
-  } catch {
-    // start empty
-  }
-})();
-
-let priceSaveTimer = null;
-function savePrices() {
-  clearTimeout(priceSaveTimer);
-  priceSaveTimer = setTimeout(() => {
-    const prices = Object.fromEntries([...priceCache].filter(([, value]) => value !== undefined));
-    storageSet(PRICES_KEY, JSON.stringify({ date: today(), prices }));
-  }, 500);
-}
-
-const priceFormat = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" });
-
-// Price of this copy (reverse holo price if that's the version you have)
-function priceOf(card, record = card) {
-  const price = priceCache.get(cardKey(card));
-  if (!price) return null;
-  const value = variantOf(record) === "reverse" && price.lowHolo ? price.lowHolo : price.low;
-  return value > 0 ? value : null;
-}
-
-const priceLabel = (value) => (value ? priceFormat.format(value) : "");
-
-// Reads the price from a card's TCGdex details (also used by the details window)
-function rememberPrice(card, fullCard) {
-  const market = fullCard?.pricing?.cardmarket;
-  priceCache.set(
-    cardKey(card),
-    market ? { low: market.low, lowHolo: market["low-holo"], product: market.idProduct } : null,
-  );
-  savePrices();
-}
-
-const priceQueue = [];
-const priceWaiting = new Map(); // key -> [callbacks]
-let priceLoading = 0;
-
-// Calls done() once the price of this card is known (or known to be missing)
-function loadPrice(card, done) {
-  const key = cardKey(card);
-  if (priceCache.has(key)) return done();
-  if (card.extra || !card.id) return done(); // promos only TCGplayer has
-
-  if (priceWaiting.has(key)) {
-    priceWaiting.get(key).push(done);
-    return;
-  }
-  priceWaiting.set(key, [done]);
-  priceQueue.push(card);
-  pumpPrices();
-}
-
-function pumpPrices() {
-  while (priceLoading < 6 && priceQueue.length) {
-    const card = priceQueue.shift();
-    const key = cardKey(card);
-    priceLoading += 1;
-    fetchJson(`${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`)
-      .then((full) => rememberPrice(card, full))
-      .catch(() => priceCache.set(key, null))
-      .finally(() => {
-        priceLoading -= 1;
-        (priceWaiting.get(key) || []).forEach((done) => done());
-        priceWaiting.delete(key);
-        pumpPrices();
-      });
-  }
-}
-
-// Only cards that come on screen ask for their price
-const priceObserver =
-  "IntersectionObserver" in window
-    ? new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (!entry.isIntersecting) return;
-            priceObserver.unobserve(entry.target);
-            entry.target.loadPrice?.();
-          });
-        },
-        { rootMargin: "200px" },
-      )
-    : null;
-
-// ---------- Cardmarket link ----------
-// Opens Cardmarket's search for the card (its English name: Cardmarket names
-// Japanese cards in English too), with sellers from Germany and the card's
-// language. Cardmarket's codes (from their API): country 7 = Germany;
-// languages 1 English, 3 German, 6 Simplified Chinese, 7 Japanese,
-// 11 Traditional Chinese. Indonesian has no code there, so no language filter.
+// ---------- Cardmarket ----------
+// The Cardmarket button in card details opens the card's own page on
+// Cardmarket, filtered to sellers from Germany and the card's language:
+//   /en/Pokemon/Products/Singles/Abyss-Eye/Mega-Darkrai-ex-V3-m5114?sellerCountry=7&language=7
+// data/cardmarket/*.json (made by scripts/update-cardmarket.mjs from
+// Cardmarket's public catalogue) has "Abyss-Eye/Mega-Darkrai-ex-V3" per
+// Cardmarket product; the card's details from TCGdex give the product id;
+// the code + number at the end comes from the card ("m5" + "114", "MEW" + "006").
+// When the page can't be built for sure, it opens Cardmarket's search instead.
+// Cardmarket's codes: country 7 = Germany; languages 1 English, 3 German,
+// 6 Simplified Chinese, 7 Japanese, 11 Traditional Chinese.
 
 const CARDMARKET_LANGUAGES = { en: 1, de: 3, "zh-cn": 6, ja: 7, "zh-tw": 11 };
+const CARDMARKET_SHARD = 2500; // product ids per file (see the script)
+const cardmarketShards = new Map();
 
-function cardmarketUrl(card) {
-  const name = englishNameOf(card) || card.name || "";
-  const params = new URLSearchParams({ searchString: name, sellerCountry: "7" });
+function loadCardmarketShard(productId) {
+  const shard = Math.floor(productId / CARDMARKET_SHARD);
+  if (!cardmarketShards.has(shard)) {
+    cardmarketShards.set(
+      shard,
+      fetch(`./data/cardmarket/${shard}.json`)
+        .then((response) => (response.ok ? response.json() : {}))
+        .catch(() => ({})),
+    );
+  }
+  return cardmarketShards.get(shard);
+}
+
+// Cardmarket's product id in a card's TCGdex details
+const cardmarketProductOf = (fullCard) =>
+  fullCard?.pricing?.cardmarket?.idProduct ||
+  (fullCard?.variants_detailed || []).map((variant) => variant.thirdParty?.cardmarket).find(Boolean) ||
+  null;
+
+// The end of the page address: "m5114" (Japanese), "MEW006" / "LORTG05" (English, German)
+function cardmarketCode(card) {
+  const setId = setIdOf(card);
+  if (card.lang === "ja") return `${setId.toLowerCase()}${card.localId}`;
+  if (card.lang === "en" || card.lang === "de") {
+    const abbr = setMaps.en?.get(setId)?.abbr; // German sets = English sets
+    return abbr ? `${abbr.split(":")[0]}${card.localId}` : null; // "LOR:TG" -> "LOR"
+  }
+  return null;
+}
+
+function cardmarketFilters(card) {
+  const params = new URLSearchParams({ sellerCountry: "7" });
   const language = CARDMARKET_LANGUAGES[card.lang];
   if (language) params.set("language", String(language));
-  return `https://www.cardmarket.com/en/Pokemon/Products/Search?${params}`;
+  return params;
+}
+
+const cardmarketSite = () => (navigator.language?.toLowerCase().startsWith("de") ? "de" : "en");
+
+// Fallback: Cardmarket's search for the card's English name, with the filters
+function cardmarketSearchUrl(card) {
+  const params = cardmarketFilters(card);
+  params.set("searchString", englishNameOf(card) || card.name || "");
+  return `https://www.cardmarket.com/${cardmarketSite()}/Pokemon/Products/Search?${params}`;
+}
+
+// The card's own page (or the search if that can't be built)
+async function cardmarketUrl(card, fullCard) {
+  const productId = cardmarketProductOf(fullCard);
+  const code = cardmarketCode(card);
+  if (productId && code) {
+    await loadSets("en");
+    const path = (await loadCardmarketShard(productId))[productId];
+    const finalCode = cardmarketCode(card); // English set codes may only be known now
+    if (path && finalCode) {
+      return `https://www.cardmarket.com/${cardmarketSite()}/Pokemon/Products/Singles/${path}-${finalCode}?${cardmarketFilters(card)}`;
+    }
+  }
+  return cardmarketSearchUrl(card);
+}
+
+// From the app on the home screen, links open inside the app. iPhones have
+// a special address ("x-safari-https://...") that opens the Safari app
+// instead; used only there.
+const runsAsHomeScreenApp = () =>
+  navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+function openCardmarket(event) {
+  const link = event.currentTarget;
+  if (!runsAsHomeScreenApp() || !isApple()) return; // normal new tab
+  event.preventDefault();
+  window.location.href = link.href.replace(/^https:\/\//, "x-safari-https://");
 }
 
 // ---------- Card element ----------
@@ -1081,25 +1052,9 @@ function createCard(card, { binder = null } = {}) {
     numberLine.textContent = [numberLabel(card), versions].filter(Boolean).join(" · ");
   };
   refreshNumberLine();
+  element.refreshNumberLine = refreshNumberLine;
 
-  // Cardmarket "From" price, once the card is on screen
-  const priceLine = document.createElement("span");
-  priceLine.className = "card-price";
-  const refreshPrice = () => {
-    const record = binder?.cards[cardKey(card)] || card;
-    priceLine.textContent = priceLabel(priceOf(card, record));
-  };
-  refreshPrice();
-  element.loadPrice = () => loadPrice(card, refreshPrice);
-  if (priceObserver) priceObserver.observe(element);
-  else element.loadPrice();
-
-  element.refreshNumberLine = () => {
-    refreshNumberLine();
-    refreshPrice(); // the version can change the price (reverse holo)
-  };
-
-  meta.append(setLine, numberLine, priceLine);
+  meta.append(setLine, numberLine);
 
   const actions = document.createElement("div");
   actions.className = "card-actions";
@@ -1594,6 +1549,50 @@ function parseSetNumber(text, langs = CONFIG.languages) {
   if (withNumber) return byName(withNumber[1], withNumber[2]);
 
   return null;
+}
+
+// A card number, alone or after a name:
+//   "TG05", "tg5", "GG23", "SWSH075"      -> letters + digits
+//   "006/165", "1/SV-P"                    -> number / set size (or set code)
+//   "pikachu TG05", "pikachu 25"           -> name + number (any number)
+// Returns { name, number, total, candidates } or null.
+function parseCardNumber(text) {
+  const words = text.trim().split(/\s+/);
+  const last = (words.pop() || "").replace(/^#/, "");
+  const name = words.join(" ");
+
+  const coded = /^([a-z]{1,6})-?(\d{1,4})([a-z]?)$/i.exec(last);
+  if (coded) {
+    // TCGdex writes them in capitals, often with 2 or 3 digits: try those
+    const [, letters, digits, end] = coded;
+    const candidates = [digits, digits.padStart(2, "0"), digits.padStart(3, "0")].map(
+      (number) => `${letters.toUpperCase()}${number}${end.toUpperCase()}`,
+    );
+    return { name, number: last, total: "", candidates: [...new Set(candidates)] };
+  }
+
+  const fraction = /^(\d{1,4})\s*\/\s*([a-z0-9-]+)$/i.exec(last);
+  if (fraction) {
+    const [, digits, total] = fraction;
+    // "Contains" search; 3 digits keeps it narrow ("006" matches 006, 1006...)
+    return { name, number: digits, total, candidates: [digits.padStart(3, "0")], contains: true };
+  }
+
+  // A plain number only together with a name ("pikachu 25")
+  if (name && /^\d{1,4}$/.test(last)) return { name, number: last, total: "", candidates: [] };
+  return null;
+}
+
+// Does this card have that number (and set size, for "006/165")?
+function matchesCardNumber(card, parsed) {
+  if (!sameNumber(card.localId, parsed.number) &&
+      normalizeEnNumber(card.localId) !== normalizeEnNumber(parsed.number)) return false;
+  if (!parsed.total) return true;
+  if (/^\d+$/.test(parsed.total)) {
+    // The set must really have that many cards (promo sets have no size)
+    return Number(setInfoOf(card)?.official) === Number(parsed.total);
+  }
+  return setIdOf(card).toLowerCase() === parsed.total.toLowerCase();
 }
 
 // Card number "006" matches "6", "06" and "006"
@@ -2243,9 +2242,14 @@ function buildRequests(source, extra = "") {
   const requests = [];
 
   places.forEach(({ language, params }) => {
-    // The name: as typed, or for Japanese with a Latin name, by Pokédex number
+    // The name: as typed, or for Japanese with a Latin name, by Pokédex number.
+    // Or only a card number ("TG05"): by card number.
     let names = [""];
-    if (query) {
+    if (!query && source.localIds?.length) {
+      names = source.localIds.map((id) =>
+        source.localIdContains ? `localId=${encodeURIComponent(id)}` : `localId=eq:${encodeURIComponent(id)}`,
+      );
+    } else if (query) {
       names =
         DEX_LANGUAGES.has(language) && !hasJapanese(query) && dexIds.length
           ? dexIds.map((id) => `dexId=eq:${id}`)
@@ -2522,9 +2526,23 @@ async function runSearch() {
     });
   }
 
+  // "TG05", "pikachu TG05", "006/165": a card number (with or without a name)
+  const cardNumber = !setNumber && source.query ? parseCardNumber(source.query) : null;
+  if (cardNumber?.name) {
+    searchData.source = { ...searchData.source, query: cardNumber.name };
+  } else if (cardNumber?.candidates.length) {
+    searchData.source = {
+      ...searchData.source,
+      query: "",
+      localIds: cardNumber.candidates,
+      localIdContains: Boolean(cardNumber.contains),
+    };
+  }
+  const query = searchData.source.query; // the name part
+
   // An English name also finds the Japanese cards of that Pokémon
-  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.some((language) => DEX_LANGUAGES.has(language))) {
-    searchData.source.dexIds = await dexIdsFor(source.query);
+  if (!setNumber && query && !hasJapanese(query) && source.langs.some((language) => DEX_LANGUAGES.has(language))) {
+    searchData.source.dexIds = await dexIdsFor(query);
     if (requestId !== searchData.requestId) return;
   }
 
@@ -2550,14 +2568,15 @@ async function runSearch() {
     }
 
     const { language } = requests[index];
-    const byDex = DEX_LANGUAGES.has(language) && searchData.source.dexIds.length && !hasJapanese(source.query);
+    const byDex = DEX_LANGUAGES.has(language) && searchData.source.dexIds.length && !hasJapanese(query);
 
     result.value.forEach((card) => {
       const full = { ...card, lang: language };
       const key = cardKey(full);
       if (seen.has(key)) return;
-      if (byDex && source.query && !matchesSuffixes(full, source.query)) return;
+      if (byDex && query && !matchesSuffixes(full, query)) return;
       if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
+      if (cardNumber && !matchesCardNumber(full, cardNumber)) return;
       seen.add(key);
       full.setName = setNameOf(full);
       if (!byLanguage.has(language)) byLanguage.set(language, []);
@@ -2566,12 +2585,13 @@ async function runSearch() {
   });
 
   // English name -> Japanese cards (TCGplayer names, and promos TCGdex lacks)
-  if (!setNumber && source.query && source.langs.includes("ja")) {
-    const extra = await jaCardsByEnglishName(source.query, source.sets);
+  if (!setNumber && query && source.langs.includes("ja")) {
+    const extra = await jaCardsByEnglishName(query, source.sets);
     if (requestId !== searchData.requestId) return;
     extra.forEach((card) => {
       const key = cardKey(card);
       if (seen.has(key)) return;
+      if (cardNumber && !matchesCardNumber(card, cardNumber)) return;
       seen.add(key);
       card.setName = card.setName || setNameOf(card);
       if (!byLanguage.has("ja")) byLanguage.set("ja", []);
@@ -3402,8 +3422,16 @@ async function runSlotSearch() {
     });
   }
 
-  if (!setNumber && source.query && !hasJapanese(source.query) && source.langs.some((language) => DEX_LANGUAGES.has(language))) {
-    request.dexIds = await dexIdsFor(source.query);
+  // "TG05", "pikachu TG05", "006/165": a card number (with or without a name)
+  const cardNumber = !setNumber && source.query ? parseCardNumber(source.query) : null;
+  if (cardNumber?.name) {
+    request.query = cardNumber.name;
+  } else if (cardNumber?.candidates.length) {
+    Object.assign(request, { query: "", localIds: cardNumber.candidates, localIdContains: Boolean(cardNumber.contains) });
+  }
+
+  if (!setNumber && request.query && !hasJapanese(request.query) && source.langs.some((language) => DEX_LANGUAGES.has(language))) {
+    request.dexIds = await dexIdsFor(request.query);
     if (requestId !== slotSearch.requestId) return;
   }
 
@@ -3422,6 +3450,7 @@ async function runSlotSearch() {
       if (seen.has(cardKey(full))) return;
       if (byDex && !matchesSuffixes(full, request.query)) return;
       if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
+      if (cardNumber && !matchesCardNumber(full, cardNumber)) return;
       seen.add(cardKey(full));
       full.setName = setNameOf(full);
       results.push(full);
@@ -3429,11 +3458,12 @@ async function runSlotSearch() {
   });
 
   // English name -> Japanese cards (TCGplayer names, and promos TCGdex lacks)
-  if (!setNumber && source.query && source.langs.includes("ja")) {
-    const extra = await jaCardsByEnglishName(source.query, source.sets);
+  if (!setNumber && request.query && source.langs.includes("ja")) {
+    const extra = await jaCardsByEnglishName(request.query, source.sets);
     if (requestId !== slotSearch.requestId) return;
     extra.forEach((card) => {
       if (seen.has(cardKey(card))) return;
+      if (cardNumber && !matchesCardNumber(card, cardNumber)) return;
       seen.add(cardKey(card));
       card.setName = card.setName || setNameOf(card);
       results.push(card);
@@ -4871,7 +4901,7 @@ let detailCard = null;
 async function openCardDetails(card, { canAdd = false } = {}) {
   detailCard = card;
   $("detailAdd").hidden = !canAdd;
-  $("detailCardmarket").href = cardmarketUrl(card); // German sellers, the card's language
+  $("detailCardmarket").href = cardmarketSearchUrl(card); // until the card's own page is known
   cardDialog.showModal();
   cardDetails.textContent = "Loading card details...";
 
@@ -4887,7 +4917,10 @@ async function openCardDetails(card, { canAdd = false } = {}) {
       fetchJson(`${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`),
       loadSets(card.lang),
     ]);
-    rememberPrice(card, fullCard);
+    // The card's own Cardmarket page (German sellers, the card's language)
+    cardmarketUrl(card, fullCard).then((url) => {
+      if (detailCard === card) $("detailCardmarket").href = url;
+    });
 
     renderCardDetails(fullCard, card);
   } catch (error) {
@@ -4936,7 +4969,6 @@ function renderCardDetails(fullCard, indexCard) {
   const official = fullCard.set?.cardCount?.official;
 
   const fields = [
-    ["Price (Cardmarket)", priceLabel(priceOf(indexCard))],
     ["Language", LANGUAGE_NAMES[indexCard.lang] || indexCard.lang?.toUpperCase()],
     ["Set", setLabel(setInfoOf(indexCard)) || fullCard.set?.name],
     [
@@ -5042,6 +5074,7 @@ tabs.forEach((tab) => {
 });
 
 $("closeDialog").addEventListener("click", () => cardDialog.close());
+$("detailCardmarket").addEventListener("click", openCardmarket);
 $("detailAdd").addEventListener("click", () => {
   if (detailCard) openPicker(detailCard);
 });
