@@ -464,7 +464,7 @@ function measureCentering(source, prior = null) {
 // SCAN_MARGIN (app.js) inside the picture on every side
 const outlinePrior = () => {
   const inset = SCAN_MARGIN / (1 + 2 * SCAN_MARGIN);
-  return { oL: inset, oR: 1 - inset, oT: inset, oB: 1 - inset, window: 0.06 };
+  return { oL: inset, oR: 1 - inset, oT: inset, oB: 1 - inset, window: 0.09 };
 };
 
 // outer < inner < inner < outer on both axes (also after dragging)
@@ -490,46 +490,154 @@ const STRAIGHT_LINES = 29; // lines across the photo per direction
 const STRAIGHT_MARGIN = 0.05; // margin around the straightened card (share of its width)
 const STRAIGHT_CARD_HEIGHT = 1400; // px of the straightened card
 
-// The card's outer edge (background -> card) along one line, or null: the
-// outermost lasting edge that starts a border (the next lasting edge comes a
-// border's width later), near where it's expected when that's known.
-function findOuterEdge(edges, zone, near = null, window = 0) {
-  const n = edges.step.length;
-  const to = (near === null ? n * zone : near + window) + n * 0.12;
-  const candidates = edgeCandidates(edges, 0, Math.min(n, Math.round(to)));
-  if (!candidates.length) return null;
-  const strongest = Math.max(...candidates.map((edge) => edge.strength));
-  const persist = Math.max(6, n * 0.03);
-  const reach = STEP_GAP + STEP_WIDTH;
-  const minBorder = n * 0.01; // a border can be thin when the card is small in the photo
-  const maxBorder = n * 0.11;
-  const lastsAfter = (edge, before) => {
-    const after = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + STEP_GAP + persist);
-    const difference = colourDistance(after, before);
-    return difference > 30 && difference > 0.55 * edge.strength;
-  };
-  const startsBorder = (edge) => {
-    const outside = meanColour(edges.profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
-    if (!lastsAfter(edge, outside)) return false;
-    const border = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + Math.max(STEP_GAP + 2, minBorder * 0.8));
-    for (const next of candidates) {
-      if (next.at <= edge.at + reach) continue;
-      if (next.at > edge.at + maxBorder) return false;
-      if (next.strength < strongest * 0.2 || !lastsAfter(next, border)) continue;
-      return next.at >= edge.at + minBorder;
-    }
-    return false;
-  };
-  // Faint edges (a top-loader's or sleeve's plastic) don't count
-  const nearby = near === null ? candidates : candidates.filter((edge) => Math.abs(edge.at - near) <= window + maxBorder);
-  const clear = Math.max(0, ...nearby.map((edge) => edge.strength)) * (near === null ? 0.3 : 0.45);
-  for (const edge of candidates) {
-    if (near !== null && edge.at < near - window) continue;
-    if (edge.at > (near === null ? n * zone : near + window)) break;
-    if (edge.strength < clear) continue;
-    if (startsBorder(edge)) return edge.at;
+// ---------- Card or background: a colour map ----------
+// The photo's outer frame shows only background (table, plastic, sleeve...).
+// Its colours are learned (up to 4 groups), and every pixel gets a score:
+// how unlike the background it is. The card is then one bright blob (art,
+// holo and glare included); a top-loader's or sleeve's edges are thin lines
+// in background colours. From the middle outwards, the card ends where a
+// solid stretch of background begins.
+
+const MAP_SIZE = 360; // px, width of the colour map
+
+// Groups of similar colours (k-means), for the background
+function colourGroups(samples, k) {
+  const centres = [];
+  for (let i = 0; i < k; i++) centres.push(samples[Math.floor(((i + 0.5) * samples.length) / k)].slice());
+  let assignment = new Array(samples.length).fill(0);
+  for (let round = 0; round < 8; round++) {
+    samples.forEach((colour, i) => {
+      let best = 0;
+      let bestDistance = Infinity;
+      centres.forEach((centre, c) => {
+        const d = colourDistance(colour, centre);
+        if (d < bestDistance) {
+          bestDistance = d;
+          best = c;
+        }
+      });
+      assignment[i] = best;
+    });
+    centres.forEach((centre, c) => {
+      const members = samples.filter((_, i) => assignment[i] === c);
+      if (members.length) for (let ch = 0; ch < 3; ch++) centre[ch] = members.reduce((sum, m) => sum + m[ch], 0) / members.length;
+    });
   }
-  return null;
+  // Groups with very few members are probably the card reaching the frame
+  return centres.filter((_, c) => assignment.filter((a) => a === c).length >= samples.length * 0.04);
+}
+
+// { w, h, card: Uint8Array (1 = card), score } at MAP_SIZE
+function cardMap(source) {
+  const px = readPixels(source, MAP_SIZE);
+  const { data, w, h } = px;
+  const band = Math.max(3, Math.round(Math.min(w, h) * 0.035));
+  const samples = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x >= band && x < w - band && y >= band && y < h - band) continue;
+      if ((x + y) % 2) continue; // every other pixel is plenty
+      const p = (y * w + x) * 4;
+      samples.push([data[p], data[p + 1], data[p + 2]]);
+    }
+  }
+  const background = colourGroups(samples, 4);
+
+  const score = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const colour = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+    let nearest = Infinity;
+    for (const centre of background) nearest = Math.min(nearest, colourDistance(colour, centre));
+    score[i] = nearest;
+  }
+
+  // Card vs background: the split that separates the scores best (Otsu)
+  const bins = new Float64Array(256);
+  for (let i = 0; i < score.length; i++) bins[Math.min(255, Math.floor(score[i] / 3))] += 1;
+  let total = 0;
+  for (let b = 0; b < 256; b++) total += b * bins[b];
+  let below = 0;
+  let belowSum = 0;
+  let bestSplit = 10;
+  let bestVariance = -1;
+  for (let b = 0; b < 256; b++) {
+    below += bins[b];
+    belowSum += b * bins[b];
+    const above = score.length - below;
+    if (!below || !above) continue;
+    const meanBelow = belowSum / below;
+    const meanAbove = (total - belowSum) / above;
+    const variance = below * above * (meanBelow - meanAbove) ** 2;
+    if (variance > bestVariance) {
+      bestVariance = variance;
+      bestSplit = b;
+    }
+  }
+  const split = Math.max(12, (bestSplit + 0.5) * 3); // at least a clear colour difference
+
+  const card = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) card[i] = score[i] > split ? 1 : 0;
+  // Tidy: a pixel follows the majority of its 3 x 3 neighbourhood
+  const tidy = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += card[(y + dy) * w + x + dx];
+      tidy[y * w + x] = sum >= 5 ? 1 : 0;
+    }
+  }
+
+  // Fill the holes: white or silver parts of the artwork, glare... look like
+  // background, but the real background can't reach them from the photo's
+  // edge without crossing the card. Everything it can't reach is card.
+  const outside = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+  const visit = (i) => {
+    if (!outside[i] && !tidy[i]) {
+      outside[i] = 1;
+      queue[tail++] = i;
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    visit(x);
+    visit((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    visit(y * w);
+    visit(y * w + w - 1);
+  }
+  while (head < tail) {
+    const i = queue[head++];
+    const x = i % w;
+    if (x > 0) visit(i - 1);
+    if (x < w - 1) visit(i + 1);
+    if (i >= w) visit(i - w);
+    if (i < w * (h - 1)) visit(i + w);
+  }
+  const solid = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) solid[i] = outside[i] ? 0 : 1;
+  return { w, h, card: solid, score, split };
+}
+
+// From (x, y) in direction (dx, dy): where a solid stretch of background
+// begins (the card's edge), or null when the card isn't left
+function edgeFromInside(map, x, y, dx, dy, run) {
+  const { w, h, card } = map;
+  let gap = 0;
+  let lastCard = null;
+  for (let i = 0; ; i++) {
+    const px = Math.round(x + dx * i);
+    const py = Math.round(y + dy * i);
+    if (px < 0 || py < 0 || px >= w || py >= h) return lastCard === null ? null : { x: lastCard[0] + dx * 0.5, y: lastCard[1] + dy * 0.5, open: true };
+    if (card[py * w + px]) {
+      lastCard = [px, py];
+      gap = 0;
+    } else if (lastCard && ++gap >= run) {
+      return { x: lastCard[0] + dx * 0.5, y: lastCard[1] + dy * 0.5, open: false };
+    }
+  }
 }
 
 // Straight line through points, robust: fit, leave out the worst, fit again.
@@ -560,63 +668,43 @@ function fitLine(points) {
   return line;
 }
 
-// The card's 4 corners in the picture (top-left, top-right, bottom-right,
-// bottom-left), or null when they can't be found for sure
-function findCardCorners(source, prior = null) {
-  const px = readPixels(source, 800);
-  const scaleX = (source.naturalWidth || source.width) / px.w;
-  const scaleY = (source.naturalHeight || source.height) / px.h;
-  const sides = { left: [], right: [], top: [], bottom: [] };
-  const zone = 0.48; // how far in from each picture edge to look (also small, off-centre cards)
-
-  for (let k = 0; k < STRAIGHT_LINES; k++) {
-    const fraction = 0.2 + (0.6 * k) / (STRAIGHT_LINES - 1);
-
-    const y = px.h * fraction;
-    const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
-    const windowX = prior ? prior.window * px.w : 0;
-    const left = findOuterEdge(row, zone, prior ? prior.oL * px.w : null, windowX);
-    const right = findOuterEdge(reverseEdges(row), zone, prior ? (1 - prior.oR) * px.w : null, windowX);
-    if (left !== null) sides.left.push([y, left]);
-    if (right !== null) sides.right.push([y, px.w - 1 - right]);
-
-    const x = px.w * fraction;
-    const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
-    const windowY = prior ? prior.window * px.h : 0;
-    const top = findOuterEdge(column, zone, prior ? prior.oT * px.h : null, windowY);
-    const bottom = findOuterEdge(reverseEdges(column), zone, prior ? (1 - prior.oB) * px.h : null, windowY);
-    if (top !== null) sides.top.push([x, top]);
-    if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
+// The card's outer edge near a rough position along one line: the closest
+// clear, lasting colour change (the full-size photo is more precise than the map)
+function refineEdge(edges, near, window) {
+  const candidates = edgeCandidates(edges, Math.max(0, Math.round(near - window - STEP_GAP - STEP_WIDTH)), Math.min(edges.step.length, Math.round(near + window + STEP_GAP + STEP_WIDTH)));
+  const inWindow = candidates.filter((edge) => Math.abs(edge.at - near) <= window);
+  if (!inWindow.length) return null;
+  const strongest = Math.max(...inWindow.map((edge) => edge.strength));
+  const persist = Math.max(6, edges.step.length * 0.02);
+  let best = null;
+  for (const edge of inWindow) {
+    if (edge.strength < strongest * 0.45) continue;
+    const before = meanColour(edges.profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
+    const after = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + STEP_GAP + persist);
+    if (colourDistance(before, after) < 25) continue;
+    if (!best || Math.abs(edge.at - near) < Math.abs(best.at - near)) best = edge;
   }
+  return best ? best.at : null;
+}
 
-  // left / right: x = slope * y + offset; top / bottom: y = slope * x + offset
-  const lines = Object.fromEntries(Object.entries(sides).map(([name, points]) => [name, fitLine(points)]));
-  if (Object.values(lines).some((line) => !line)) return null;
+// Where 2 lines cross: x = a*y + b (left / right) and y = c*x + d (top / bottom)
+function crossLines(vertical, horizontal) {
+  const { slope: a, offset: b } = vertical;
+  const { slope: c, offset: d } = horizontal;
+  const x = (a * d + b) / (1 - a * c);
+  return [x, c * x + d];
+}
 
-  const cross = (vertical, horizontal) => {
-    // x = a*y + b and y = c*x + d
-    const { slope: a, offset: b } = vertical;
-    const { slope: c, offset: d } = horizontal;
-    const x = (a * d + b) / (1 - a * c);
-    return [x * scaleX, (c * x + d) * scaleY];
-  };
-  const corners = [
-    cross(lines.left, lines.top),
-    cross(lines.right, lines.top),
-    cross(lines.right, lines.bottom),
-    cross(lines.left, lines.bottom),
-  ];
-
-  // Card-shaped, strictly: near-right corners, opposite sides about as long,
-  // a card's proportions (63 : 88). Anything else is more likely a sleeve, a
-  // top-loader or the table than the card: then nothing is straightened.
+// Card-shaped, strictly: near-right corners, opposite sides about as long,
+// a card's proportions (63 : 88). Returns "portrait", "landscape" or null.
+function cardShape(corners, tolerance = 1) {
   const length = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
   const top = length(corners[0], corners[1]);
   const bottom = length(corners[3], corners[2]);
   const left = length(corners[0], corners[3]);
   const right = length(corners[1], corners[2]);
-  if (Math.abs(top - bottom) > 0.06 * Math.max(top, bottom)) return null;
-  if (Math.abs(left - right) > 0.06 * Math.max(left, right)) return null;
+  if (Math.abs(top - bottom) > 0.06 * tolerance * Math.max(top, bottom)) return null;
+  if (Math.abs(left - right) > 0.06 * tolerance * Math.max(left, right)) return null;
   for (let i = 0; i < 4; i++) {
     const [x0, y0] = corners[(i + 3) % 4];
     const [x1, y1] = corners[i];
@@ -624,15 +712,102 @@ function findCardCorners(source, prior = null) {
     const a = [x0 - x1, y0 - y1];
     const b = [x2 - x1, y2 - y1];
     const cos = (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b));
-    if (Math.abs((Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI - 90) > 5) return null;
+    if (Math.abs((Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI - 90) > 5 * tolerance) return null;
   }
   const ratio = (top + bottom) / (left + right);
   const cardRatio = 63 / 88;
-  const portrait = Math.abs(ratio - cardRatio) < 0.06;
-  const landscape = Math.abs(ratio - 1 / cardRatio) < 0.12;
-  if (!portrait && !landscape) return null;
+  if (Math.abs(ratio - cardRatio) < 0.06 * tolerance) return "portrait";
+  if (Math.abs(ratio - 1 / cardRatio) < 0.12 * tolerance) return "landscape";
+  return null;
+}
+
+// The card's 4 corners in the picture (top-left, top-right, bottom-right,
+// bottom-left), or null when they can't be found for sure.
+// 1. Colour map, from the middle outwards: roughly where each edge is.
+// 2. Along ~30 lines per side on the full-size photo: the exact edge, close
+//    to that rough position. 3. Straight lines through those points, corners
+//    where they cross, and a strict card-shape check.
+function findCardCorners(source) {
+  const map = cardMap(source);
+  const run = Math.max(4, Math.round(Math.min(map.w, map.h) * 0.04)); // solid background
+  const cx = map.w / 2;
+  const cy = map.h / 2;
+  const rough = { left: [], right: [], top: [], bottom: [] };
+  const LINES = 40;
+  for (let k = 0; k < LINES; k++) {
+    const f = 0.22 + (0.56 * k) / (LINES - 1);
+    const y = map.h * f;
+    const x = map.w * f;
+    // Start at the middle of the line; if that's background, nothing to find
+    const fromMiddleX = map.card[Math.round(y) * map.w + Math.round(cx)] ? cx : null;
+    const fromMiddleY = map.card[Math.round(cy) * map.w + Math.round(x)] ? cy : null;
+    if (fromMiddleX !== null) {
+      const left = edgeFromInside(map, cx, y, -1, 0, run);
+      const right = edgeFromInside(map, cx, y, 1, 0, run);
+      if (left && !left.open) rough.left.push([y, left.x]);
+      if (right && !right.open) rough.right.push([y, right.x]);
+    }
+    if (fromMiddleY !== null) {
+      const top = edgeFromInside(map, x, cy, 0, -1, run);
+      const bottom = edgeFromInside(map, x, cy, 0, 1, run);
+      if (top && !top.open) rough.top.push([x, top.y]);
+      if (bottom && !bottom.open) rough.bottom.push([x, bottom.y]);
+    }
+  }
+  const roughLines = Object.fromEntries(Object.entries(rough).map(([name, points]) => [name, fitLine(points)]));
+  if (Object.values(roughLines).some((line) => !line)) return null;
+  const roughCorners = [
+    crossLines(roughLines.left, roughLines.top),
+    crossLines(roughLines.right, roughLines.top),
+    crossLines(roughLines.right, roughLines.bottom),
+    crossLines(roughLines.left, roughLines.bottom),
+  ];
+  if (!cardShape(roughCorners, 1.6)) return null; // the rough outline must already look like a card
+
+  // Exact edges on the photo at 1000 px, near the rough lines
+  const px = readPixels(source, 1000);
+  const toPx = px.w / map.w;
+  const sides = { left: [], right: [], top: [], bottom: [] };
+  const window = Math.max(4, px.w * 0.015);
+  for (let k = 0; k < STRAIGHT_LINES; k++) {
+    const f = 0.22 + (0.56 * k) / (STRAIGHT_LINES - 1);
+    const y = px.h * f;
+    const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
+    const roughLeft = (roughLines.left.slope * (y / toPx) + roughLines.left.offset) * toPx;
+    const roughRight = (roughLines.right.slope * (y / toPx) + roughLines.right.offset) * toPx;
+    const left = refineEdge(row, roughLeft, window);
+    const right = refineEdge(reverseEdges(row), px.w - 1 - roughRight, window);
+    if (left !== null) sides.left.push([y, left]);
+    if (right !== null) sides.right.push([y, px.w - 1 - right]);
+
+    const x = px.w * f;
+    const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
+    const roughTop = (roughLines.top.slope * (x / toPx) + roughLines.top.offset) * toPx;
+    const roughBottom = (roughLines.bottom.slope * (x / toPx) + roughLines.bottom.offset) * toPx;
+    const top = refineEdge(column, roughTop, window);
+    const bottom = refineEdge(reverseEdges(column), px.h - 1 - roughBottom, window);
+    if (top !== null) sides.top.push([x, top]);
+    if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
+  }
+  // Where the photo gives no clear edge, the colour map's line is used
+  const lines = Object.fromEntries(
+    Object.entries(sides).map(([name, points]) => {
+      const line = fitLine(points);
+      return [name, line || { slope: roughLines[name].slope, offset: roughLines[name].offset * toPx }];
+    }),
+  );
+  const scale = (source.naturalWidth || source.width) / px.w;
+  const corners = [
+    crossLines(lines.left, lines.top),
+    crossLines(lines.right, lines.top),
+    crossLines(lines.right, lines.bottom),
+    crossLines(lines.left, lines.bottom),
+  ].map(([x, y]) => [x * scale, y * scale]);
+
+  const shape = cardShape(corners);
+  if (!shape) return null;
   // A card photographed sideways: turn it upright (top-left = what was bottom-left)
-  return landscape ? [corners[3], corners[0], corners[1], corners[2]] : corners;
+  return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
 }
 
 // Perspective transform taking (x, y) to (u, v) for 4 point pairs:
@@ -660,8 +835,8 @@ function homography(from, to) {
 }
 
 // The straightened card with an even margin, or null when it can't be found
-function straightenCard(source, prior = null) {
-  const corners = findCardCorners(source, prior);
+function straightenCard(source) {
+  const corners = findCardCorners(source);
   if (!corners) return null;
 
   const cardH = STRAIGHT_CARD_HEIGHT;
@@ -778,7 +953,7 @@ async function buildSide(blob, fromCamera = false) {
 
   // Straighten the card when there's background around it to find it by
   const aimed = fromCamera ? outlinePrior() : null;
-  const straight = !aimed && looksCutAtCardEdge(photo) ? null : straightenCard(photo, aimed);
+  const straight = !aimed && looksCutAtCardEdge(photo) ? null : straightenCard(photo);
   const picture = straight ? straight.canvas : photo;
   const scale = Math.min(1, SCAN_MAX_SIZE / Math.max(picture.width, picture.height));
   const canvas = scale < 1 ? drawScaled(picture, picture.width * scale, picture.height * scale) : picture;

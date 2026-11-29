@@ -5634,7 +5634,7 @@ async function useScanPicture(blob, fromCamera = false) {
 
 // How much picture to keep around the outline, so the card's own edges
 // (where its centering is measured from) are in it even if it sits a bit off
-const SCAN_MARGIN = 0.08;
+const SCAN_MARGIN = 0.15;
 
 // Keeps the part of the camera picture inside the card outline, plus a margin
 function takeScanPhoto() {

@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.046",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan finds the card with a colour map: learns the background colours from the photo's edge, marks the card as one solid shape (art, holo and glare included), then goes from the middle outwards to its edges",
+      "Works for full-art cards, cards tilted inside a top-loader and uploads too; more room around the outline when the card isn't lined up exactly"
+    ]
+  },
+  {
     "version": "v0.00.045",
     "date": "2026-11-29",
     "changes": [
