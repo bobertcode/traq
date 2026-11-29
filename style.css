@@ -2786,8 +2786,13 @@ input.size-slider {
   display: none;
 }
 
-/* One person: a card with their head row and the cards meant for them */
+/* One person: picture + name with a small progress bar underneath on the
+   left, their cards on the right. Compact, so many people fit on a screen */
 .person-card {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  align-items: center;
+  gap: 12px;
   padding: 10px;
   border: 1px solid #374151;
   border-radius: 16px;
@@ -2796,26 +2801,49 @@ input.size-slider {
 
 .person-row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   grid-template-areas:
-    "avatar name count"
-    "avatar bar bar";
+    "avatar name"
+    "avatar count"
+    "bar bar";
   align-items: center;
-  gap: 6px 12px;
+  gap: 2px 8px;
   width: 100%;
-  padding: 2px 4px 2px 0;
+  min-width: 0;
+  padding: 0;
   border: 0;
   background: none;
   color: white;
   text-align: left;
 }
 
-/* The person's cards: 5 per row, grey until collected */
+.person-row .person-avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 17px;
+}
+
+.person-row .person-name {
+  align-self: end;
+  font-size: 14px;
+}
+
+.person-row .person-count {
+  align-self: start;
+  font-size: 12px;
+}
+
+.person-row .person-bar {
+  height: 4px;
+  margin-top: 6px;
+}
+
+/* The person's cards: small, as many per row as fit, grey until collected */
 .person-cards {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(auto-fill, 42px);
+  align-content: center;
   gap: 6px;
-  margin-top: 10px;
 }
 
 .person-thumb {
@@ -2853,6 +2881,7 @@ input.size-slider {
 
 .person-empty {
   grid-column: 1 / -1;
+  align-self: center;
   margin: 0;
   font-size: 13px;
 }

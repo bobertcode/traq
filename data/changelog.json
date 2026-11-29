@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.036",
+    "date": "2026-11-29",
+    "changes": [
+      "Tomobako: card previews load right away after opening the app",
+      "Tomobako: compact person cards (picture, name and progress bar on the left, cards on the right)",
+      "Tomobako: sort people by order added, name or progress"
+    ]
+  },
+  {
     "version": "v0.00.035",
     "date": "2026-11-29",
     "changes": [

@@ -2958,11 +2958,44 @@ function renderCollection() {
 const peopleLabel = (count) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
 
 // ---------- Tomobako: people and their cards ----------
-// Each person is a card of their own: picture, name, progress (like a set)
-// and the cards meant for them, so everyone can be seen at one glance. Tap a
-// person's name to open their cards as a normal collection page.
+// Each person is a compact card: picture, name and a small progress bar on
+// the left, the cards meant for them on the right, so many people fit on one
+// screen. Tap the left side to open their cards as a normal collection page.
 
-const PERSON_PREVIEW_MAX = 10; // cards shown per person (2 rows of 5)
+const PERSON_PREVIEW_MAX = 8; // cards shown per person (about 2 rows)
+
+// Sorting the people (saved on this device, the same for every Tomobako)
+const PEOPLE_SORT_KEY = "peopleSortV1";
+const personProgress = (person) => {
+  const cards = Object.values(person.cards);
+  return cards.length ? cards.filter((card) => card.owned).length / cards.length : -1;
+};
+const PEOPLE_SORTS = {
+  added: { label: "Order added", compare: () => 0 },
+  nameAsc: { label: "Name A → Z", compare: (a, b) => collator.compare(a.name, b.name) },
+  nameDesc: { label: "Name Z → A", compare: (a, b) => collator.compare(b.name, a.name) },
+  most: { label: "Most collected (%)", compare: (a, b) => personProgress(b) - personProgress(a) },
+  least: {
+    label: "Least collected (%)",
+    // People without cards last here too
+    compare: (a, b) => (personProgress(a) < 0) - (personProgress(b) < 0) || personProgress(a) - personProgress(b),
+  },
+};
+let peopleSort = PEOPLE_SORTS[storageGet(PEOPLE_SORT_KEY)] ? storageGet(PEOPLE_SORT_KEY) : "added";
+
+$("peopleSort").addEventListener("click", () => {
+  openCardMenu($("peopleSort"), [
+    { heading: "Sort people by" },
+    ...Object.entries(PEOPLE_SORTS).map(([value, sort]) => ({
+      label: `${sort.label}${value === peopleSort ? " ✓" : ""}`,
+      action: () => {
+        peopleSort = value;
+        storageSet(PEOPLE_SORT_KEY, value);
+        renderTomodachi();
+      },
+    })),
+  ]);
+});
 
 let openTomodachiId = null;
 
@@ -2981,8 +3014,23 @@ function renderTomodachi() {
   $("tomodachiCount").textContent = collectedLabel(group);
   $("tomodachiCount").classList.toggle("complete", isBinderComplete(group));
 
-  const people = peopleOf(group);
+  // Ties keep the order they were added in
+  const added = peopleOf(group);
+  const people = [...added].sort(
+    (a, b) => PEOPLE_SORTS[peopleSort].compare(a, b) || added.indexOf(a) - added.indexOf(b),
+  );
   $("tomodachiInfo").textContent = people.length ? peopleLabel(people.length) : "";
+  $("peopleSort").classList.toggle("active", peopleSort !== "added");
+  $("peopleSort").hidden = people.length < 2;
+
+  // Right after opening the app the picture lists (Japanese cards, English
+  // cards TCGdex has no picture for) may not be loaded yet: draw again when they are
+  const picturesMissing = !jaImages || !enImages;
+  if (picturesMissing) {
+    Promise.all([loadJaImages(), loadEnImages()]).then(() => {
+      if (currentView === "tomodachi" && currentTomodachi() === group) renderTomodachi();
+    });
+  }
 
   const list = $("peopleList");
   list.replaceChildren(
@@ -2995,7 +3043,7 @@ function renderTomodachi() {
       box.className = "person-card";
       box.classList.toggle("complete", complete);
 
-      // Head: picture, name, progress. Tap = the person's own page
+      // Left: picture, name, progress. Tap = the person's own page
       const row = document.createElement("button");
       row.type = "button";
       row.className = "person-row";
@@ -3008,7 +3056,7 @@ function renderTomodachi() {
       count.className = "person-count";
       count.textContent = cards.length
         ? `${complete ? "★ " : ""}${owned.toLocaleString()} / ${cards.length.toLocaleString()}`
-        : "No cards yet";
+        : "0 cards";
 
       // Progress bar, gold when everything is collected (like a complete set)
       const bar = document.createElement("span");
@@ -3017,7 +3065,7 @@ function renderTomodachi() {
       fill.style.width = `${cards.length ? (owned / cards.length) * 100 : 0}%`;
       bar.appendChild(fill);
 
-      row.append(createPersonAvatar(person), name, count, bar);
+      row.append(createPersonAvatar(person), name, bar, count);
       row.addEventListener("click", () => openBinder(person));
 
       box.append(row, createPersonCards(person, cards));
@@ -3039,7 +3087,7 @@ function createPersonCards(person, cards) {
   if (!cards.length) {
     const empty = document.createElement("p");
     empty.className = "muted person-empty";
-    empty.textContent = "No cards yet. Add some from Home.";
+    empty.textContent = "No cards yet";
     grid.appendChild(empty);
     return grid;
   }

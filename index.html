@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.035" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.036" />
   </head>
 
   <body>
@@ -151,6 +151,11 @@
 
         <div class="list-toolbar">
           <span id="tomodachiInfo" class="toolbar-info muted"></span>
+          <button id="peopleSort" class="tool-button" type="button" aria-label="Sort people">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />
+            </svg>
+          </button>
           <button id="addPerson" class="pill-button" type="button">+ Add person</button>
         </div>
 
@@ -636,6 +641,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.035" defer></script>
+    <script src="./app.js?v=0.00.036" defer></script>
   </body>
 </html>
