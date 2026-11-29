@@ -792,8 +792,36 @@ async function fetchJson(url) {
 }
 
 // TCGdex gives a base URL; add the quality and extension to get an image
+// The picture of a card. TCGdex has pictures for only ~30% of Japanese
+// cards; for most of the others data/ja-images.json (made by
+// scripts/update-ja-images.mjs) knows the picture in TCGplayer's catalogue.
 function imageUrl(card, quality) {
-  return card.image ? `${card.image}/${quality}.webp` : "";
+  if (card.image) return `${card.image}/${quality}.webp`;
+
+  const productId =
+    card.lang === "ja" && jaImages?.[setIdOf(card)]?.[normalizeCardNumber(card.localId)];
+  return productId
+    ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_${quality === "high" ? "400w" : "200w"}.jpg`
+    : "";
+}
+
+// "006" -> "6" (how data/ja-images.json stores numbers)
+function normalizeCardNumber(localId) {
+  const value = String(localId || "").toLowerCase();
+  return /^\d+$/.test(value) ? String(Number(value)) : value;
+}
+
+let jaImages = null; // set id -> { card number -> TCGplayer product id }
+let jaImagesRequest = null;
+
+function loadJaImages() {
+  jaImagesRequest ||= fetch("./data/ja-images.json")
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}))
+    .then((data) => {
+      jaImages = data.cards || {};
+    });
+  return jaImagesRequest;
 }
 
 // ---------- Card element ----------
@@ -1186,6 +1214,7 @@ function loadSets(language) {
   setRequests[language] ||= Promise.all([
     fetchJson(`${CONFIG.apiBase}/${language}/sets`),
     loadSetDates(),
+    language === "ja" ? loadJaImages() : null, // extra pictures for Japanese cards
   ])
     .then(([list, dates]) => {
       setMaps[language] = new Map(
@@ -4347,7 +4376,7 @@ function formatAttack(attack) {
 function renderCardDetails(fullCard, indexCard) {
   cardDetails.replaceChildren();
 
-  const source = imageUrl(fullCard, "high");
+  const source = imageUrl({ ...fullCard, lang: indexCard.lang }, "high");
 
   if (/^https?:\/\//i.test(source)) {
     const image = document.createElement("img");
