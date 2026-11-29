@@ -3726,6 +3726,7 @@ function renderBinderCards() {
 
   binderCards.classList.remove("pages-mode");
   binderCards.replaceChildren(...renderBinderGrid(binder, bySet, stats));
+  requestAnimationFrame(layoutDividerLines);
 
   updateBinderInfo();
   if (selection.place === binder.id) refreshSelection();
@@ -3783,6 +3784,18 @@ function createSetDivider(card, stat) {
   return divider;
 }
 
+// Where each divider's text ends (last row), so its line starts right there
+// (the gradient of a complete set begins bright after the last word)
+function layoutDividerLines() {
+  binderCards.querySelectorAll(".set-divider-name").forEach((name) => {
+    const rows = name.firstElementChild?.getClientRects();
+    if (!rows?.length) return;
+    const end = rows[rows.length - 1].right - name.getBoundingClientRect().left;
+    name.style.setProperty("--line-start", `${Math.max(0, Math.round(end))}px`);
+  });
+}
+window.addEventListener("resize", () => requestAnimationFrame(layoutDividerLines));
+
 // After marking cards collected: update set progress without redrawing cards
 function refreshBinderStats() {
   const binder = currentBinder();
@@ -3795,6 +3808,7 @@ function refreshBinderStats() {
     const stat = stats.get(divider.dataset.set);
     if (stat) divider.replaceWith(createSetDivider(stat.card, stat));
   });
+  requestAnimationFrame(layoutDividerLines);
 
 }
 
@@ -5137,22 +5151,37 @@ $("settingsBack").addEventListener("click", () => showView("profile"));
 
 function fixBottomBars() {
   const visual = window.visualViewport;
-  if (!visual) return;
-  // How far the visible bottom is below the layout bottom. Only downwards:
-  // when the keyboard opens the visible area shrinks, and the bars should
-  // stay behind the keyboard, not jump above it.
-  const difference = Math.max(0, Math.round(visual.height + visual.offsetTop - window.innerHeight));
+
+  // 1. The visible area reaches further down than the layout (toolbar changes)
+  const visualGap = visual ? visual.height + visual.offsetTop - window.innerHeight : 0;
+
+  // 2. Home-screen app on an iPhone, opened from scratch: iOS sometimes
+  //    reports the window without the status bar area, so everything pinned
+  //    to the bottom sits too high. Such an app always fills the whole
+  //    screen, so the screen's own height tells the real bottom.
+  let screenGap = 0;
+  if (runsAsHomeScreenApp() && isApple()) {
+    const portrait = window.matchMedia("(orientation: portrait)").matches;
+    const screenHeight = portrait
+      ? Math.max(screen.width, screen.height)
+      : Math.min(screen.width, screen.height);
+    screenGap = screenHeight - window.innerHeight;
+  }
+
+  // Only downwards (the keyboard shrinks the visible area: bars stay behind
+  // it), and never more than a status bar's worth
+  const difference = Math.min(80, Math.max(0, Math.round(Math.max(visualGap, screenGap))));
   document.documentElement.style.setProperty("--viewport-fix", `${difference}px`);
 }
 
-["load", "pageshow", "resize", "orientationchange", "focus"].forEach((type) =>
-  window.addEventListener(type, () => requestAnimationFrame(fixBottomBars)),
+["load", "pageshow", "resize", "orientationchange", "focus", "scroll"].forEach((type) =>
+  window.addEventListener(type, () => requestAnimationFrame(fixBottomBars), { passive: true }),
 );
 document.addEventListener("visibilitychange", () => requestAnimationFrame(fixBottomBars));
 window.visualViewport?.addEventListener("resize", fixBottomBars);
 window.visualViewport?.addEventListener("scroll", fixBottomBars);
 // Once more shortly after start, when Safari has finished laying out
-[0, 250, 1000].forEach((delay) => setTimeout(fixBottomBars, delay));
+[0, 250, 1000, 2500].forEach((delay) => setTimeout(fixBottomBars, delay));
 
 // ---------- Start ----------
 

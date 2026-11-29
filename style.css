@@ -1,5 +1,5 @@
-/* Accent colour: Pokéball red (#ee1515), with lighter reds for text on dark
-   backgrounds (#f87171, #fca5a5) and a dark red for selected chips (#7f1d1d) */
+/* Accent colour: Pokéball red (#ef5350), with lighter reds for text on dark
+   backgrounds (#f87171, #fca5a5) and a dark red for selected chips (#6b2b2b) */
 * {
   box-sizing: border-box;
 }
@@ -190,7 +190,7 @@ main {
 }
 
 .tool-button.active {
-  border-color: #ee1515;
+  border-color: #ef5350;
   color: #fca5a5;
 }
 
@@ -203,7 +203,7 @@ main {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #ee1515;
+  background: #ef5350;
   color: white;
   font-size: 11px;
   font-weight: 700;
@@ -235,7 +235,7 @@ input::placeholder {
 }
 
 input:focus {
-  border-color: #ee1515;
+  border-color: #ef5350;
 }
 
 .status {
@@ -451,7 +451,7 @@ input:focus {
   padding: 11px 20px;
   border: 0;
   border-radius: 8px;
-  background: #ee1515;
+  background: #ef5350;
   color: white;
 }
 
@@ -663,7 +663,7 @@ dialog::backdrop {
 }
 
 .danger-button {
-  border-color: #7f1d1d;
+  border-color: #6b2b2b;
   background: #450a0a;
   color: #fecaca;
 }
@@ -751,7 +751,7 @@ dialog::backdrop {
 
 /* Coloured cover with the binder icon */
 .binder-cover {
-  --binder-color: #ee1515;
+  --binder-color: #ef5350;
   display: grid;
   place-items: center;
   width: 100%;
@@ -1138,7 +1138,7 @@ input.crop-zoom {
   background: none;
   -webkit-appearance: auto;
   appearance: auto;
-  accent-color: #ee1515;
+  accent-color: #ef5350;
 }
 
 /* ---------- Toast ---------- */
@@ -1258,8 +1258,8 @@ input.set-search {
 }
 
 .set-row[aria-pressed="true"] {
-  border-color: #ee1515;
-  background: #7f1d1d;
+  border-color: #ef5350;
+  background: #6b2b2b;
 }
 
 .set-date {
@@ -1304,8 +1304,8 @@ input.set-search {
 }
 
 .chip[aria-pressed="true"] {
-  border-color: #ee1515;
-  background: #7f1d1d;
+  border-color: #ef5350;
+  background: #6b2b2b;
   color: white;
 }
 
@@ -1385,13 +1385,13 @@ input.set-search {
 }
 
 .card.selected {
-  outline: 3px solid #ee1515;
+  outline: 3px solid #ef5350;
   outline-offset: -1px;
 }
 
 .card.selected .select-tick {
-  border-color: #ee1515;
-  background: #ee1515;
+  border-color: #ef5350;
+  background: #ef5350;
 }
 
 /* The tick mark */
@@ -1793,8 +1793,8 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
 }
 
 .set-stat[aria-pressed="true"] {
-  border-color: #ee1515;
-  background: #7f1d1d55;
+  border-color: #ef5350;
+  background: #6b2b2b55;
 }
 
 .set-stat-name {
@@ -2129,7 +2129,7 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
   margin: -18px 0 0 -40px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: #ee1515;
+  background: #ef5350;
   color: white;
   font-size: 14px;
   font-weight: 600;
@@ -2507,7 +2507,7 @@ button.binder-page-title:focus-visible {
   height: calc(var(--px-per-mm, 3.78) * 88px);
   border: 2px dashed #f87171;
   border-radius: calc(var(--px-per-mm, 3.78) * 3px);
-  background: rgb(238 21 21 / 8%);
+  background: rgb(239 83 80 / 8%);
   color: #fca5a5;
   font-size: 14px;
   font-weight: 600;
@@ -2522,7 +2522,7 @@ input.size-slider {
   background: none;
   -webkit-appearance: auto;
   appearance: auto;
-  accent-color: #ee1515;
+  accent-color: #ef5350;
 }
 
 /* ---------- Collections: − 2 + copies ---------- */
@@ -2694,10 +2694,13 @@ input.size-slider {
 .set-divider {
   align-items: flex-end;
   --line-color: #374151;
+  --line-fade: #374151; /* plain line */
 }
 
+/* Complete set: gold, fading out towards the date */
 .set-divider.complete {
   --line-color: #f59e0b;
+  --line-fade: transparent;
 }
 
 .set-divider-name {
@@ -2705,7 +2708,14 @@ input.size-slider {
   flex: 1 1 auto;
   min-width: 0;
   line-height: 1.3;
-  background: linear-gradient(var(--line-color), var(--line-color)) no-repeat;
+  /* --line-start: where the text ends on its last row (set by the app) */
+  background: linear-gradient(
+      90deg,
+      transparent var(--line-start, 0px),
+      var(--line-color) var(--line-start, 0px),
+      var(--line-fade) 100%
+    )
+    no-repeat;
   background-size: 100% 1px;
   background-position: 0 calc(100% - 0.65em); /* middle of the last row */
 }
@@ -2737,4 +2747,11 @@ input.size-slider {
 .set-divider-meta {
   line-height: 1.3;
   padding-left: 0;
+}
+
+/* Home before a search: a big logo */
+.home.idle .brand-logo {
+  width: 192px;
+  height: 192px;
+  border-radius: 44px;
 }
