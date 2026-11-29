@@ -4861,6 +4861,56 @@ $("sizeReset").addEventListener("click", () => {
 
 applyCardSize();
 
+// ---------- Always the newest version ----------
+// GitHub Pages lets phones keep index.html for 10 minutes, and an iPhone
+// home-screen app usually just resumes the page it had. So the old app.js /
+// style.css (named by their ?v= number in index.html) kept running after a
+// release. On start and whenever the app comes back to the screen, index.html
+// is checked with the server ("no-cache"): unchanged = a tiny "304 Not
+// Modified" answer (no download); changed = the new file, which also replaces
+// the cached copy. When its ?v= number differs from the running one, the page
+// reloads once.
+
+const RUNNING_VERSION = new URL(document.currentScript?.src || location.href).searchParams.get("v") || "";
+const UPDATE_TRY_KEY = "updateTriedV1"; // the version a reload was already tried for
+let updateCheck = null;
+
+// Not in the middle of something (a dialog, typing, a scan photo)
+const safeToReload = () =>
+  !document.querySelector("dialog[open]") &&
+  !document.activeElement?.matches?.("input, textarea") &&
+  !scan.photo;
+
+function checkForUpdate() {
+  if (!RUNNING_VERSION || updateCheck) return;
+
+  updateCheck = fetch(location.pathname, { cache: "no-cache" })
+    .then((response) => (response.ok ? response.text() : ""))
+    .then((html) => {
+      const latest = html.match(/app\.js\?v=([^"'&]+)/)?.[1];
+      if (!latest || latest === RUNNING_VERSION) {
+        sessionStorage.removeItem(UPDATE_TRY_KEY);
+        return;
+      }
+      // Once per new version, so a slow CDN can't cause a reload loop
+      if (sessionStorage.getItem(UPDATE_TRY_KEY) === latest) return;
+      if (!safeToReload()) return; // next time the app comes back
+      sessionStorage.setItem(UPDATE_TRY_KEY, latest);
+      location.reload();
+    })
+    .catch(() => {}) // offline: keep the version you have
+    .finally(() => {
+      updateCheck = null;
+    });
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkForUpdate();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) checkForUpdate(); // restored from the back/forward cache
+});
+
 // ---------- Version (latest commit on GitHub) ----------
 
 const VERSION_KEY = "appVersion";
@@ -5722,6 +5772,7 @@ window.visualViewport?.addEventListener("scroll", fixBottomBars);
 buildChoices();
 buildOauthButtons();
 showVersion();
+checkForUpdate();
 binders = loadLocalBinders();
 renderHeadAvatar();
 updateFilterBadges();

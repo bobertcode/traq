@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.031",
+    "date": "2026-11-29",
+    "changes": [
+      "The app loads a new version by itself when you open it or come back to it"
+    ]
+  },
+  {
     "version": "v0.00.030",
     "date": "2026-11-29",
     "changes": [
