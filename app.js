@@ -246,9 +246,10 @@ const inAnyBinder = (card) => binders.some((binder) => hasCard(binder, card));
 
 // Kinds: "collection" (a list you can filter and sort), "binder" (pages with
 // numbered pockets; every card stays where you put it) and "tomodachi" (a
-// group of people). Each person in a Tomodachi collection is a "person": a
-// collection of the cards meant for them, with group = the Tomodachi
-// collection's id and photo = a small square picture (data URL) or "".
+// Tomobako, 友箱 "friend box": a group of people). Each person in a Tomobako
+// is a "person": a collection of the cards meant for them, with group = the
+// Tomobako's id and photo = a small square picture (data URL) or "".
+// (The kind keeps its first name "tomodachi", so saved data stays valid.)
 const isSlotBinder = (binder) => binder?.kind === "binder";
 const isTomodachi = (binder) => binder?.kind === "tomodachi";
 const isPerson = (binder) => binder?.kind === "person";
@@ -2881,11 +2882,21 @@ const COLLECTION_SORTS = {
   nameDesc: { label: "Name Z → A", compare: (a, b) => collator.compare(b.name, a.name) },
   most: { label: "Most cards", compare: (a, b) => cardList(b).length - cardList(a).length },
   progress: { label: "Most collected (%)", compare: (a, b) => progress(b) - progress(a) },
-  collections: { label: "Collections first", compare: (a, b) => Number(isSlotBinder(a)) - Number(isSlotBinder(b)) },
-  binders: { label: "Binders first", compare: (a, b) => Number(isSlotBinder(b)) - Number(isSlotBinder(a)) },
+  type: { label: "Type (collection, binder, Tomobako)", compare: (a, b) => kindRank(a) - kindRank(b) },
 };
 
-let collectionSort = COLLECTION_SORTS[storageGet(COLLECTION_SORT_KEY)] ? storageGet(COLLECTION_SORT_KEY) : "oldest";
+// Collections, then binders, then Tomobako
+const KIND_RANKS = { collection: 0, binder: 1, tomodachi: 2 };
+function kindRank(binder) {
+  return KIND_RANKS[binder.kind || "collection"] ?? 0;
+}
+
+// "Collections first" / "Binders first" from before became "Type"
+let collectionSort = (() => {
+  const saved = storageGet(COLLECTION_SORT_KEY);
+  if (saved === "collections" || saved === "binders") return "type";
+  return COLLECTION_SORTS[saved] ? saved : "oldest";
+})();
 
 $("collectionSort").addEventListener("click", () => {
   openCardMenu($("collectionSort"), [
@@ -2931,7 +2942,7 @@ function renderCollection() {
       ? `Binder · ${LAYOUTS.find(([value]) => value === binder.layout)?.[1] || binder.layout} · ` +
         `${binder.pages.length} ${binder.pages.length === 1 ? "page" : "pages"}`
       : isTomodachi(binder)
-        ? `Tomodachi · ${peopleLabel(peopleOf(binder).length)}`
+        ? `Tomobako · ${peopleLabel(peopleOf(binder).length)}`
         : "Collection";
 
     tile.append(createCover(binder), name, kind, count);
@@ -2941,14 +2952,17 @@ function renderCollection() {
 
   collectionMessage.textContent = sorted.length
     ? ""
-    : "Nothing here yet. Make a collection (a list), a binder (pages with pockets) or a Tomodachi collection (cards for your friends).";
+    : "Nothing here yet. Make a collection (a list), a binder (pages with pockets) or a Tomobako (cards for your friends).";
 }
 
 const peopleLabel = (count) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
 
-// ---------- Tomodachi collection: a list of people ----------
-// Each person has the cards meant for them, with their own progress (like a
-// set). Tap a person to see their cards: that's a normal collection page.
+// ---------- Tomobako: people and their cards ----------
+// Each person is a card of their own: picture, name, progress (like a set)
+// and the cards meant for them, so everyone can be seen at one glance. Tap a
+// person's name to open their cards as a normal collection page.
+
+const PERSON_PREVIEW_MAX = 10; // cards shown per person (2 rows of 5)
 
 let openTomodachiId = null;
 
@@ -2977,10 +2991,14 @@ function renderTomodachi() {
       const owned = cards.filter((card) => card.owned).length;
       const complete = isBinderComplete(person);
 
+      const box = document.createElement("article");
+      box.className = "person-card";
+      box.classList.toggle("complete", complete);
+
+      // Head: picture, name, progress. Tap = the person's own page
       const row = document.createElement("button");
       row.type = "button";
       row.className = "person-row";
-      row.classList.toggle("complete", complete);
 
       const name = document.createElement("span");
       name.className = "person-name";
@@ -3001,13 +3019,71 @@ function renderTomodachi() {
 
       row.append(createPersonAvatar(person), name, count, bar);
       row.addEventListener("click", () => openBinder(person));
-      return row;
+
+      box.append(row, createPersonCards(person, cards));
+      return box;
     }),
   );
 
   $("tomodachiMessage").textContent = people.length
     ? ""
     : "No one here yet. Add a person, then give them cards from Home (Add to collection).";
+}
+
+// The cards meant for a person, small (grey = not collected yet). Tap one for
+// its details; "+3" opens the person's page with all of them.
+function createPersonCards(person, cards) {
+  const grid = document.createElement("div");
+  grid.className = "person-cards";
+
+  if (!cards.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted person-empty";
+    empty.textContent = "No cards yet. Add some from Home.";
+    grid.appendChild(empty);
+    return grid;
+  }
+
+  const more = cards.length - PERSON_PREVIEW_MAX;
+  const shown = more > 0 ? cards.slice(0, PERSON_PREVIEW_MAX - 1) : cards;
+
+  shown.forEach((card) => {
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "person-thumb";
+    tile.classList.toggle("missing", !card.owned);
+    tile.setAttribute("aria-label", `${card.name || "Card"}${card.owned ? ", collected" : ""}`);
+
+    const source = imageUrl(card, "low");
+    if (/^https?:\/\//i.test(source)) {
+      const image = document.createElement("img");
+      image.src = source;
+      image.alt = "";
+      image.loading = "lazy";
+      image.onerror = () => {
+        image.remove();
+        tile.textContent = card.name || "";
+      };
+      tile.appendChild(image);
+    } else {
+      tile.textContent = card.name || "";
+    }
+
+    tile.addEventListener("click", () => openCardDetails(card));
+    grid.appendChild(tile);
+  });
+
+  if (more > 0) {
+    const rest = document.createElement("button");
+    rest.type = "button";
+    rest.className = "person-thumb person-more";
+    rest.textContent = `+${(more + 1).toLocaleString()}`;
+    rest.setAttribute("aria-label", `All ${countLabel(cards.length)} of ${person.name}`);
+    rest.addEventListener("click", () => openBinder(person));
+    grid.appendChild(rest);
+  }
+
+  return grid;
 }
 
 // ---------- One binder ----------
@@ -4267,7 +4343,7 @@ function pickerHeading(binder, index, targets) {
   const group = binders.find((item) => item.id === binder.group);
   const heading = document.createElement("div");
   heading.className = "picker-heading";
-  heading.textContent = group ? `${group.name} · Tomodachi` : "Tomodachi";
+  heading.textContent = group ? `${group.name} · Tomobako` : "Tomobako";
   return heading;
 }
 
@@ -4451,7 +4527,7 @@ function refreshEditor() {
   $("layoutNote").hidden = !editor.binder;
 }
 
-const KIND_NAMES = { collection: "collection", binder: "binder", tomodachi: "Tomodachi collection" };
+const KIND_NAMES = { collection: "collection", binder: "binder", tomodachi: "Tomobako" };
 const DEFAULT_ICONS = { binder: "menu_book", tomodachi: "favorite" };
 
 // kind: "collection", "binder" or "tomodachi" (for a new one).
@@ -4535,7 +4611,7 @@ deleteBinderButton.addEventListener("click", async () => {
   }
 });
 
-// ---------- Person editor (Tomodachi collections) ----------
+// ---------- Person editor (Tomobako) ----------
 // A name and a picture. Without a picture the first letter of the name is
 // shown instead, on the person's own colour.
 
@@ -4543,7 +4619,7 @@ const personDialog = $("personDialog");
 const personNameInput = $("personName");
 
 const personEditor = {
-  group: null, // the Tomodachi collection
+  group: null, // the Tomobako
   person: null, // null = a new person
   photo: "",
   color: DEFAULT_COLORS[0],
@@ -4676,7 +4752,6 @@ function renderProfile() {
 }
 
 function renderSettings() {
-  renderVersionHistory();
   usernameForm.hidden = !user;
   $("passwordForm").hidden = !user;
   $("settingsMessage").hidden = Boolean(user);
@@ -5235,6 +5310,8 @@ async function setUser(newUser) {
 const scanVideo = $("scanVideo");
 const scan = {
   stream: null,
+  torch: false, // flashlight on
+  torchSupported: false, // the camera has a flashlight the browser can switch
   starting: null, // the camera request while it runs
   photoUrl: "", // the picture taken (object URL), shown instead of the camera
   photo: null, // its Blob, for what scanning will do later
@@ -5249,6 +5326,30 @@ function setScanState({ live = false, photo = false, message = "", fallback = fa
   $("scanShutter").hidden = photo || !live;
   $("scanRetake").hidden = !photo;
   $("scanFileButton").hidden = photo || !fallback;
+  $("scanUploadButton").hidden = photo;
+  $("scanTorch").hidden = !live || !scan.torchSupported;
+  $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
+}
+
+// Flashlight: only where the browser can switch it (most Android phones;
+// on iPhones Safari doesn't offer it to websites, so the button stays hidden)
+function detectTorch() {
+  const track = scan.stream?.getVideoTracks()[0];
+  scan.torchSupported = Boolean(track?.getCapabilities?.().torch);
+  if (scan.stream) setScanState({ live: true });
+}
+
+async function setTorch(on) {
+  const track = scan.stream?.getVideoTracks()[0];
+  if (!track) return;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: on }] });
+    scan.torch = on;
+  } catch (error) {
+    console.error("Flashlight:", error);
+    showToast("Could not switch the flashlight.");
+  }
+  setScanState({ live: true });
 }
 
 async function startScan() {
@@ -5283,6 +5384,9 @@ async function startScan() {
     scanVideo.srcObject = stream;
     await scanVideo.play().catch(() => {});
     setScanState({ live: true });
+    // Some phones tell about the flashlight only once the picture runs
+    detectTorch();
+    setTimeout(detectTorch, 600);
   } catch (error) {
     console.error("Camera:", error);
     const denied = error?.name === "NotAllowedError";
@@ -5298,8 +5402,9 @@ async function startScan() {
 }
 
 function stopCamera() {
-  scan.stream?.getTracks().forEach((track) => track.stop());
+  scan.stream?.getTracks().forEach((track) => track.stop()); // also turns the flashlight off
   scan.stream = null;
+  scan.torch = false;
   scanVideo.srcObject = null;
 }
 
@@ -5354,6 +5459,14 @@ $("scanRetake").addEventListener("click", () => {
   startScan();
 });
 $("scanFileButton").addEventListener("click", () => $("scanFile").click());
+$("scanTorch").addEventListener("click", () => setTorch(!scan.torch));
+// A picture you already have (photo library or files)
+$("scanUploadButton").addEventListener("click", () => $("scanUpload").click());
+$("scanUpload").addEventListener("change", () => {
+  const file = $("scanUpload").files?.[0];
+  $("scanUpload").value = "";
+  if (file) showScanPhoto(file);
+});
 $("scanFile").addEventListener("change", () => {
   const file = $("scanFile").files?.[0];
   $("scanFile").value = "";
@@ -5367,7 +5480,7 @@ document.addEventListener("visibilitychange", () => {
   else startScan();
 });
 
-// ---------- Version history (Settings) ----------
+// ---------- Version history (tap Version on the Profile page) ----------
 // data/changelog.json: [{ version, date, changes: [...] }], newest first.
 // scripts/release.ps1 adds each new version to it.
 
@@ -5426,6 +5539,13 @@ function renderVersionHistory() {
       changelogRequest = null; // try again next time
     });
 }
+
+$("openVersions").addEventListener("click", () => {
+  renderVersionHistory();
+  $("versionDialog").showModal();
+  $("versionList").scrollTop = 0;
+});
+$("versionClose").addEventListener("click", () => $("versionDialog").close());
 
 // ---------- Tabs / views ----------
 
@@ -5674,16 +5794,16 @@ $("detailAdd").addEventListener("click", () => {
   if (detailCard) openPicker(detailCard);
 });
 
-// + New: a collection (a list), a binder (pages with pockets) or a Tomodachi
-// collection (people, each with the cards meant for them)
+// + New: a collection (a list), a binder (pages with pockets) or a Tomobako
+// (people, each with the cards meant for them)
 $("newBinder").addEventListener("click", () => {
   openCardMenu($("newBinder"), [
     { label: "New collection", action: () => openBinderEditor(null, null, "collection") },
     { label: "New binder", action: () => openBinderEditor(null, null, "binder") },
-    { label: "New Tomodachi collection", action: () => openBinderEditor(null, null, "tomodachi") },
+    { label: "New Tomobako", action: () => openBinderEditor(null, null, "tomodachi") },
   ]);
 });
-// A person's cards go back to their Tomodachi collection
+// A person's cards go back to their Tomobako
 $("binderBack").addEventListener("click", () =>
   showView(isPerson(currentBinder()) && currentTomodachi() ? "tomodachi" : "collection"),
 );

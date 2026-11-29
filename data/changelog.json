@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.032",
+    "date": "2026-11-29",
+    "changes": [
+      "Tomodachi collections are now called Tomobako; each person is a card showing their cards at a glance",
+      "Collection page: sort by type (collection, binder, Tomobako)",
+      "Scan: upload a photo, flashlight button (where the phone allows it), no blue rings",
+      "Version history opens from Version on the Profile page"
+    ]
+  },
+  {
     "version": "v0.00.031",
     "date": "2026-11-29",
     "changes": [

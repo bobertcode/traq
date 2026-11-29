@@ -2760,17 +2760,25 @@ input.size-slider {
   border-radius: 29px;
 }
 
-/* ---------- Tomodachi collection: people underneath each other ---------- */
+/* ---------- Tomobako: each person a card with their cards ---------- */
 
 .people-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
   margin-top: 4px;
 }
 
 .people-list:empty {
   display: none;
+}
+
+/* One person: a card with their head row and the cards meant for them */
+.person-card {
+  padding: 10px;
+  border: 1px solid #374151;
+  border-radius: 16px;
+  background: #1f2937;
 }
 
 .person-row {
@@ -2782,12 +2790,58 @@ input.size-slider {
   align-items: center;
   gap: 6px 12px;
   width: 100%;
-  padding: 10px 14px 10px 10px;
-  border: 1px solid #374151;
-  border-radius: 14px;
-  background: #1f2937;
+  padding: 2px 4px 2px 0;
+  border: 0;
+  background: none;
   color: white;
   text-align: left;
+}
+
+/* The person's cards: 5 per row, grey until collected */
+.person-cards {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.person-thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 63 / 88;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5% / 3.6%;
+  background: #111827;
+  color: #9ca3af;
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.person-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person-thumb.missing img {
+  filter: grayscale(0.85) brightness(0.6);
+}
+
+.person-thumb.person-more {
+  border: 1px dashed #4b5563;
+  color: #e5e7eb;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.person-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
 }
 
 .person-row .person-avatar {
@@ -2826,16 +2880,16 @@ input.size-slider {
 }
 
 /* Everything collected: gold, like a complete set */
-.person-row.complete {
+.person-card.complete {
   border-color: rgb(251 191 36 / 45%);
 }
 
-.person-row.complete .person-count {
+.person-card.complete .person-count {
   color: #fbbf24;
   font-weight: 600;
 }
 
-.person-row.complete .person-bar span {
+.person-card.complete .person-bar span {
   background: linear-gradient(90deg, #f59e0b, #fde68a, #f59e0b);
 }
 
@@ -2981,7 +3035,7 @@ input.size-slider {
   align-items: center;
 }
 
-/* Round shutter button like a camera app */
+/* Round shutter button like a camera app: white ring, red inside */
 .scan-shutter {
   width: 72px;
   height: 72px;
@@ -2989,8 +3043,91 @@ input.size-slider {
   border: 4px solid white;
   border-radius: 999px;
   background: #ef5350;
-  box-shadow: inset 0 0 0 4px #111827;
   transition: transform 0.1s;
+}
+
+/* No focus rings (blue on iPhones) on the camera picture or its buttons */
+.scan-stage,
+.scan-stage video,
+.scan-frame,
+.scan-shutter,
+.scan-torch,
+.scan-side-button {
+  outline: none;
+}
+
+.scan-stage video {
+  pointer-events: none; /* can't be tapped, so never focused or given controls */
+}
+
+.scan-stage video::-webkit-media-controls {
+  display: none !important;
+}
+
+/* Upload (left of the shutter); the right side stays empty for balance */
+.scan-actions {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  justify-items: center;
+}
+
+.scan-actions > :not(.scan-side-button) {
+  grid-column: 2;
+}
+
+.scan-side-button {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: #d1d5db;
+  font-size: 12px;
+}
+
+.scan-side-button svg,
+.scan-torch svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Flashlight: round button on the camera picture, yellow when on */
+.scan-torch {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(17 24 39 / 70%);
+  color: white;
+}
+
+.scan-torch svg {
+  width: 22px;
+  height: 22px;
+}
+
+.scan-torch[aria-pressed="true"] {
+  background: #fbbf24;
+  color: #111827;
+}
+
+.scan-torch[aria-pressed="true"] svg {
+  fill: currentColor;
 }
 
 .scan-shutter:active {
@@ -3006,16 +3143,18 @@ input.size-slider {
 
 /* ---------- Version history (Settings) ---------- */
 
-.version-history summary {
-  margin: 0;
-  cursor: pointer;
-}
-
 .version-list {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  margin-top: 8px;
+  margin-top: 12px;
+}
+
+/* Profile: "Version  v0.00.031 >" */
+.menu-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .version-entry + .version-entry {
