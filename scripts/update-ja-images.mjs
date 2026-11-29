@@ -1,6 +1,8 @@
 // Builds data/ja-images.json: pictures for Japanese cards that TCGdex has no
 // picture for, taken from TCGplayer's catalogue (through tcgcsv.com, a free
 // daily copy of it). The app shows these when TCGdex has no picture.
+// It also saves the English name of every Japanese set ("アビスアイ" ->
+// "Abyss Eye"), shown next to the Japanese name and searchable.
 //
 //   node scripts/update-ja-images.mjs
 //
@@ -125,6 +127,20 @@ groups.forEach((group) => {
   groupsByCode.get(code).push(group.groupId);
 });
 
+// ---------- English names of the Japanese sets ----------
+
+const jaSets = await getJson(`${TCGDEX}/ja/sets`);
+const groupName = new Map(groups.map((group) => [group.groupId, group.name.replace(/^[^:]+:\s*/, "").trim()]));
+const setNames = {};
+jaSets.forEach((set) => {
+  const groupIds = GROUP_OVERRIDES[set.id] || groupsByCode.get(set.id.toLowerCase());
+  if (!groupIds) return;
+  // Two TCGplayer sets for one (e.g. two halves): "Spiral Force / Thunder Knuckle"
+  const names = [...new Set(groupIds.map((id) => groupName.get(id)).filter(Boolean))];
+  if (names.length) setNames[set.id] = names.join(" / ");
+});
+console.log(`English names for ${Object.keys(setNames).length} of ${jaSets.length} Japanese sets`);
+
 // ---------- Pokédex numbers (only for sets without card numbers) ----------
 
 let englishDex = null; // English card name -> Pokédex number
@@ -248,6 +264,7 @@ report.forEach(([set, count, total, note]) => console.log(`${set.padEnd(8)} ${St
 console.log(`Found pictures for ${found} of ${[...missingBySet.values()].flat().length} cards without one`);
 
 result.cards = Object.fromEntries(Object.entries(result.cards).sort(([a], [b]) => a.localeCompare(b)));
+result.setNames = Object.fromEntries(Object.entries(setNames).sort(([a], [b]) => a.localeCompare(b)));
 const file = join(root, "data", "ja-images.json");
 await mkdir(dirname(file), { recursive: true });
 await writeFile(file, JSON.stringify(result) + "\n");

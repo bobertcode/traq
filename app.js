@@ -801,7 +801,7 @@ function imageUrl(card, quality) {
   const productId =
     card.lang === "ja" && jaImages?.[setIdOf(card)]?.[normalizeCardNumber(card.localId)];
   return productId
-    ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_${quality === "high" ? "400w" : "200w"}.jpg`
+    ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_${quality === "high" ? "in_1000x1000" : "200w"}.jpg`
     : "";
 }
 
@@ -812,6 +812,7 @@ function normalizeCardNumber(localId) {
 }
 
 let jaImages = null; // set id -> { card number -> TCGplayer product id }
+let jaSetNames = {}; // Japanese set id -> English name ("M5" -> "Abyss Eye")
 let jaImagesRequest = null;
 
 function loadJaImages() {
@@ -820,6 +821,7 @@ function loadJaImages() {
     .catch(() => ({}))
     .then((data) => {
       jaImages = data.cards || {};
+      jaSetNames = data.setNames || {};
     });
   return jaImagesRequest;
 }
@@ -878,7 +880,7 @@ function createCard(card, { binder = null } = {}) {
   meta.className = "card-meta";
 
   const setLine = document.createElement("span");
-  setLine.textContent = setNameOf(card);
+  setLine.textContent = setLabelOf(card);
 
   const numberLine = document.createElement("span");
   const refreshNumberLine = () => {
@@ -1224,6 +1226,8 @@ function loadSets(language) {
             id: set.id,
             lang: language,
             name: set.name,
+            // Japanese sets: the English name too ("アビスアイ" + "Abyss Eye")
+            nameEn: language === "ja" ? jaSetNames[set.id] || "" : "",
             date: dates[language]?.[set.id] || "",
             // Code printed on cards: "MEW" (English), the set id for Japanese ("SV2a")
             abbr: dates.abbr?.[language]?.[set.id] || "",
@@ -1284,9 +1288,11 @@ const setInfoOf = (card) => setMaps[card.lang]?.get(setIdOf(card));
 //   "PAF"                      -> the whole set (number: null)
 //   "PAF 234", "paf234",
 //   "SV2a 006/165", "sv03.5-6" -> that set, that card number
+//   "Abyss Eye", "paldean fates 12" -> a set by its name (Japanese sets also
+//                              by their English name), maybe with a number
 // Codes are the official abbreviation (English: "MEW") or the set id
-// (Japanese: "SV2a"). Returns { sets: ["en/sv04.5"], number, code } or null
-// when the text isn't a set code (then it's searched as a name).
+// (Japanese: "SV2a"). Returns { sets: ["en/sv04.5"], number, code, byName }
+// or null when the text isn't a set (then it's searched as a card name).
 function parseSetNumber(text, langs = CONFIG.languages) {
   const raw = text.trim();
   if (!raw) return null;
@@ -1332,6 +1338,28 @@ function parseSetNumber(text, langs = CONFIG.languages) {
     if (result) return result;
   }
 
+  // The set's name (whole name, any case / punctuation), maybe with a number
+  const plain = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const byName = (name, number) => {
+    const wanted = plain(name);
+    if (wanted.length < 3) return null;
+    const sets = [];
+    langs.forEach((language) => {
+      setMaps[language]?.forEach((set) => {
+        if (plain(set.name) === wanted || (set.nameEn && plain(set.nameEn) === wanted)) {
+          sets.push(`${language}/${set.id}`);
+        }
+      });
+    });
+    return sets.length ? { sets, number, code: name, byName: true } : null;
+  };
+
+  const named = byName(raw, null);
+  if (named) return named;
+
+  const withNumber = raw.match(/^(.+?)\s+#?(\d+)(?:\s*\/\s*\d+)?$/);
+  if (withNumber) return byName(withNumber[1], withNumber[2]);
+
   return null;
 }
 
@@ -1357,6 +1385,13 @@ function setIdOf(card) {
   if (suffix && id.endsWith(suffix)) return id.slice(0, -suffix.length);
   return id.slice(0, id.lastIndexOf("-")) || id;
 }
+
+// "アビスアイ · Abyss Eye" for Japanese sets with an English name
+function setLabel(set) {
+  if (!set) return "";
+  return set.nameEn && set.nameEn !== set.name ? `${set.name} · ${set.nameEn}` : set.name;
+}
+const setLabelOf = (card) => setLabel(setInfoOf(card)) || setNameOf(card);
 
 const setNameOf = (card) =>
   card.setName || setMaps[card.lang]?.get(setIdOf(card))?.name || "";
@@ -1722,7 +1757,7 @@ function renderSetList() {
   const matches = all
     .filter((set) =>
       !search ||
-      `${set.name} ${set.id} ${set.date} ${set.lang}`.toLowerCase().includes(search),
+      `${set.name} ${set.nameEn || ""} ${set.abbr || ""} ${set.id} ${set.date} ${set.lang}`.toLowerCase().includes(search),
     )
     .sort((a, b) => {
       const selectedA = filters.sets.includes(`${a.lang}/${a.id}`);
@@ -1759,6 +1794,12 @@ function renderSetList() {
     const name = document.createElement("span");
     name.className = "set-name";
     name.textContent = set.name;
+    if (set.nameEn && set.nameEn !== set.name) {
+      const english = document.createElement("small");
+      english.className = "set-name-en";
+      english.textContent = set.nameEn;
+      name.appendChild(english);
+    }
 
     const language = document.createElement("span");
     language.className = "set-lang";
@@ -2012,7 +2053,7 @@ function showSetHint(element, setNumber, query, asName) {
   const names = setNumber.sets
     .map((value) => {
       const [language, ...rest] = value.split("/");
-      return setMaps[language]?.get(rest.join("/"))?.name || rest.join("/");
+      return setLabel(setMaps[language]?.get(rest.join("/"))) || rest.join("/");
     })
     .join(", ");
 
@@ -2022,7 +2063,8 @@ function showSetHint(element, setNumber, query, asName) {
   button.textContent = `Search "${query}" as a name`;
   button.addEventListener("click", asName);
 
-  element.replaceChildren(`Set ${names} (${setNumber.code.toUpperCase()}) · `, button);
+  const code = setNumber.byName ? "" : ` (${setNumber.code.toUpperCase()})`;
+  element.replaceChildren(`Set ${names}${code} · `, button);
   element.hidden = false;
 }
 
@@ -3157,7 +3199,7 @@ function renderSetStats(binder, stats) {
 
       const name = document.createElement("span");
       name.className = "set-stat-name";
-      name.textContent = setNameOf(stat.card) || setIdOf(stat.card);
+      name.textContent = setLabelOf(stat.card) || setIdOf(stat.card);
 
       const date = document.createElement("span");
       date.className = "set-stat-date";
@@ -3249,7 +3291,7 @@ function createSetDivider(card, stat) {
 
   const name = document.createElement("span");
   name.className = "set-divider-name";
-  name.textContent = setNameOf(card) || setIdOf(card);
+  name.textContent = setLabelOf(card) || setIdOf(card);
 
   const line = document.createElement("span");
   line.className = "set-divider-line";
@@ -4352,9 +4394,11 @@ async function openCardDetails(card, { canAdd = false } = {}) {
   cardDetails.textContent = "Loading card details...";
 
   try {
-    const fullCard = await fetchJson(
-      `${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`,
-    );
+    // Set names / extra Japanese pictures may not be loaded yet
+    const [fullCard] = await Promise.all([
+      fetchJson(`${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`),
+      loadSets(card.lang),
+    ]);
 
     renderCardDetails(fullCard, card);
   } catch (error) {
@@ -4394,7 +4438,7 @@ function renderCardDetails(fullCard, indexCard) {
   const official = fullCard.set?.cardCount?.official;
 
   const fields = [
-    ["Set", fullCard.set?.name],
+    ["Set", setLabel(setInfoOf(indexCard)) || fullCard.set?.name],
     [
       "Card number",
       fullCard.localId
