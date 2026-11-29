@@ -2677,3 +2677,10 @@ input.size-slider {
   justify-content: center;
   text-decoration: none;
 }
+
+/* Pinned to the bottom of what's actually visible (see fixBottomBars in app.js) */
+.tab-bar,
+.selection-bar,
+.toast {
+  translate: 0 var(--viewport-fix, 0px);
+}

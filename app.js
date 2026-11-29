@@ -5079,6 +5079,31 @@ $("profileBack").addEventListener("click", () => showView(lastMainView));
 $("openSettings").addEventListener("click", () => showView("settings"));
 $("settingsBack").addEventListener("click", () => showView("profile"));
 
+// ---------- Bottom bars stay at the bottom ----------
+// iPhones sometimes report the screen height before Safari's toolbars have
+// settled (right after opening the app), so the pill menu sat too high until
+// the first scroll. The visible area is measured again whenever it changes
+// and the bottom bars are moved by the difference (--viewport-fix).
+
+function fixBottomBars() {
+  const visual = window.visualViewport;
+  if (!visual) return;
+  // How far the visible bottom is below the layout bottom. Only downwards:
+  // when the keyboard opens the visible area shrinks, and the bars should
+  // stay behind the keyboard, not jump above it.
+  const difference = Math.max(0, Math.round(visual.height + visual.offsetTop - window.innerHeight));
+  document.documentElement.style.setProperty("--viewport-fix", `${difference}px`);
+}
+
+["load", "pageshow", "resize", "orientationchange", "focus"].forEach((type) =>
+  window.addEventListener(type, () => requestAnimationFrame(fixBottomBars)),
+);
+document.addEventListener("visibilitychange", () => requestAnimationFrame(fixBottomBars));
+window.visualViewport?.addEventListener("resize", fixBottomBars);
+window.visualViewport?.addEventListener("scroll", fixBottomBars);
+// Once more shortly after start, when Safari has finished laying out
+[0, 250, 1000].forEach((delay) => setTimeout(fixBottomBars, delay));
+
 // ---------- Start ----------
 
 buildChoices();
