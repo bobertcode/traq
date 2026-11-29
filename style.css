@@ -2658,3 +2658,22 @@ input.size-slider {
 .set-stat-name::before {
   align-self: center;
 }
+
+/* ---------- Cardmarket price and button ---------- */
+
+.card-price {
+  color: #86efac;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-price:empty {
+  display: none;
+}
+
+.cardmarket-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}

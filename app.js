@@ -885,6 +885,127 @@ function loadJaImages() {
   return jaImagesRequest;
 }
 
+// ---------- Cardmarket price ----------
+// The price shown is Cardmarket's "From" price (the cheapest listing) from
+// Cardmarket's daily price guide, which TCGdex includes in a card's details.
+// Fetched only for cards that are on screen, a few at a time, and kept for
+// the day. Reverse holo copies use the reverse holo price.
+
+const PRICES_KEY = "pricesV1";
+const today = () => new Date().toISOString().slice(0, 10);
+
+// key -> { low, lowHolo, product } | null (no price)
+const priceCache = new Map();
+(() => {
+  try {
+    const saved = JSON.parse(storageGet(PRICES_KEY) || "null");
+    if (saved?.date === today()) {
+      Object.entries(saved.prices || {}).forEach(([key, value]) => priceCache.set(key, value));
+    }
+  } catch {
+    // start empty
+  }
+})();
+
+let priceSaveTimer = null;
+function savePrices() {
+  clearTimeout(priceSaveTimer);
+  priceSaveTimer = setTimeout(() => {
+    const prices = Object.fromEntries([...priceCache].filter(([, value]) => value !== undefined));
+    storageSet(PRICES_KEY, JSON.stringify({ date: today(), prices }));
+  }, 500);
+}
+
+const priceFormat = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" });
+
+// Price of this copy (reverse holo price if that's the version you have)
+function priceOf(card, record = card) {
+  const price = priceCache.get(cardKey(card));
+  if (!price) return null;
+  const value = variantOf(record) === "reverse" && price.lowHolo ? price.lowHolo : price.low;
+  return value > 0 ? value : null;
+}
+
+const priceLabel = (value) => (value ? priceFormat.format(value) : "");
+
+// Reads the price from a card's TCGdex details (also used by the details window)
+function rememberPrice(card, fullCard) {
+  const market = fullCard?.pricing?.cardmarket;
+  priceCache.set(
+    cardKey(card),
+    market ? { low: market.low, lowHolo: market["low-holo"], product: market.idProduct } : null,
+  );
+  savePrices();
+}
+
+const priceQueue = [];
+const priceWaiting = new Map(); // key -> [callbacks]
+let priceLoading = 0;
+
+// Calls done() once the price of this card is known (or known to be missing)
+function loadPrice(card, done) {
+  const key = cardKey(card);
+  if (priceCache.has(key)) return done();
+  if (card.extra || !card.id) return done(); // promos only TCGplayer has
+
+  if (priceWaiting.has(key)) {
+    priceWaiting.get(key).push(done);
+    return;
+  }
+  priceWaiting.set(key, [done]);
+  priceQueue.push(card);
+  pumpPrices();
+}
+
+function pumpPrices() {
+  while (priceLoading < 6 && priceQueue.length) {
+    const card = priceQueue.shift();
+    const key = cardKey(card);
+    priceLoading += 1;
+    fetchJson(`${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`)
+      .then((full) => rememberPrice(card, full))
+      .catch(() => priceCache.set(key, null))
+      .finally(() => {
+        priceLoading -= 1;
+        (priceWaiting.get(key) || []).forEach((done) => done());
+        priceWaiting.delete(key);
+        pumpPrices();
+      });
+  }
+}
+
+// Only cards that come on screen ask for their price
+const priceObserver =
+  "IntersectionObserver" in window
+    ? new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            priceObserver.unobserve(entry.target);
+            entry.target.loadPrice?.();
+          });
+        },
+        { rootMargin: "200px" },
+      )
+    : null;
+
+// ---------- Cardmarket link ----------
+// Opens Cardmarket's search for the card (its English name: Cardmarket names
+// Japanese cards in English too), with sellers from Germany and the card's
+// language. Cardmarket's codes (from their API): country 7 = Germany;
+// languages 1 English, 3 German, 6 Simplified Chinese, 7 Japanese,
+// 11 Traditional Chinese. Indonesian has no code there, so no language filter.
+
+const CARDMARKET_LANGUAGES = { en: 1, de: 3, "zh-cn": 6, ja: 7, "zh-tw": 11 };
+
+function cardmarketUrl(card) {
+  const name = englishNameOf(card) || card.name || "";
+  const params = new URLSearchParams({ searchString: name, sellerCountry: "7" });
+  const language = CARDMARKET_LANGUAGES[card.lang];
+  if (language) params.set("language", String(language));
+  return `https://www.cardmarket.com/en/Pokemon/Products/Search?${params}`;
+}
+
 // ---------- Card element ----------
 
 // binder: when set, the card is shown inside that binder (button = Remove)
@@ -960,9 +1081,25 @@ function createCard(card, { binder = null } = {}) {
     numberLine.textContent = [numberLabel(card), versions].filter(Boolean).join(" · ");
   };
   refreshNumberLine();
-  element.refreshNumberLine = refreshNumberLine;
 
-  meta.append(setLine, numberLine);
+  // Cardmarket "From" price, once the card is on screen
+  const priceLine = document.createElement("span");
+  priceLine.className = "card-price";
+  const refreshPrice = () => {
+    const record = binder?.cards[cardKey(card)] || card;
+    priceLine.textContent = priceLabel(priceOf(card, record));
+  };
+  refreshPrice();
+  element.loadPrice = () => loadPrice(card, refreshPrice);
+  if (priceObserver) priceObserver.observe(element);
+  else element.loadPrice();
+
+  element.refreshNumberLine = () => {
+    refreshNumberLine();
+    refreshPrice(); // the version can change the price (reverse holo)
+  };
+
+  meta.append(setLine, numberLine, priceLine);
 
   const actions = document.createElement("div");
   actions.className = "card-actions";
@@ -1061,7 +1198,7 @@ function createCard(card, { binder = null } = {}) {
                     () => updateCardRecord(binder, key, { variant }),
                     "Could not save. Try again.",
                   );
-                  if (ok) refreshNumberLine();
+                  if (ok) element.refreshNumberLine();
                 },
               })),
               { heading: "" },
@@ -4734,6 +4871,7 @@ let detailCard = null;
 async function openCardDetails(card, { canAdd = false } = {}) {
   detailCard = card;
   $("detailAdd").hidden = !canAdd;
+  $("detailCardmarket").href = cardmarketUrl(card); // German sellers, the card's language
   cardDialog.showModal();
   cardDetails.textContent = "Loading card details...";
 
@@ -4749,6 +4887,7 @@ async function openCardDetails(card, { canAdd = false } = {}) {
       fetchJson(`${CONFIG.apiBase}/${card.lang}/cards/${encodeURIComponent(card.id)}`),
       loadSets(card.lang),
     ]);
+    rememberPrice(card, fullCard);
 
     renderCardDetails(fullCard, card);
   } catch (error) {
@@ -4797,6 +4936,7 @@ function renderCardDetails(fullCard, indexCard) {
   const official = fullCard.set?.cardCount?.official;
 
   const fields = [
+    ["Price (Cardmarket)", priceLabel(priceOf(indexCard))],
     ["Language", LANGUAGE_NAMES[indexCard.lang] || indexCard.lang?.toUpperCase()],
     ["Set", setLabel(setInfoOf(indexCard)) || fullCard.set?.name],
     [

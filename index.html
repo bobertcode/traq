@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.023" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.024" />
   </head>
 
   <body>
@@ -354,6 +354,8 @@
       <div id="cardDetails"></div>
       <div class="detail-actions">
         <button id="detailAdd" class="secondary-button" type="button" hidden>Add to collection</button>
+        <!-- Opens Cardmarket in a new tab: sellers from Germany, the card's language -->
+        <a id="detailCardmarket" class="secondary-button cardmarket-button" href="https://www.cardmarket.com/" target="_blank" rel="noopener noreferrer">Cardmarket ↗</a>
         <button id="closeDialog" class="primary-button">Close</button>
       </div>
     </dialog>
@@ -501,6 +503,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.023" defer></script>
+    <script src="./app.js?v=0.00.024" defer></script>
   </body>
 </html>
