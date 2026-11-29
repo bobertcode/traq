@@ -2639,3 +2639,22 @@ input.size-slider {
   color: #9ca3af;
   font-size: 15px;
 }
+
+/* Long set names in dividers (and set stats) wrap onto 2 lines, not cut off */
+.set-divider-name,
+.set-stat-name {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.set-divider-name {
+  flex: 0 1 auto;
+}
+
+.set-divider-name::before,
+.set-stat-name::before {
+  align-self: center;
+}

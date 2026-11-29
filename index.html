@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.022" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.023" />
   </head>
 
   <body>
@@ -353,7 +353,7 @@
     <dialog id="cardDialog">
       <div id="cardDetails"></div>
       <div class="detail-actions">
-        <button id="detailAdd" class="secondary-button" type="button" hidden>Add to binder</button>
+        <button id="detailAdd" class="secondary-button" type="button" hidden>Add to collection</button>
         <button id="closeDialog" class="primary-button">Close</button>
       </div>
     </dialog>
@@ -399,12 +399,12 @@
       </div>
     </dialog>
 
-    <!-- Shown while selecting cards (search: add to binder; binder: collect / remove) -->
+    <!-- Shown while selecting cards (search: add to a collection; collection: collect / remove) -->
     <div id="selectionBar" class="selection-bar" hidden>
       <button id="selectionCancel" class="selection-close" type="button" aria-label="Stop selecting">×</button>
       <span id="selectionCount" class="selection-count">Tap cards to select</span>
       <button id="selectionAll" class="pill-button" type="button">Select all</button>
-      <button id="selectionAdd" class="primary-button" type="button" disabled>Add to binder</button>
+      <button id="selectionAdd" class="primary-button" type="button" disabled>Add to collection</button>
       <button id="selectionMore" class="pill-button selection-more" type="button" aria-label="More" disabled>⋯</button>
       <button id="selectionRemove" class="danger-button" type="button" disabled>Remove</button>
     </div>
@@ -438,7 +438,7 @@
 
     <!-- Pick which binders a card goes in -->
     <dialog id="pickerDialog" class="small-dialog">
-      <h2 id="pickerTitle" class="dialog-title">Add to binder</h2>
+      <h2 id="pickerTitle" class="dialog-title">Add to collection</h2>
       <p id="pickerCardName" class="muted"></p>
       <div id="pickerList" class="picker-list"></div>
       <div class="detail-actions">
@@ -501,6 +501,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.022" defer></script>
+    <script src="./app.js?v=0.00.023" defer></script>
   </body>
 </html>

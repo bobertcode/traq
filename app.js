@@ -581,7 +581,7 @@ async function deletePage(binder, pageIndex) {
   await saveBinderPages(binder, pages);
 }
 
-// From Home ("Add to binder"): the next empty pockets, adding pages if needed
+// Into the next empty pockets, adding pages if needed
 async function placeInEmptyPockets(binder, cards) {
   const pages = copyPages(binder);
   const size = pocketsPerPage(binder);
@@ -836,7 +836,9 @@ function imageUrl(card, quality) {
 
   const productId =
     card.tp || // extra promo cards (see jaCardsByEnglishName)
-    (card.lang === "ja" && jaImages?.[setIdOf(card)]?.[normalizeCardNumber(card.localId)]);
+    (card.lang === "ja" && jaImages?.[setIdOf(card)]?.[normalizeCardNumber(card.localId)]) ||
+    // English cards TCGdex has no picture for (Trainer Gallery etc.)
+    (card.lang === "en" && enImages?.[setIdOf(card)]?.[normalizeEnNumber(card.localId)]);
   return productId
     ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_${quality === "high" ? "in_1000x1000" : "200w"}.jpg`
     : "";
@@ -846,6 +848,26 @@ function imageUrl(card, quality) {
 function normalizeCardNumber(localId) {
   const value = String(localId || "").toLowerCase();
   return /^\d+$/.test(value) ? String(Number(value)) : value;
+}
+
+// "TG01" -> "tg1", "025" -> "25" (how data/en-images.json stores numbers)
+function normalizeEnNumber(localId) {
+  const value = String(localId || "").toLowerCase();
+  const match = /^([a-z]*)0*(\d+)([a-z]*)$/.exec(value);
+  return match ? `${match[1]}${match[2]}${match[3]}` : value;
+}
+
+let enImages = null; // English set id -> { card number -> TCGplayer product id }
+let enImagesRequest = null;
+
+function loadEnImages() {
+  enImagesRequest ||= fetch("./data/en-images.json")
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}))
+    .then((data) => {
+      enImages = data.cards || {};
+    });
+  return enImagesRequest;
 }
 
 let jaImages = null; // set id -> { card number -> TCGplayer product id }
@@ -1290,6 +1312,7 @@ function loadSets(language) {
     fetchJson(`${CONFIG.apiBase}/${language}/sets`),
     loadSetDates(),
     ASIAN_LANGUAGES.has(language) ? loadJaImages() : null, // extra pictures + English set names
+    language === "en" ? loadEnImages() : null, // extra pictures for English cards
   ])
     .then(([list, dates]) => {
       setMaps[language] = new Map(
@@ -3705,7 +3728,7 @@ applyLayout();
 
 // ---------- Selecting several cards ----------
 // Hold a card (search) or tap the Select button; tap cards to tick them.
-// Search: "Add to binder" puts them all in one binder.
+// Search: "Add to collection" puts them all in one collection.
 // Binder: ⋯ marks them collected / not collected, "Remove" takes them out.
 
 const selection = { place: null, cards: new Map() }; // place: "search" / binder id
@@ -3728,7 +3751,7 @@ function setSelecting(place) {
   $("searchSelect").classList.toggle("active", place === "search");
   $("binderSelect").classList.toggle("active", Boolean(place) && place !== "search");
 
-  // Search: Add to binder. Binder: ⋯ (collected) and Remove.
+  // Search: Add to collection. Collection: ⋯ (collected) and Remove.
   $("selectionAdd").hidden = place !== "search";
   $("selectionMore").hidden = !place || place === "search";
   $("selectionRemove").hidden = !place || place === "search";
@@ -3835,7 +3858,7 @@ function openPicker(cardOrCards) {
 
   $("pickerTitle").textContent = many
     ? `Add ${countLabel(cardOrCards.length)} to…`
-    : "Add to binder";
+    : "Add to collection";
   $("pickerCardName").textContent = many ? "Choose a binder." : cardOrCards.name || "";
   $("pickerDone").textContent = many ? "Cancel" : "Done";
 
@@ -3866,21 +3889,26 @@ async function addSelectionTo(binder) {
   setSelecting(null);
 }
 
+// Search adds cards to collections only. Binders are filled from their own
+// page (tap an empty pocket), so they aren't offered here.
+const pickerTargets = () => binders.filter((binder) => !isSlotBinder(binder));
+
 function renderPicker() {
   pickerList.replaceChildren();
+  const targets = pickerTargets();
 
-  if (!binders.length) {
+  if (!targets.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
     empty.textContent = pickerCards
-      ? "No binders yet. Make one to put these cards in."
-      : "No binders yet. Make one to put this card in.";
+      ? "No collections yet. Make one to put these cards in."
+      : "No collections yet. Make one to put this card in.";
     pickerList.appendChild(empty);
     return;
   }
 
   if (pickerCards) {
-    binders.forEach((binder) => {
+    targets.forEach((binder) => {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "picker-item";
@@ -3905,7 +3933,7 @@ function renderPicker() {
 
   const key = cardKey(pickerCard);
 
-  binders.forEach((binder) => {
+  targets.forEach((binder) => {
     const inBinder = hasCard(binder, pickerCard);
     const slots = isSlotBinder(binder);
 
@@ -4699,7 +4727,7 @@ function showView(name) {
 
 // ---------- Card details ----------
 
-// Search results get an "Add to binder" button in the details too (handy
+// Search results get an "Add to collection" button in the details too (handy
 // with 4 or 5 per row, or Card only, where the card has no buttons)
 let detailCard = null;
 
