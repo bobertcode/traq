@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.037",
+    "date": "2026-11-29",
+    "changes": [
+      "Tomobako: bigger pictures; tapping anywhere on a person opens their cards (previews no longer open card details)",
+      "Pill menu: Scan, Home, Collection, Profile (mirrored in left-handed mode)"
+    ]
+  },
+  {
     "version": "v0.00.036",
     "date": "2026-11-29",
     "changes": [

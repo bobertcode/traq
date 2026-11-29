@@ -3039,13 +3039,16 @@ function renderTomodachi() {
       const owned = cards.filter((card) => card.owned).length;
       const complete = isBinderComplete(person);
 
-      const box = document.createElement("article");
+      // The whole card is one button: tap anywhere = the person's own page
+      const box = document.createElement("button");
+      box.type = "button";
       box.className = "person-card";
       box.classList.toggle("complete", complete);
+      box.setAttribute("aria-label", `${person.name}: ${count0(cards, owned)}`);
+      box.addEventListener("click", () => openBinder(person));
 
-      // Left: picture, name, progress. Tap = the person's own page
-      const row = document.createElement("button");
-      row.type = "button";
+      // Left: picture, name, progress
+      const row = document.createElement("div");
       row.className = "person-row";
 
       const name = document.createElement("span");
@@ -3066,7 +3069,6 @@ function renderTomodachi() {
       bar.appendChild(fill);
 
       row.append(createPersonAvatar(person), name, bar, count);
-      row.addEventListener("click", () => openBinder(person));
 
       box.append(row, createPersonCards(person, cards));
       return box;
@@ -3078,8 +3080,12 @@ function renderTomodachi() {
     : "No one here yet. Add a person, then give them cards from Home (Add to collection).";
 }
 
-// The cards meant for a person, small (grey = not collected yet). Tap one for
-// its details; "+3" opens the person's page with all of them.
+// "2 of 5 collected" for screen readers
+const count0 = (cards, owned) =>
+  cards.length ? `${owned} of ${cards.length} collected` : "no cards yet";
+
+// The cards meant for a person, small (grey = not collected yet), only to
+// show them: tapping anywhere on the person's card opens their page.
 function createPersonCards(person, cards) {
   const grid = document.createElement("div");
   grid.className = "person-cards";
@@ -3096,11 +3102,9 @@ function createPersonCards(person, cards) {
   const shown = more > 0 ? cards.slice(0, PERSON_PREVIEW_MAX - 1) : cards;
 
   shown.forEach((card) => {
-    const tile = document.createElement("button");
-    tile.type = "button";
+    const tile = document.createElement("span");
     tile.className = "person-thumb";
     tile.classList.toggle("missing", !card.owned);
-    tile.setAttribute("aria-label", `${card.name || "Card"}${card.owned ? ", collected" : ""}`);
 
     const source = imageUrl(card, "low");
     if (/^https?:\/\//i.test(source)) {
@@ -3117,17 +3121,13 @@ function createPersonCards(person, cards) {
       tile.textContent = card.name || "";
     }
 
-    tile.addEventListener("click", () => openCardDetails(card));
     grid.appendChild(tile);
   });
 
   if (more > 0) {
-    const rest = document.createElement("button");
-    rest.type = "button";
+    const rest = document.createElement("span");
     rest.className = "person-thumb person-more";
     rest.textContent = `+${(more + 1).toLocaleString()}`;
-    rest.setAttribute("aria-label", `All ${countLabel(cards.length)} of ${person.name}`);
-    rest.addEventListener("click", () => openBinder(person));
     grid.appendChild(rest);
   }
 
@@ -5562,14 +5562,32 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- Left- or right-handed (Settings) ----------
-// Where the side buttons go (Scan: flashlight and upload next to the shutter),
-// so they're under your thumb. Saved on this device.
+// Where things go so they're under your thumb: the side buttons on Scan
+// (flashlight, upload) and the order of the pill menu. Saved on this device.
+//   Right-handed pill menu: Scan · Home · Collection · Profile
+//   Left-handed: the same, mirrored
+
+const TAB_ORDER = ["scan", "home", "collection", "profile"];
+
+function orderTabs() {
+  const order = hand === "left" ? [...TAB_ORDER].reverse() : TAB_ORDER;
+  order.forEach((name) => tabBar.appendChild(tabBar.querySelector(`.tab[data-view="${name}"]`)));
+  moveTabHighlight();
+}
+
+// The highlight capsule slides to the active tab's position
+function moveTabHighlight() {
+  const active = tabBar.querySelector(`.tab[data-view="${tabBar.dataset.active}"]`);
+  const index = active ? [...tabBar.querySelectorAll(".tab")].indexOf(active) : 0;
+  tabBar.style.setProperty("--tab-index", String(Math.max(0, index)));
+}
 
 const HAND_KEY = "handV1";
 let hand = storageGet(HAND_KEY) === "left" ? "left" : "right";
 
 function applyHand() {
   document.body.classList.toggle("left-handed", hand === "left");
+  orderTabs();
   $("handChoices").replaceChildren(
     ...[
       ["right", "Right-handed"],
@@ -5692,7 +5710,8 @@ function showView(name) {
   });
 
   const tabName = tabOfView[name];
-  tabBar.dataset.active = tabName; // slides the highlight under the active tab
+  tabBar.dataset.active = tabName;
+  moveTabHighlight(); // slides the highlight under the active tab
 
   tabs.forEach((tab) => {
     const active = tab.dataset.view === tabName;

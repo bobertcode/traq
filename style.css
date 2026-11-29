@@ -525,16 +525,10 @@ input:focus {
     opacity 0.2s;
 }
 
-.tab-bar[data-active="collection"]::before {
-  transform: translateX(calc(100% + 4px));
-}
-
-.tab-bar[data-active="scan"]::before {
-  transform: translateX(calc(200% + 8px));
-}
-
-.tab-bar[data-active="profile"]::before {
-  transform: translateX(calc(300% + 12px));
+/* --tab-index (set by app.js) = position of the active tab, so the order of
+   the tabs can follow the hand setting */
+.tab-bar::before {
+  transform: translateX(calc(var(--tab-index, 0) * (100% + 4px)));
 }
 
 .tab {
@@ -2790,13 +2784,16 @@ input.size-slider {
    left, their cards on the right. Compact, so many people fit on a screen */
 .person-card {
   display: grid;
-  grid-template-columns: 132px 1fr;
+  grid-template-columns: 144px 1fr;
   align-items: center;
   gap: 12px;
-  padding: 10px;
+  width: 100%;
+  padding: 12px;
   border: 1px solid #374151;
   border-radius: 16px;
   background: #1f2937;
+  color: white;
+  text-align: left;
 }
 
 .person-row {
@@ -2818,9 +2815,9 @@ input.size-slider {
 }
 
 .person-row .person-avatar {
-  width: 38px;
-  height: 38px;
-  font-size: 17px;
+  width: 54px;
+  height: 54px;
+  font-size: 23px;
 }
 
 .person-row .person-name {

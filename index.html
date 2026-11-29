@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.036" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.037" />
   </head>
 
   <body>
@@ -359,7 +359,8 @@
         <div class="panel">
           <div class="panel-title">Hand</div>
           <p class="muted panel-note">
-            Puts buttons like the flashlight and upload on Scan on the side of your thumb.
+            Puts the menu at the bottom and buttons like the flashlight and upload on Scan in
+            the order that's easiest for your thumb (left-handed mirrors it).
           </p>
           <div id="handChoices" class="chips"></div>
         </div>
@@ -418,6 +419,14 @@
     </main>
 
     <nav class="tab-bar" data-active="home" aria-label="Main">
+      <button class="tab" type="button" data-view="scan">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+          <rect x="9" y="7" width="6" height="10" rx="1.2" />
+        </svg>
+        <span>Scan</span>
+      </button>
+
       <button class="tab active" type="button" data-view="home" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 11.5 12 4l9 7.5" />
@@ -432,14 +441,6 @@
           <path d="M8 3h11a2 2 0 0 1 2 2v12" />
         </svg>
         <span>Collection</span>
-      </button>
-
-      <button class="tab" type="button" data-view="scan">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
-          <rect x="9" y="7" width="6" height="10" rx="1.2" />
-        </svg>
-        <span>Scan</span>
       </button>
 
       <button class="tab" type="button" data-view="profile">
@@ -641,6 +642,6 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.036" defer></script>
+    <script src="./app.js?v=0.00.037" defer></script>
   </body>
 </html>
