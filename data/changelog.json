@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.044",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan straightens the card before measuring: finds it in the photo, turns and un-tilts it, crops it evenly (also cards photographed sideways or off-centre)",
+      "Report lines: inner edges green, all lines much finer",
+      "Report: Turn 180 degrees button for a card that ended up upside down"
+    ]
+  },
+  {
     "version": "v0.00.043",
     "date": "2026-11-29",
     "changes": [

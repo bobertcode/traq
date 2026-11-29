@@ -442,9 +442,224 @@ function keepLineOrder(lines) {
   });
 }
 
+// ---------- Straightening the card ----------
+// Photos are rarely perfectly straight. Along ~30 lines across the photo the
+// card's outer edge is found on each side (background -> card), a straight
+// line is fitted through each side's points (stray points left out), and
+// where the 4 lines cross are the card's corners (rounded corners don't
+// matter). A perspective transform then maps those corners onto an upright
+// 63 x 88 card with an even margin: rotation and a slightly tilted phone are
+// both corrected. When the card can't be found for sure, nothing is changed.
+
+const STRAIGHT_LINES = 29; // lines across the photo per direction
+const STRAIGHT_MARGIN = 0.05; // margin around the straightened card (share of its width)
+const STRAIGHT_CARD_HEIGHT = 1400; // px of the straightened card
+
+// The outermost lasting edge (background -> card) along one line, or null
+function findOuterEdge(edges, zone) {
+  const n = edges.step.length;
+  const candidates = edgeCandidates(edges, 0, Math.min(n, Math.round(n * zone)));
+  if (!candidates.length) return null;
+  const strongest = Math.max(...candidates.map((edge) => edge.strength));
+  const persist = Math.max(6, n * 0.03);
+  for (const edge of candidates) {
+    if (edge.strength < strongest * 0.3) continue;
+    const before = meanColour(edges.profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
+    const after = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + STEP_GAP + persist);
+    const difference = colourDistance(before, after);
+    if (difference > 30 && difference > 0.55 * edge.strength) return edge.at;
+  }
+  return null;
+}
+
+// Straight line through points, robust: fit, leave out the worst, fit again.
+// Points are [t, value]; the line is value = slope * t + offset.
+function fitLine(points) {
+  let use = points;
+  let line = null;
+  for (let round = 0; round < 4 && use.length >= 6; round++) {
+    const n = use.length;
+    const mt = use.reduce((sum, [t]) => sum + t, 0) / n;
+    const mv = use.reduce((sum, [, v]) => sum + v, 0) / n;
+    let stt = 0;
+    let stv = 0;
+    use.forEach(([t, v]) => {
+      stt += (t - mt) ** 2;
+      stv += (t - mt) * (v - mv);
+    });
+    const slope = stt ? stv / stt : 0;
+    line = { slope, offset: mv - slope * mt };
+    const residuals = points.map(([t, v]) => Math.abs(v - (line.slope * t + line.offset)));
+    const typical = median(residuals.slice()) || 0.5;
+    const keep = points.filter((_, i) => residuals[i] <= Math.max(1.5, typical * 2.5));
+    if (keep.length === use.length) break;
+    use = keep;
+  }
+  if (!line || use.length < 6) return null;
+  line.points = use.length;
+  return line;
+}
+
+// The card's 4 corners in the picture (top-left, top-right, bottom-right,
+// bottom-left), or null when they can't be found for sure
+function findCardCorners(source) {
+  const px = readPixels(source, 800);
+  const scaleX = (source.naturalWidth || source.width) / px.w;
+  const scaleY = (source.naturalHeight || source.height) / px.h;
+  const sides = { left: [], right: [], top: [], bottom: [] };
+  const zone = 0.48; // how far in from each picture edge to look (also small, off-centre cards)
+
+  for (let k = 0; k < STRAIGHT_LINES; k++) {
+    const fraction = 0.2 + (0.6 * k) / (STRAIGHT_LINES - 1);
+
+    const y = px.h * fraction;
+    const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
+    const left = findOuterEdge(row, zone);
+    const right = findOuterEdge(reverseEdges(row), zone);
+    if (left !== null) sides.left.push([y, left]);
+    if (right !== null) sides.right.push([y, px.w - 1 - right]);
+
+    const x = px.w * fraction;
+    const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
+    const top = findOuterEdge(column, zone);
+    const bottom = findOuterEdge(reverseEdges(column), zone);
+    if (top !== null) sides.top.push([x, top]);
+    if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
+  }
+
+  // left / right: x = slope * y + offset; top / bottom: y = slope * x + offset
+  const lines = Object.fromEntries(Object.entries(sides).map(([name, points]) => [name, fitLine(points)]));
+  if (Object.values(lines).some((line) => !line)) return null;
+
+  const cross = (vertical, horizontal) => {
+    // x = a*y + b and y = c*x + d
+    const { slope: a, offset: b } = vertical;
+    const { slope: c, offset: d } = horizontal;
+    const x = (a * d + b) / (1 - a * c);
+    return [x * scaleX, (c * x + d) * scaleY];
+  };
+  const corners = [
+    cross(lines.left, lines.top),
+    cross(lines.right, lines.top),
+    cross(lines.right, lines.bottom),
+    cross(lines.left, lines.bottom),
+  ];
+
+  // Card-shaped? Opposite sides about as long, a card's proportions
+  const length = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
+  const top = length(corners[0], corners[1]);
+  const bottom = length(corners[3], corners[2]);
+  const left = length(corners[0], corners[3]);
+  const right = length(corners[1], corners[2]);
+  if (Math.abs(top - bottom) > 0.12 * Math.max(top, bottom)) return null;
+  if (Math.abs(left - right) > 0.12 * Math.max(left, right)) return null;
+  const ratio = (top + bottom) / (left + right);
+  const portrait = ratio > 0.6 && ratio < 0.85;
+  const landscape = ratio > 1.18 && ratio < 1.65;
+  if (!portrait && !landscape) return null;
+  // A card photographed sideways: turn it upright (top-left = what was bottom-left)
+  return landscape ? [corners[3], corners[0], corners[1], corners[2]] : corners;
+}
+
+// Perspective transform taking (x, y) to (u, v) for 4 point pairs:
+// u = (h0 x + h1 y + h2) / (h6 x + h7 y + 1), v = (h3 x + h4 y + h5) / (same)
+function homography(from, to) {
+  const rows = [];
+  from.forEach(([x, y], i) => {
+    const [u, v] = to[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    rows.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  });
+  // Gaussian elimination
+  for (let col = 0; col < 8; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < 8; r++) if (Math.abs(rows[r][col]) > Math.abs(rows[pivot][col])) pivot = r;
+    [rows[col], rows[pivot]] = [rows[pivot], rows[col]];
+    if (Math.abs(rows[col][col]) < 1e-12) return null;
+    for (let r = 0; r < 8; r++) {
+      if (r === col) continue;
+      const factor = rows[r][col] / rows[col][col];
+      for (let c = col; c < 9; c++) rows[r][c] -= factor * rows[col][c];
+    }
+  }
+  return rows.map((row, i) => row[8] / row[i]);
+}
+
+// The straightened card with an even margin, or null when it can't be found
+function straightenCard(source) {
+  const corners = findCardCorners(source);
+  if (!corners) return null;
+
+  const cardH = STRAIGHT_CARD_HEIGHT;
+  const cardW = Math.round((cardH * 63) / 88);
+  const margin = Math.round(cardW * STRAIGHT_MARGIN);
+  const width = cardW + margin * 2;
+  const height = cardH + margin * 2;
+  const target = [
+    [margin, margin],
+    [margin + cardW, margin],
+    [margin + cardW, margin + cardH],
+    [margin, margin + cardH],
+  ];
+  // From the straight picture back into the photo (to look up each pixel)
+  const h = homography(target, corners);
+  if (!h) return null;
+
+  const sourceWidth = source.naturalWidth || source.width;
+  const sourceHeight = source.naturalHeight || source.height;
+  const sourceCanvas = drawScaled(source, sourceWidth, sourceHeight);
+  const input = sourceCanvas.getContext("2d").getImageData(0, 0, sourceWidth, sourceHeight).data;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  const output = context.createImageData(width, height);
+  const out = output.data;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const w = h[6] * x + h[7] * y + 1;
+      const u = (h[0] * x + h[1] * y + h[2]) / w;
+      const v = (h[3] * x + h[4] * y + h[5]) / w;
+      const o = (y * width + x) * 4;
+      // Outside the photo: the app's dark background colour
+      if (u < 0 || v < 0 || u >= sourceWidth - 1 || v >= sourceHeight - 1) {
+        out[o] = 17;
+        out[o + 1] = 24;
+        out[o + 2] = 39;
+        out[o + 3] = 255;
+        continue;
+      }
+      // Bilinear: the 4 nearest pixels, weighted
+      const x0 = Math.floor(u);
+      const y0 = Math.floor(v);
+      const fx = u - x0;
+      const fy = v - y0;
+      const i00 = (y0 * sourceWidth + x0) * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + sourceWidth * 4;
+      const i11 = i01 + 4;
+      for (let c = 0; c < 3; c++) {
+        const upper = input[i00 + c] * (1 - fx) + input[i10 + c] * fx;
+        const lower = input[i01 + c] * (1 - fx) + input[i11 + c] * fx;
+        out[o + c] = upper * (1 - fy) + lower * fy;
+      }
+      out[o + 3] = 255;
+    }
+  }
+  context.putImageData(output, 0, 0);
+
+  // How much it was turned (for the report)
+  const [[x1, y1], [x2, y2]] = corners;
+  const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+  return { canvas, angle };
+}
+
 // ---------- Pictures ----------
 
 const SCAN_MAX_SIZE = 1600; // px, long side of the stored picture
+const SCAN_WORK_SIZE = 2400; // px, long side the photo is straightened at
 const SCAN_THUMB_HEIGHT = 320;
 
 async function blobToImage(blob) {
@@ -475,10 +690,18 @@ function drawScaled(source, width, height) {
 // A photo -> one side of a report: stored picture, small preview, centering
 async function buildSide(blob) {
   const image = await blobToImage(blob);
-  const scale = Math.min(1, SCAN_MAX_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
-  const canvas = drawScaled(image, image.naturalWidth * scale, image.naturalHeight * scale);
+  const workScale = Math.min(1, SCAN_WORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
+  const photo = drawScaled(image, image.naturalWidth * workScale, image.naturalHeight * workScale);
+
+  // Straighten the card when there's background around it to find it by
+  const straight = looksCutAtCardEdge(photo) ? null : straightenCard(photo);
+  const picture = straight ? straight.canvas : photo;
+  const scale = Math.min(1, SCAN_MAX_SIZE / Math.max(picture.width, picture.height));
+  const canvas = scale < 1 ? drawScaled(picture, picture.width * scale, picture.height * scale) : picture;
+
   const thumbCanvas = drawScaled(canvas, (canvas.width * SCAN_THUMB_HEIGHT) / canvas.height, SCAN_THUMB_HEIGHT);
   const { lines, stats, cropped } = measureCentering(canvas);
+  if (straight) stats.turned = straight.angle;
   return {
     image: await canvasToBlob(canvas, 0.88),
     thumb: await canvasToBlob(thumbCanvas, 0.8),
@@ -811,7 +1034,23 @@ function createReportSide(report, sideName) {
     else cut.disabled = false;
   });
 
-  actions.append(adjust, remeasure, cut, replace);
+  const turn = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Turn 180°",
+  });
+  turn.title = "The card is upside down";
+  turn.addEventListener("click", async () => {
+    turn.disabled = true;
+    const ok = await attempt(async () => {
+      await turnSide(side);
+      await saveScanReport(report);
+    }, "Could not turn the picture.");
+    if (ok) renderScanReport();
+    else turn.disabled = false;
+  });
+
+  actions.append(adjust, remeasure, cut, turn, replace);
   if (sideName === "back") {
     const remove = Object.assign(document.createElement("button"), {
       type: "button",
@@ -830,12 +1069,35 @@ function createReportSide(report, sideName) {
 
   const hint = Object.assign(document.createElement("p"), {
     className: "muted report-hint",
-    textContent: "Drag a line onto the card's edge (white: outer edge, red: where the border ends).",
+    textContent: "Drag a line onto the card's edge (white: outer edge, green: where the border ends).",
   });
   hint.hidden = !adjusting[sideName];
 
   box.append(figure, hint, actions, numbers);
   return box;
+}
+
+// Upside down (e.g. a card photographed sideways, turned the wrong way):
+// turn the picture 180° and mirror the lines with it
+async function turnSide(side) {
+  const image = await blobToImage(side.image);
+  const canvas = document.createElement("canvas");
+  canvas.width = side.w;
+  canvas.height = side.h;
+  const context = canvas.getContext("2d");
+  context.translate(side.w, side.h);
+  context.rotate(Math.PI);
+  context.drawImage(image, 0, 0, side.w, side.h);
+  const thumbCanvas = drawScaled(canvas, (canvas.width * SCAN_THUMB_HEIGHT) / canvas.height, SCAN_THUMB_HEIGHT);
+  const mirror = (lines) => ({
+    oL: 1 - lines.oR, iL: 1 - lines.iR, iR: 1 - lines.iL, oR: 1 - lines.oL,
+    oT: 1 - lines.oB, iT: 1 - lines.iB, iB: 1 - lines.iT, oB: 1 - lines.oT,
+  });
+  forgetUrls(side);
+  side.image = await canvasToBlob(canvas, 0.88);
+  side.thumb = await canvasToBlob(thumbCanvas, 0.8);
+  side.lines = mirror(side.lines);
+  side.auto = mirror(side.auto);
 }
 
 // Camera or upload for one side of a report
@@ -895,13 +1157,13 @@ function drawLines(svg, side, editable) {
     const position = key.endsWith("L") || key.endsWith("R") ? vertical(key) : horizontal(key);
     const outer = key.startsWith("o");
     // A dark line under the dotted one keeps it visible on light and dark cards
-    svg.appendChild(svgElement("line", { ...position, class: "line-shadow", "stroke-width": unit * 0.9 }));
+    svg.appendChild(svgElement("line", { ...position, class: "line-shadow", "stroke-width": unit * 0.45 }));
     svg.appendChild(
       svgElement("line", {
         ...position,
         class: outer ? "line-outer" : "line-inner",
-        "stroke-width": unit * 0.45,
-        "stroke-dasharray": `${unit * 1.6} ${unit * 1.1}`,
+        "stroke-width": unit * 0.2,
+        "stroke-dasharray": `${unit * 1.1} ${unit * 0.8}`,
       }),
     );
     if (editable) {
@@ -943,15 +1205,18 @@ function fillNumbers(box, side) {
   const quality = document.createElement("p");
   quality.className = "muted report-quality";
   const { stats } = side;
+  // Straightened: by how much it was turned
+  const turned = stats.turned != null ? ` Card straightened (turned ${Math.abs(stats.turned).toFixed(1)}°).` : "";
   if (side.adjusted) {
-    quality.textContent = "Lines adjusted by hand.";
+    quality.textContent = "Lines adjusted by hand." + turned;
   } else if (stats.missing.length) {
-    quality.textContent = "Some edges couldn't be found: tap Adjust lines and drag them onto the card's edges.";
+    quality.textContent = "Some edges couldn't be found: tap Adjust lines and drag them onto the card's edges." + turned;
   } else {
     quality.textContent =
       `Measured ${stats.measurements} times · agreement ±${stats.lrSpread.toFixed(2)} (left/right), ` +
       `±${stats.tbSpread.toFixed(2)} (top/bottom).` +
-      (Math.max(stats.lrSpread, stats.tbSpread) > 2 ? " The measurements differ a lot: check the lines." : "");
+      (Math.max(stats.lrSpread, stats.tbSpread) > 2 ? " The measurements differ a lot: check the lines." : "") +
+      turned;
   }
 
   box.replaceChildren(
