@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.061",
+    "date": "2026-11-29",
+    "changes": [
+      "Any Pokemon as the icon of a collection, binder or Tomobako: search by name (English, Japanese, German) or number in the editor",
+      "covers show its official artwork, the search its small game sprite\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.060",
     "date": "2026-11-29",
     "changes": [

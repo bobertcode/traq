@@ -4611,3 +4611,83 @@ input.switch:disabled {
   outline: 2px solid #ef4444;
   outline-offset: 2px;
 }
+
+/* ---------- A Pokémon as the icon ---------- */
+.pokemon-icon {
+  display: block;
+  height: 92%;
+  max-width: 92%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 30%));
+  -webkit-user-drag: none;
+}
+
+/* The small game sprite: keep its pixels sharp */
+.pokemon-icon.sprite,
+.pokemon-choice img {
+  image-rendering: pixelated;
+}
+
+/* Small covers (lists): the artwork a little bigger, it has empty space round it */
+.binder-cover.small .pokemon-icon {
+  height: 112%;
+  max-width: 112%;
+}
+
+.pokemon-icon-search {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  background: #111827;
+  color: white;
+}
+
+.pokemon-icon-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+  max-height: 196px;
+  margin-bottom: 10px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.pokemon-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  padding: 2px 2px 5px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: #111827;
+  color: #d1d5db;
+  font-size: 10px;
+}
+
+.pokemon-choice img {
+  width: 56px;
+  height: 56px;
+}
+
+.pokemon-choice span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pokemon-choice[aria-pressed="true"] {
+  border-color: white;
+  background: #374151;
+  color: white;
+}
+
+.pokemon-icon-note {
+  grid-column: 1 / -1;
+  margin: 4px 2px;
+  font-size: 13px;
+}

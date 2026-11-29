@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.060" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.061" />
   </head>
 
   <body>
@@ -788,6 +788,9 @@
         <div id="colorChoices" class="choices"></div>
 
         <div class="field-label">Icon</div>
+        <!-- A Pokémon as the icon: search by name (English, Japanese, German) or number -->
+        <input id="pokemonIconSearch" class="pokemon-icon-search" type="search" placeholder="Search a Pokémon" aria-label="Search a Pokémon for the icon" autocomplete="off" enterkeyhint="search" />
+        <div id="pokemonIconResults" class="pokemon-icon-results" hidden></div>
         <div id="iconChoices" class="choices"></div>
 
         <!-- Binders only: pockets per page -->
@@ -872,8 +875,8 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.060" defer></script>
-    <script src="./scans.js?v=0.00.060" defer></script>
-    <script src="./social.js?v=0.00.060" defer></script>
+    <script src="./app.js?v=0.00.061" defer></script>
+    <script src="./scans.js?v=0.00.061" defer></script>
+    <script src="./social.js?v=0.00.061" defer></script>
   </body>
 </html>

@@ -130,6 +130,14 @@ const BINDER_ICONS = [
   "face", "pet_supplies",
 ];
 
+// A Pokémon as the icon: "pkmn:<National Pokédex number>". Pictures from
+// PokéAPI (loaded when shown, like the card pictures): the official artwork
+// on covers (~130 KB, once), the small game sprite (~2 KB) while choosing.
+const POKEMON_SPRITES = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon";
+const pokemonArtwork = (id) => `${POKEMON_SPRITES}/other/official-artwork/${id}.png`;
+const pokemonSprite = (id) => `${POKEMON_SPRITES}/${id}.png`;
+const pokemonIconId = (icon) => /^pkmn:(\d{1,4})$/.exec(icon || "")?.[1] || null;
+
 // A Material Symbols name ("star"), or an emoji from older binders
 const isSymbolName = (icon) => /^[a-z0-9_]+$/.test(icon || "");
 
@@ -138,7 +146,23 @@ function setIcon(element, icon) {
   const value = icon || BINDER_ICONS[0];
   element.replaceChildren();
   const own = value.startsWith("traq:") && TRAQ_ICONS[value.slice(5)];
-  if (own) {
+  const pokemon = pokemonIconId(value);
+  if (pokemon) {
+    const image = Object.assign(document.createElement("img"), {
+      className: "pokemon-icon",
+      src: pokemonArtwork(pokemon),
+      alt: "",
+      draggable: false,
+      decoding: "async",
+    });
+    // Artwork missing: the small sprite instead
+    image.onerror = () => {
+      image.onerror = null;
+      image.classList.add("sprite");
+      image.src = pokemonSprite(pokemon);
+    };
+    element.appendChild(image);
+  } else if (own) {
     element.insertAdjacentHTML(
       "beforeend",
       `<svg class="traq-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${own}</svg>`,
@@ -4780,6 +4804,11 @@ function refreshEditor() {
     );
   });
 
+  // The chosen Pokémon among the search results
+  $("pokemonIconResults").querySelectorAll("button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.value === editor.icon));
+  });
+
   binderPreview.replaceChildren(createCover(editor));
 
   // Binders: pockets per page
@@ -4814,9 +4843,106 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
   binderNameInput.value = binder?.name || "";
   deleteBinderButton.hidden = !binder;
 
+  $("pokemonIconSearch").value = "";
+  showPokemonResults();
   refreshEditor();
   binderDialog.showModal();
 }
+
+// ---------- A Pokémon as the icon: search by name ----------
+// data/pokemon.json (scripts/update-pokemon-names.mjs): [number, English,
+// Japanese, German] for every Pokémon; loaded the first time you search.
+
+let pokemonNames = null;
+let pokemonNamesRequest = null;
+function loadPokemonNames() {
+  pokemonNamesRequest ||= fetch("./data/pokemon.json")
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+    .then((data) => (pokemonNames = data.names || []))
+    .catch((error) => {
+      pokemonNamesRequest = null; // try again next time
+      throw error;
+    });
+  return pokemonNamesRequest;
+}
+
+const POKEMON_RESULTS_MAX = 24;
+const foldKana = (text) => text.normalize("NFKC").replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+
+// Pokémon whose name (any of the 3 languages) starts with or contains what
+// was typed, names starting with it first; a number finds that Pokémon
+function findPokemon(query) {
+  const typed = query.trim();
+  if (!typed || !pokemonNames) return [];
+  if (/^#?\d{1,4}$/.test(typed)) {
+    const id = Number(typed.replace("#", ""));
+    return pokemonNames.filter(([number]) => number === id);
+  }
+  const latin = nameWords(typed).join(" ");
+  const kana = foldKana(typed);
+  const starts = [];
+  const contains = [];
+  pokemonNames.forEach((entry) => {
+    const [, en, ja, de] = entry;
+    const names = [nameWords(en).join(" "), nameWords(de).join(" ")];
+    if ((latin && names.some((name) => name.startsWith(latin))) || (ja && ja.startsWith(kana))) starts.push(entry);
+    else if ((latin && latin.length >= 3 && names.some((name) => name.includes(latin))) || (ja && kana.length >= 2 && ja.includes(kana))) contains.push(entry);
+  });
+  return [...starts, ...contains].slice(0, POKEMON_RESULTS_MAX);
+}
+
+async function showPokemonResults() {
+  const box = $("pokemonIconResults");
+  const query = $("pokemonIconSearch").value;
+  if (!query.trim()) {
+    box.replaceChildren();
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  try {
+    await loadPokemonNames();
+  } catch {
+    box.replaceChildren(Object.assign(document.createElement("p"), { className: "muted pokemon-icon-note", textContent: "Could not load the Pokémon list." }));
+    return;
+  }
+  if ($("pokemonIconSearch").value !== query) return; // typed on meanwhile
+  const found = findPokemon(query);
+  if (!found.length) {
+    box.replaceChildren(Object.assign(document.createElement("p"), { className: "muted pokemon-icon-note", textContent: "No Pokémon with that name." }));
+    return;
+  }
+  box.replaceChildren(
+    ...found.map(([id, en, ja]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pokemon-choice";
+      button.dataset.value = `pkmn:${id}`;
+      button.title = `${en}${ja ? ` · ${ja}` : ""} (#${id})`;
+      button.setAttribute("aria-label", en);
+      button.append(
+        Object.assign(document.createElement("img"), { src: pokemonSprite(id), alt: "", loading: "lazy", draggable: false }),
+        Object.assign(document.createElement("span"), { textContent: en }),
+      );
+      button.addEventListener("click", () => {
+        editor.icon = `pkmn:${id}`;
+        refreshEditor();
+      });
+      return button;
+    }),
+  );
+  refreshEditor();
+}
+
+let pokemonSearchTimer = null;
+$("pokemonIconSearch").addEventListener("input", () => {
+  clearTimeout(pokemonSearchTimer);
+  pokemonSearchTimer = setTimeout(showPokemonResults, 120);
+});
+// Enter in the search shouldn't save the form
+$("pokemonIconSearch").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") event.preventDefault();
+});
 
 $("binderForm").addEventListener("submit", async (event) => {
   event.preventDefault();
