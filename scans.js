@@ -2104,7 +2104,7 @@ function createReportSide(report, sideName) {
       { heading: `Save the ${sideName}` },
       side.original && { label: "Original photo", action: () => shareScanPhoto(side.original, `traq-${sideName}-photo.jpg`) },
       {
-        label: "With lines and numbers",
+        label: "With numbers",
         action: async () => {
           try {
             shareScanPhoto(await numbered, `traq-${sideName}-centering.jpg`);
@@ -2387,62 +2387,105 @@ function centeringLabels(side) {
   ];
 }
 
-// The straightened photo with its lines and numbers drawn on, as a JPEG
+// The picture to save or send: like the small front / back cards in the
+// report, big. The card cut at its outer edges, on a dark background with a
+// rounded outline in the side's centering colour, the 4 numbers on dark grey
+// pills (easy to read when it's shown small), gold ones glowing with a sparkle.
 async function sidePictureWithNumbers(side) {
   const image = await blobToImage(side.image);
   const { w, h, lines } = side;
+  const c = centeringOf(lines);
+  const lr = centeringGrade(c.left);
+  const tb = centeringGrade(c.top);
+
+  // The card in the stored picture (its pixels)
+  const sx = lines.oL * w;
+  const sy = lines.oT * h;
+  const sw = Math.max(1, (lines.oR - lines.oL) * w);
+  const sh = Math.max(1, (lines.oB - lines.oT) * h);
+  const cardW = Math.round(Math.min(1000, sw * 1.2));
+  const cardH = Math.round((cardW * sh) / sw);
+  const unit = cardW / 100;
+  const pad = Math.round(unit * 6);
+  const border = unit * 1.6;
+  const radius = unit * 7;
+
   const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = cardW + pad * 2;
+  canvas.height = cardH + pad * 2;
   const g = canvas.getContext("2d");
-  g.drawImage(image, 0, 0, w, h);
-  const unit = Math.min(w, h) / 100;
+  g.fillStyle = "#111827";
+  g.fillRect(0, 0, canvas.width, canvas.height);
 
-  LINE_KEYS.forEach((key) => {
-    const vertical = key.endsWith("L") || key.endsWith("R");
-    const at = lines[key] * (vertical ? w : h);
-    const line = () => {
-      g.beginPath();
-      if (vertical) {
-        g.moveTo(at, 0);
-        g.lineTo(at, h);
-      } else {
-        g.moveTo(0, at);
-        g.lineTo(w, at);
-      }
-      g.stroke();
-    };
-    g.setLineDash([]);
-    g.strokeStyle = "rgba(0, 0, 0, 0.55)";
-    g.lineWidth = unit * 0.5;
-    line();
-    g.setLineDash([unit * 1.1, unit * 0.8]);
-    g.strokeStyle = key.startsWith("o") ? "#ffffff" : "#22c55e";
-    g.lineWidth = unit * 0.25;
-    line();
-  });
+  // The card, rounded, with its outline (and glow for gold and purple)
+  const outline = worseGrade(lr, tb);
+  g.save();
+  if (outline === "gold" || outline === "purple") {
+    g.shadowColor = outline === "gold" ? "rgba(245, 197, 66, 0.55)" : "rgba(192, 132, 252, 0.7)";
+    g.shadowBlur = unit * 5;
+  }
+  g.fillStyle = GRADE_COLOURS[outline];
+  g.beginPath();
+  g.roundRect(pad - border, pad - border, cardW + border * 2, cardH + border * 2, radius + border);
+  g.fill();
+  g.restore();
+  g.save();
+  g.beginPath();
+  g.roundRect(pad, pad, cardW, cardH, radius);
+  g.clip();
+  g.drawImage(image, sx, sy, sw, sh, pad, pad, cardW, cardH);
+  g.restore();
 
-  const size = unit * 4.2;
-  g.setLineDash([]);
-  g.font = `700 ${size}px system-ui, -apple-system, sans-serif`;
-  g.textBaseline = "alphabetic";
-  g.lineJoin = "round";
-  centeringLabels(side).forEach(({ text, x, y, anchor, grade }) => {
-    g.textAlign = anchor === "middle" ? "center" : anchor === "end" ? "right" : "left";
-    g.lineWidth = size * 0.22;
-    g.strokeStyle = "rgba(0, 0, 0, 0.8)";
-    g.strokeText(text, x, y);
-    // Gold glows, like in the app
-    if (grade === "gold") {
-      g.shadowColor = "rgba(245, 197, 66, 0.9)";
-      g.shadowBlur = size * 0.6;
+  // The numbers on pills
+  const size = unit * 7.6;
+  g.font = `750 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  g.textBaseline = "middle";
+  g.textAlign = "center";
+  const pill = (value, grade, x, y, align) => {
+    const text = formatShare(value);
+    const textW = g.measureText(text).width;
+    const pw = textW + unit * 4.4;
+    const ph = size * 1.38;
+    const left = align === "start" ? x : align === "end" ? x - pw : x - pw / 2;
+    const top = y - ph / 2;
+    g.fillStyle = "rgba(10, 14, 22, 0.8)";
+    g.beginPath();
+    g.roundRect(left, top, pw, ph, unit * 2.6);
+    g.fill();
+    g.save();
+    if (grade === "gold" || grade === "purple") {
+      g.shadowColor = grade === "gold" ? "rgba(245, 197, 66, 0.9)" : "rgba(192, 132, 252, 0.8)";
+      g.shadowBlur = size * 0.45;
     }
     g.fillStyle = GRADE_COLOURS[grade];
-    g.fillText(text, x, y);
-    g.shadowBlur = 0;
-    g.shadowColor = "transparent";
-  });
+    g.fillText(text, left + pw / 2, y + size * 0.04);
+    g.restore();
+    if (grade === "gold") drawSparkle(g, left + pw - unit * 0.4, top + unit * 0.2, unit * 4.6);
+  };
+  const edge = unit * 3; // from the card's edge
+  pill(c.top, tb, pad + cardW / 2, pad + edge + size * 0.69, "middle");
+  pill(c.bottom, tb, pad + cardW / 2, pad + cardH - edge - size * 0.69, "middle");
+  pill(c.left, lr, pad + edge * 0.8, pad + cardH / 2, "start");
+  pill(c.right, lr, pad + cardW - edge * 0.8, pad + cardH / 2, "end");
   return canvasToBlob(canvas, 0.92);
+}
+
+// A small 4-pointed star centred at (x, y), like the sparkle in the app
+function drawSparkle(g, x, y, size) {
+  const r = size / 2;
+  const k = r * 0.28; // how thin the points are
+  g.save();
+  g.shadowColor = "rgba(245, 197, 66, 0.95)";
+  g.shadowBlur = size * 0.35;
+  g.fillStyle = "#fff7d6";
+  g.beginPath();
+  g.moveTo(x, y - r);
+  g.quadraticCurveTo(x + k * 0.3, y - k * 0.3, x + r, y);
+  g.quadraticCurveTo(x + k * 0.3, y + k * 0.3, x, y + r);
+  g.quadraticCurveTo(x - k * 0.3, y + k * 0.3, x - r, y);
+  g.quadraticCurveTo(x - k * 0.3, y - k * 0.3, x, y - r);
+  g.fill();
+  g.restore();
 }
 
 function fillNumbers(box, side) {

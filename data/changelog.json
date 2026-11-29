@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.053",
+    "date": "2026-11-29",
+    "changes": [
+      "Gold sparkle stays still (no animation)",
+      "Save photo, With numbers: the card like the small front / back cards, big numbers on dark pills, coloured outline, gold with its sparkle, no lines\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.052",
     "date": "2026-11-29",
     "changes": [
