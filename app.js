@@ -5613,14 +5613,15 @@ function stopCamera() {
   scanVideo.srcObject = null;
 }
 
-// A picture (camera or upload): camera off, measure it, open the report
-async function useScanPicture(blob) {
+// A picture (camera or upload): camera off, measure it, open the report.
+// fromCamera: taken with the outline, so the card is about where it was.
+async function useScanPicture(blob, fromCamera = false) {
   if (scan.busy) return;
   scan.busy = true;
   stopCamera();
   setScanState({ message: "Measuring the centering…" });
   try {
-    await handleScanImage(blob, scan.target); // scans.js
+    await handleScanImage(blob, scan.target, fromCamera); // scans.js
     scan.target = null;
   } catch (error) {
     console.error("Scan:", error);
@@ -5664,7 +5665,7 @@ function takeScanPhoto() {
   setTimeout(() => $("scanStage").classList.remove("flash"), 250);
 
   canvas.toBlob(
-    (blob) => (blob ? useScanPicture(blob) : showToast("Could not take the picture.")),
+    (blob) => (blob ? useScanPicture(blob, true) : showToast("Could not take the picture.")),
     "image/jpeg",
     0.92,
   );

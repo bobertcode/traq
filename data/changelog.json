@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.045",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan finds the card's real edge also in sleeves and top-loaders: looks where the card was lined up with the outline, takes the edge that starts the border, ignores faint plastic edges",
+      "Scan straightens only when the card's outline is clearly card-shaped (no more skewed photos), and measures from the card's known edges after straightening"
+    ]
+  },
+  {
     "version": "v0.00.044",
     "date": "2026-11-29",
     "changes": [

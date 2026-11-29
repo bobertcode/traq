@@ -243,18 +243,20 @@ function edgeCandidates(edges, from, to) {
 // An edge counts when the colour changes and stays different: background to
 // card, border to picture. Text printed on a border changes it only briefly
 // (the border colour comes back), so it isn't taken for an edge.
-// The outer edge is the outermost such edge; the inner edge is the first one
-// after it at a plausible border width. Without background around the card
-// (cropped = true, or nothing found otherwise) the outer edge is the picture's
-// edge. (Seen along one line, "background, edge, border, edge" and "border,
-// edge, picture, edge" look alike: background first, so photos with some
-// background around the card read right.)
-function findBorder(edges, cardLength, range, cropped = false) {
+// The card's outer edge is an edge that starts a border: the next lasting
+// edge after it is a border's width further in. That tells it apart from a
+// sleeve or top-loader edge (the card follows only millimetres later) and
+// from the border's own inner edge (reached only from the card's edge).
+// Without background around the card (cropped = true, or nothing found
+// otherwise) the outer edge is the picture's edge.
+// near / window: where the outer edge is expected (known after straightening,
+// or the outline the card was lined up with); only edges there are tried.
+function findBorder(edges, cardLength, range, { cropped = false, near = null, window = 0 } = {}) {
   const { profile } = edges;
   const n = edges.step.length;
   const minBorder = Math.max(4, range[0] * cardLength);
   const maxBorder = range[1] * cardLength;
-  const outerZone = Math.round(n * 0.3);
+  const outerZone = Math.round(Math.max(n * 0.3, near === null ? 0 : near + window));
   const persist = Math.max(6, cardLength * 0.03); // how long a change has to last
   const reach = STEP_GAP + STEP_WIDTH;
   const candidates = edgeCandidates(edges, 0, Math.min(n, Math.round(outerZone + maxBorder)));
@@ -268,16 +270,21 @@ function findBorder(edges, cardLength, range, cropped = false) {
     return difference > 30 && difference > 0.55 * edge.strength;
   };
 
-  // The first lasting edge after a border starting at `outer`
+  // The border starting at `outer` ends at the next lasting edge; it counts
+  // when that is a border's width away. Returns the inner edge, or null.
   const innerAfter = (outer) => {
-    const border = meanColour(profile, outer + STEP_GAP, outer + Math.max(STEP_GAP + 2, minBorder - STEP_GAP));
+    const border = meanColour(profile, outer + STEP_GAP, outer + Math.max(STEP_GAP + 2, minBorder * 0.8));
     for (const edge of candidates) {
-      if (edge.at < outer + minBorder) continue;
+      if (edge.at <= outer + reach) continue;
       if (edge.at > outer + maxBorder) return null;
-      if (edge.strength < strongest * 0.2) continue;
-      if (lasts(edge, border)) return edge;
+      if (edge.strength < strongest * 0.2 || !lasts(edge, border)) continue;
+      return edge.at >= outer + minBorder ? edge : null; // too close: not a border
     }
     return null;
+  };
+  const startsCard = (edge) => {
+    const outside = meanColour(profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
+    return lasts(edge, outside) ? innerAfter(edge.at) : null;
   };
 
   // No background: the border starts at the picture's edge
@@ -287,33 +294,53 @@ function findBorder(edges, cardLength, range, cropped = false) {
   };
   if (cropped) return fromEdge();
 
-  // Background around the card: the outermost lasting edge that starts a border
+  // Expected outer edge: the outermost edge near it that starts a border
+  // (or the expected spot itself, e.g. a card edge known exactly)
+  if (near !== null) {
+    // Faint edges (a top-loader's or sleeve's plastic) don't count: the card's
+    // edge is a clear change compared with the strongest edges around it
+    const nearby = candidates.filter((edge) => Math.abs(edge.at - near) <= window + maxBorder);
+    const clear = Math.max(0, ...nearby.map((edge) => edge.strength)) * 0.45;
+    for (const edge of candidates) {
+      if (edge.at < near - window) continue;
+      if (edge.at > near + window) break;
+      if (edge.strength < clear) continue;
+      const inner = startsCard(edge);
+      if (inner) return { outer: edge.at, inner: inner.at };
+    }
+    const inner = innerAfter(near);
+    return inner ? { outer: near, inner: inner.at } : null;
+  }
+
+  // Background around the card: the outermost edge that starts a border
   for (const edge of candidates) {
     if (edge.at > outerZone) break;
     if (edge.strength < strongest * 0.3) continue;
-    const outside = meanColour(profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
-    if (!lasts(edge, outside)) continue;
-    const inner = innerAfter(edge.at);
+    const inner = startsCard(edge);
     if (inner) return { outer: edge.at, inner: inner.at };
   }
   return fromEdge();
 }
 
 // All 4 sides in one strip position; positions as fractions of the picture
-function measureStrip(px, fraction, card, cropped) {
+// prior: where the card's outer edges are expected ({ oL, oR, oT, oB } as
+// fractions of the picture, window: how far off they may be), or null
+function measureStrip(px, fraction, card, cropped, prior) {
   const result = {};
+  const expect = (fractionFromSide, size) =>
+    prior ? { near: fractionFromSide * size, window: prior.window * size } : {};
 
   const rowBand = Math.max(2, px.h * 0.03);
   const rows = edgesOf(colourProfile(px, "x", px.h * fraction - rowBand / 2, px.h * fraction + rowBand / 2));
-  const left = findBorder(rows, card.w, BORDER_RANGE.x, cropped);
-  const right = findBorder(reverseEdges(rows), card.w, BORDER_RANGE.x, cropped);
+  const left = findBorder(rows, card.w, BORDER_RANGE.x, { cropped, ...expect(prior?.oL, px.w) });
+  const right = findBorder(reverseEdges(rows), card.w, BORDER_RANGE.x, { cropped, ...expect(1 - prior?.oR, px.w) });
   if (left) Object.assign(result, { oL: left.outer / px.w, iL: left.inner / px.w });
   if (right) Object.assign(result, { oR: (px.w - 1 - right.outer) / px.w, iR: (px.w - 1 - right.inner) / px.w });
 
   const columnBand = Math.max(2, px.w * 0.03);
   const columns = edgesOf(colourProfile(px, "y", px.w * fraction - columnBand / 2, px.w * fraction + columnBand / 2));
-  const top = findBorder(columns, card.h, BORDER_RANGE.y, cropped);
-  const bottom = findBorder(reverseEdges(columns), card.h, BORDER_RANGE.y, cropped);
+  const top = findBorder(columns, card.h, BORDER_RANGE.y, { cropped, ...expect(prior?.oT, px.h) });
+  const bottom = findBorder(reverseEdges(columns), card.h, BORDER_RANGE.y, { cropped, ...expect(1 - prior?.oB, px.h) });
   if (top) Object.assign(result, { oT: top.outer / px.h, iT: top.inner / px.h });
   if (bottom) Object.assign(result, { oB: (px.h - 1 - bottom.outer) / px.h, iB: (px.h - 1 - bottom.inner) / px.h });
   return result;
@@ -345,8 +372,9 @@ function centeringOf(lines) {
 // Where the lines go when an edge couldn't be found (drag them into place)
 const FALLBACK_LINES = { oL: 0.06, iL: 0.11, iR: 0.89, oR: 0.94, oT: 0.05, iT: 0.09, iB: 0.91, oB: 0.95 };
 
-// cropped: the picture ends at the card's edge (no background around it)
-function analyseCentering(source, cropped = false) {
+// cropped: the picture ends at the card's edge (no background around it).
+// prior: where the card's outer edges are expected (see measureStrip)
+function analyseCentering(source, cropped = false, prior = null) {
   const pictures = CENTERING_SIZES.map((width) => readPixels(source, width));
   let card = { w: 0.9, h: 0.9 }; // card size as a share of the picture (first guess)
   let strips = [];
@@ -355,7 +383,7 @@ function analyseCentering(source, cropped = false) {
     strips = [];
     pictures.forEach((px) => {
       CENTERING_STRIPS.forEach((fraction) => {
-        strips.push(measureStrip(px, fraction, { w: px.w * card.w, h: px.h * card.h }, cropped));
+        strips.push(measureStrip(px, fraction, { w: px.w * card.w, h: px.h * card.h }, cropped, prior));
       });
     });
     const outerL = median(strips.map((s) => s.oL).filter((v) => v != null));
@@ -427,10 +455,17 @@ function looksCutAtCardEdge(source) {
   return difference > 60 && edgeSpread < 60;
 }
 
-function measureCentering(source) {
-  const cropped = looksCutAtCardEdge(source);
-  return { ...analyseCentering(source, cropped), cropped };
+function measureCentering(source, prior = null) {
+  const cropped = !prior && looksCutAtCardEdge(source);
+  return { ...analyseCentering(source, cropped, prior), cropped };
 }
+
+// Camera pictures: the card was lined up with the outline, which sits
+// SCAN_MARGIN (app.js) inside the picture on every side
+const outlinePrior = () => {
+  const inset = SCAN_MARGIN / (1 + 2 * SCAN_MARGIN);
+  return { oL: inset, oR: 1 - inset, oT: inset, oB: 1 - inset, window: 0.06 };
+};
 
 // outer < inner < inner < outer on both axes (also after dragging)
 const MIN_GAP = 0.002;
@@ -455,19 +490,44 @@ const STRAIGHT_LINES = 29; // lines across the photo per direction
 const STRAIGHT_MARGIN = 0.05; // margin around the straightened card (share of its width)
 const STRAIGHT_CARD_HEIGHT = 1400; // px of the straightened card
 
-// The outermost lasting edge (background -> card) along one line, or null
-function findOuterEdge(edges, zone) {
+// The card's outer edge (background -> card) along one line, or null: the
+// outermost lasting edge that starts a border (the next lasting edge comes a
+// border's width later), near where it's expected when that's known.
+function findOuterEdge(edges, zone, near = null, window = 0) {
   const n = edges.step.length;
-  const candidates = edgeCandidates(edges, 0, Math.min(n, Math.round(n * zone)));
+  const to = (near === null ? n * zone : near + window) + n * 0.12;
+  const candidates = edgeCandidates(edges, 0, Math.min(n, Math.round(to)));
   if (!candidates.length) return null;
   const strongest = Math.max(...candidates.map((edge) => edge.strength));
   const persist = Math.max(6, n * 0.03);
-  for (const edge of candidates) {
-    if (edge.strength < strongest * 0.3) continue;
-    const before = meanColour(edges.profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
+  const reach = STEP_GAP + STEP_WIDTH;
+  const minBorder = n * 0.01; // a border can be thin when the card is small in the photo
+  const maxBorder = n * 0.11;
+  const lastsAfter = (edge, before) => {
     const after = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + STEP_GAP + persist);
-    const difference = colourDistance(before, after);
-    if (difference > 30 && difference > 0.55 * edge.strength) return edge.at;
+    const difference = colourDistance(after, before);
+    return difference > 30 && difference > 0.55 * edge.strength;
+  };
+  const startsBorder = (edge) => {
+    const outside = meanColour(edges.profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
+    if (!lastsAfter(edge, outside)) return false;
+    const border = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + Math.max(STEP_GAP + 2, minBorder * 0.8));
+    for (const next of candidates) {
+      if (next.at <= edge.at + reach) continue;
+      if (next.at > edge.at + maxBorder) return false;
+      if (next.strength < strongest * 0.2 || !lastsAfter(next, border)) continue;
+      return next.at >= edge.at + minBorder;
+    }
+    return false;
+  };
+  // Faint edges (a top-loader's or sleeve's plastic) don't count
+  const nearby = near === null ? candidates : candidates.filter((edge) => Math.abs(edge.at - near) <= window + maxBorder);
+  const clear = Math.max(0, ...nearby.map((edge) => edge.strength)) * (near === null ? 0.3 : 0.45);
+  for (const edge of candidates) {
+    if (near !== null && edge.at < near - window) continue;
+    if (edge.at > (near === null ? n * zone : near + window)) break;
+    if (edge.strength < clear) continue;
+    if (startsBorder(edge)) return edge.at;
   }
   return null;
 }
@@ -502,7 +562,7 @@ function fitLine(points) {
 
 // The card's 4 corners in the picture (top-left, top-right, bottom-right,
 // bottom-left), or null when they can't be found for sure
-function findCardCorners(source) {
+function findCardCorners(source, prior = null) {
   const px = readPixels(source, 800);
   const scaleX = (source.naturalWidth || source.width) / px.w;
   const scaleY = (source.naturalHeight || source.height) / px.h;
@@ -514,15 +574,17 @@ function findCardCorners(source) {
 
     const y = px.h * fraction;
     const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
-    const left = findOuterEdge(row, zone);
-    const right = findOuterEdge(reverseEdges(row), zone);
+    const windowX = prior ? prior.window * px.w : 0;
+    const left = findOuterEdge(row, zone, prior ? prior.oL * px.w : null, windowX);
+    const right = findOuterEdge(reverseEdges(row), zone, prior ? (1 - prior.oR) * px.w : null, windowX);
     if (left !== null) sides.left.push([y, left]);
     if (right !== null) sides.right.push([y, px.w - 1 - right]);
 
     const x = px.w * fraction;
     const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
-    const top = findOuterEdge(column, zone);
-    const bottom = findOuterEdge(reverseEdges(column), zone);
+    const windowY = prior ? prior.window * px.h : 0;
+    const top = findOuterEdge(column, zone, prior ? prior.oT * px.h : null, windowY);
+    const bottom = findOuterEdge(reverseEdges(column), zone, prior ? (1 - prior.oB) * px.h : null, windowY);
     if (top !== null) sides.top.push([x, top]);
     if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
   }
@@ -545,17 +607,29 @@ function findCardCorners(source) {
     cross(lines.left, lines.bottom),
   ];
 
-  // Card-shaped? Opposite sides about as long, a card's proportions
+  // Card-shaped, strictly: near-right corners, opposite sides about as long,
+  // a card's proportions (63 : 88). Anything else is more likely a sleeve, a
+  // top-loader or the table than the card: then nothing is straightened.
   const length = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
   const top = length(corners[0], corners[1]);
   const bottom = length(corners[3], corners[2]);
   const left = length(corners[0], corners[3]);
   const right = length(corners[1], corners[2]);
-  if (Math.abs(top - bottom) > 0.12 * Math.max(top, bottom)) return null;
-  if (Math.abs(left - right) > 0.12 * Math.max(left, right)) return null;
+  if (Math.abs(top - bottom) > 0.06 * Math.max(top, bottom)) return null;
+  if (Math.abs(left - right) > 0.06 * Math.max(left, right)) return null;
+  for (let i = 0; i < 4; i++) {
+    const [x0, y0] = corners[(i + 3) % 4];
+    const [x1, y1] = corners[i];
+    const [x2, y2] = corners[(i + 1) % 4];
+    const a = [x0 - x1, y0 - y1];
+    const b = [x2 - x1, y2 - y1];
+    const cos = (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b));
+    if (Math.abs((Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI - 90) > 5) return null;
+  }
   const ratio = (top + bottom) / (left + right);
-  const portrait = ratio > 0.6 && ratio < 0.85;
-  const landscape = ratio > 1.18 && ratio < 1.65;
+  const cardRatio = 63 / 88;
+  const portrait = Math.abs(ratio - cardRatio) < 0.06;
+  const landscape = Math.abs(ratio - 1 / cardRatio) < 0.12;
   if (!portrait && !landscape) return null;
   // A card photographed sideways: turn it upright (top-left = what was bottom-left)
   return landscape ? [corners[3], corners[0], corners[1], corners[2]] : corners;
@@ -586,8 +660,8 @@ function homography(from, to) {
 }
 
 // The straightened card with an even margin, or null when it can't be found
-function straightenCard(source) {
-  const corners = findCardCorners(source);
+function straightenCard(source, prior = null) {
+  const corners = findCardCorners(source, prior);
   if (!corners) return null;
 
   const cardH = STRAIGHT_CARD_HEIGHT;
@@ -653,7 +727,15 @@ function straightenCard(source) {
   // How much it was turned (for the report)
   const [[x1, y1], [x2, y2]] = corners;
   const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
-  return { canvas, angle };
+  // The card's outer edges in the straightened picture (known exactly)
+  const known = {
+    oL: margin / width,
+    oR: (margin + cardW) / width,
+    oT: margin / height,
+    oB: (margin + cardH) / height,
+    window: 0.012,
+  };
+  return { canvas, angle, known };
 }
 
 // ---------- Pictures ----------
@@ -688,19 +770,23 @@ function drawScaled(source, width, height) {
 }
 
 // A photo -> one side of a report: stored picture, small preview, centering
-async function buildSide(blob) {
+// fromCamera: taken with the outline (the card was lined up with it)
+async function buildSide(blob, fromCamera = false) {
   const image = await blobToImage(blob);
   const workScale = Math.min(1, SCAN_WORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
   const photo = drawScaled(image, image.naturalWidth * workScale, image.naturalHeight * workScale);
 
   // Straighten the card when there's background around it to find it by
-  const straight = looksCutAtCardEdge(photo) ? null : straightenCard(photo);
+  const aimed = fromCamera ? outlinePrior() : null;
+  const straight = !aimed && looksCutAtCardEdge(photo) ? null : straightenCard(photo, aimed);
   const picture = straight ? straight.canvas : photo;
   const scale = Math.min(1, SCAN_MAX_SIZE / Math.max(picture.width, picture.height));
   const canvas = scale < 1 ? drawScaled(picture, picture.width * scale, picture.height * scale) : picture;
 
   const thumbCanvas = drawScaled(canvas, (canvas.width * SCAN_THUMB_HEIGHT) / canvas.height, SCAN_THUMB_HEIGHT);
-  const { lines, stats, cropped } = measureCentering(canvas);
+  // Where the card's edges are expected: known after straightening, else the outline
+  const prior = straight ? straight.known : aimed;
+  const { lines, stats, cropped } = measureCentering(canvas, prior);
   if (straight) stats.turned = straight.angle;
   return {
     image: await canvasToBlob(canvas, 0.88),
@@ -711,14 +797,15 @@ async function buildSide(blob) {
     auto: { ...lines }, // what traq measured (to go back to after dragging)
     stats,
     cropped, // read as cut at the card's edge (no background around it)
+    prior, // where the card's edges were expected (for measuring again)
     adjusted: false,
   };
 }
 
 // From the Scan page (app.js): a new report, or a new picture for one
-async function handleScanImage(blob, target) {
+async function handleScanImage(blob, target, fromCamera = false) {
   await ensureScans();
-  const side = await buildSide(blob);
+  const side = await buildSide(blob, fromCamera);
   let report = target && scans.find((item) => item.id === target.reportId);
   if (report) {
     if (report.sides[target.side]) forgetUrls(report.sides[target.side]);
@@ -1026,7 +1113,8 @@ function createReportSide(report, sideName) {
     cut.disabled = true;
     const ok = await attempt(async () => {
       const image = await blobToImage(side.image);
-      const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), !side.cropped);
+      const cut = !side.cropped;
+      const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), cut, cut ? null : side.prior || null);
       Object.assign(side, { lines, auto: { ...lines }, stats, cropped: !side.cropped, adjusted: false });
       await saveScanReport(report);
     }, "Could not measure the picture again.");
@@ -1215,7 +1303,7 @@ function fillNumbers(box, side) {
     quality.textContent =
       `Measured ${stats.measurements} times · agreement ±${stats.lrSpread.toFixed(2)} (left/right), ` +
       `±${stats.tbSpread.toFixed(2)} (top/bottom).` +
-      (Math.max(stats.lrSpread, stats.tbSpread) > 2 ? " The measurements differ a lot: check the lines." : "") +
+      (Math.max(stats.lrSpread, stats.tbSpread) > 4 ? " The measurements differ a lot: check the lines." : "") +
       turned;
   }
 
