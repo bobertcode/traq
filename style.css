@@ -488,7 +488,7 @@ input:focus {
   z-index: 10;
   display: flex;
   gap: 4px;
-  width: min(460px, calc(100% - 24px));
+  width: min(420px, calc(100% - 32px));
   margin: 0 auto;
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 14%);
@@ -514,7 +514,7 @@ input:focus {
   top: 6px;
   bottom: 6px;
   left: 6px;
-  width: calc((100% - 28px) / 5); /* 5 tabs, 6px padding each side, 4 gaps of 4px */
+  width: calc((100% - 24px) / 4); /* 4 tabs, 6px padding each side, 3 gaps of 4px */
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
@@ -3283,4 +3283,112 @@ input.size-slider {
   stroke: none;
   font-size: 11px;
   font-weight: 700;
+}
+
+/* Scans page: the Scan button floats above the pill menu, on the side of
+   your thumb (right, or left in left-handed mode) */
+.scan-fab {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(var(--tab-height) + var(--tab-gap) + env(safe-area-inset-bottom) + 16px);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 22px 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #ef5350;
+  color: white;
+  font-size: 16px;
+  font-weight: 650;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 40%);
+  translate: 0 var(--viewport-fix, 0px);
+}
+
+.left-handed .scan-fab {
+  right: auto;
+  left: max(20px, env(safe-area-inset-left));
+}
+
+.scan-fab svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scan-fab:active {
+  transform: scale(0.96);
+}
+
+/* ---------- Collection page sorted by type: dividers ---------- */
+
+.kind-divider {
+  --kind-color: #60a5fa;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 -2px;
+  color: #d1d5db;
+  font-size: 13px;
+}
+
+.kind-divider:first-child {
+  margin-top: 0;
+}
+
+.kind-binder {
+  --kind-color: #a78bfa;
+}
+
+.kind-tomodachi {
+  --kind-color: #f472b6;
+}
+
+.kind-divider-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A small dot in the type's colour, like a set's */
+.kind-divider-name::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--kind-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-color) 25%, transparent);
+}
+
+.kind-divider-line {
+  flex: 1;
+  min-width: 16px;
+  height: 1px;
+  background: #374151;
+}
+
+.kind-divider-meta {
+  flex: none;
+  color: #6b7280;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kind-divider.complete .kind-divider-name,
+.kind-divider.complete .kind-divider-meta {
+  color: #fbbf24;
+}
+
+.kind-divider.complete .kind-divider-line {
+  background: linear-gradient(90deg, #f59e0b, transparent);
 }

@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.040",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan and Grades are now one tab, Scans: your scans, with a Scan button on the side of your thumb that opens the camera",
+      "Collection page: dividers between collections, binders and Tomobako when sorted by type"
+    ]
+  },
+  {
     "version": "v0.00.039",
     "date": "2026-11-29",
     "changes": [

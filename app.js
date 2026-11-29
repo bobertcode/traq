@@ -850,7 +850,7 @@ const tabOfView = {
   collection: "collection",
   tomodachi: "collection",
   binder: "collection",
-  scan: "scan",
+  scan: "grades", // the camera is opened from the Scans tab
   grades: "grades",
   profile: "profile",
   settings: "profile",
@@ -2935,7 +2935,17 @@ function renderCollection() {
     (a, b) => COLLECTION_SORTS[collectionSort].compare(a, b) || binders.indexOf(a) - binders.indexOf(b),
   );
 
+  // Sorted by type: a divider before each type, like the set dividers
+  const byType = collectionSort === "type";
+  let lastKind = null;
+
   sorted.forEach((binder) => {
+    const type = binder.kind || "collection";
+    if (byType && type !== lastKind) {
+      binderGrid.appendChild(createKindDivider(type, sorted.filter((item) => (item.kind || "collection") === type)));
+      lastKind = type;
+    }
+
     const tile = document.createElement("button");
     tile.type = "button";
     tile.className = "binder-tile";
@@ -2970,6 +2980,37 @@ function renderCollection() {
 }
 
 const peopleLabel = (count) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
+
+// ● Collections ──────────── 3 · 12/20  (gold with ★ when all collected)
+const KIND_TITLES = { collection: "Collections", binder: "Binders", tomodachi: "Tomobako" };
+
+function createKindDivider(kind, items) {
+  const cards = items.flatMap(cardList);
+  const owned = cards.filter((card) => card.owned).length;
+  const complete = cards.length > 0 && owned === cards.length;
+
+  const divider = document.createElement("div");
+  divider.className = `kind-divider kind-${kind}` + (complete ? " complete" : "");
+
+  const name = document.createElement("span");
+  name.className = "kind-divider-name";
+  name.textContent = KIND_TITLES[kind] || kind;
+
+  const line = document.createElement("span");
+  line.className = "kind-divider-line";
+
+  const meta = document.createElement("span");
+  meta.className = "kind-divider-meta";
+  meta.textContent = [
+    items.length.toLocaleString(),
+    cards.length ? `${complete ? "★ " : ""}${owned.toLocaleString()}/${cards.length.toLocaleString()}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  divider.append(name, line, meta);
+  return divider;
+}
 
 // ---------- Tomobako: people and their cards ----------
 // Each person is a compact card: picture, name and a small progress bar on
@@ -5567,6 +5608,10 @@ $("scanFile").addEventListener("change", () => {
 
 $("scanStart").addEventListener("click", startScan);
 
+// Scans page: the Scan button opens the camera; back returns to the scans
+$("openScan").addEventListener("click", () => showView("scan"));
+$("scanBack").addEventListener("click", () => showView("grades"));
+
 // The camera goes off while the app is in the background. Coming back shows
 // "Start camera" instead of asking for access by itself.
 document.addEventListener("visibilitychange", () => {
@@ -5578,10 +5623,11 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Left- or right-handed (Settings) ----------
 // Where things go so they're under your thumb: the side buttons on Scan
 // (flashlight, upload) and the order of the pill menu. Saved on this device.
-//   Right-handed pill menu: Scan · Grades · Home · Collection · Profile
-//   (Home in the middle). Left-handed: the same, mirrored
+//   Right-handed pill menu: Scans · Home · Collection · Profile
+//   Left-handed: the same, mirrored. The Scan button on the Scans page sits
+//   on the thumb's side too (CSS: .left-handed).
 
-const TAB_ORDER = ["scan", "grades", "home", "collection", "profile"];
+const TAB_ORDER = ["grades", "home", "collection", "profile"];
 
 function orderTabs() {
   const order = hand === "left" ? [...TAB_ORDER].reverse() : TAB_ORDER;
@@ -5697,7 +5743,7 @@ const scrollPositions = {
 };
 let currentView = "home";
 let lastMainView = "home"; // where Profile's back button returns to
-const tabLastView = { home: "home", collection: "collection", scan: "scan", grades: "grades", profile: "profile" };
+const tabLastView = { home: "home", collection: "collection", grades: "grades", profile: "profile" };
 
 function renderCurrentView() {
   if (currentView === "collection") renderCollection();
