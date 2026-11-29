@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.056",
+    "date": "2026-11-29",
+    "changes": [
+      "Version in Profile shows the version the app is running, not the name of the newest commit\n\nCo-Authored-By: Claude Opus 5.5 \u003cnoreply@anthropic.com\u003e"
+    ]
+  },
+  {
     "version": "v0.00.055",
     "date": "2026-11-29",
     "changes": [

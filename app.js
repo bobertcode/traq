@@ -5238,16 +5238,24 @@ const VERSION_KEY = "appVersion";
 
 async function showVersion() {
   const label = $("appVersion");
+
+  // The version this copy of the app is: its file names say it (app.js?v=0.00.055,
+  // set by scripts/release.ps1). Other commits in between don't count.
+  if (/^\d+\.\d+\.\d+$/.test(RUNNING_VERSION)) {
+    label.textContent = `v${RUNNING_VERSION}`;
+    return;
+  }
+
+  // Without it (e.g. opened from the files directly): the newest release on GitHub
   label.textContent = storageGet(VERSION_KEY) || "…"; // last known, while loading
-
   try {
-    const commit = await fetchJson(
-      `https://api.github.com/repos/${CONFIG.githubRepo}/commits/${CONFIG.githubBranch}`,
+    const commits = await fetchJson(
+      `https://api.github.com/repos/${CONFIG.githubRepo}/commits?sha=${CONFIG.githubBranch}&per_page=30`,
     );
-
-    // First line of the commit message, e.g. "v0.00.005"; short commit id if empty
-    const version =
-      commit.commit?.message?.split("\n")[0].trim() || commit.sha?.slice(0, 7);
+    // The newest commit named like a version ("v0.00.005")
+    const version = commits
+      .map((commit) => commit.commit?.message?.split("\n")[0].trim())
+      .find((message) => /^v\d+\.\d+\.\d+$/.test(message || ""));
 
     if (version) {
       label.textContent = version;
