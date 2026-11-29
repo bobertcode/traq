@@ -3628,6 +3628,17 @@ input.scan-search {
   stroke: #22c55e;
 }
 
+/* The share of each side on the photo, in its centering colour */
+.report-lines .line-label {
+  fill: var(--grade, white);
+  stroke: rgb(0 0 0 / 80%);
+  paint-order: stroke;
+  font-family: system-ui, sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .report-lines .line-handle {
   stroke: transparent;
   cursor: grab;
@@ -3720,90 +3731,83 @@ input.scan-search {
   display: none;
 }
 
-.centering-card {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  grid-template-rows: 1fr auto 1fr;
-  grid-template-areas:
-    ". top ."
-    "left name right"
-    ". bottom .";
+.centering-slot {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+/* The card's mini picture with its 4 numbers on it */
+.centering-card {
   position: relative;
-  width: min(100%, 158px);
+  width: min(100%, 168px);
   aspect-ratio: 63 / 88;
-  margin: 0 auto;
-  padding: 9px 7px;
   box-sizing: border-box;
   border: 2.5px solid var(--grade, #374151);
   border-radius: 12px;
   background: #1f2937;
   box-shadow: 0 0 14px var(--grade-glow, transparent);
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
 }
 
-.centering-card::before {
-  /* The border's inner edge, like the green line on the photo */
-  content: "";
+.centering-photo {
   position: absolute;
-  inset: 34px 54px;
-  border: 1.5px dashed var(--grade, #374151);
-  border-radius: 6px;
-  opacity: 0.45;
-  pointer-events: none;
-}
-
-.centering-card.empty::before {
-  display: none;
+  inset: 0;
+  background-repeat: no-repeat;
 }
 
 .centering-card.empty {
-  grid-template-areas:
-    "."
-    "name"
-    "note";
-  grid-template-columns: 1fr;
-  grid-template-rows: 1fr auto 1fr;
+  display: grid;
+  place-items: center;
   border-style: dashed;
 }
 
 .centering-card-name {
-  grid-area: name;
   color: #9ca3af;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .centering-card-empty {
-  grid-area: note;
-  align-self: start;
   font-size: 12px;
 }
 
+/* Small dark pills, readable on any artwork */
 .centering-number {
-  font-size: 14px;
-  font-weight: 700;
+  position: absolute;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgb(10 14 22 / 78%);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.35;
 }
 
 .centering-number.top {
-  grid-area: top;
-  align-self: start;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .centering-number.bottom {
-  grid-area: bottom;
-  align-self: end;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .centering-number.left {
-  grid-area: left;
-  justify-self: start;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .centering-number.right {
-  grid-area: right;
-  justify-self: end;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
 }

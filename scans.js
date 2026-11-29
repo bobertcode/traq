@@ -1660,33 +1660,51 @@ function renderReportCard(report) {
 }
 
 // ---------- Centering at a glance: front and back as small cards ----------
-// Each card shows its 4 numbers where they belong (top, left, right, bottom),
-// in the colour of their direction; the card's outline has the side's colour.
+// Each is a mini picture of the card itself (cut at its outer edges), with its
+// 4 numbers on it where they belong (top, left, right, bottom), in the colour
+// of their direction; the outline has the side's colour. Made to be
+// recognisable on a screenshot.
 function renderCenteringSummary(report) {
   const box = $("reportCentering");
   box.replaceChildren(centeringCard(report.sides.front, "Front"), centeringCard(report.sides.back, "Back"));
 }
 
 function centeringCard(side, title) {
+  const slot = document.createElement("figure");
+  slot.className = "centering-slot";
   const card = document.createElement("div");
   card.className = "centering-card";
   card.dataset.side = title.toLowerCase();
-  const name = Object.assign(document.createElement("span"), { className: "centering-card-name", textContent: title });
+  const name = Object.assign(document.createElement("figcaption"), { className: "centering-card-name", textContent: title });
   if (!side) {
     card.classList.add("empty");
-    const note = Object.assign(document.createElement("span"), { className: "centering-card-empty muted", textContent: "No photo yet" });
-    card.append(name, note);
-    return card;
+    card.append(Object.assign(document.createElement("span"), { className: "centering-card-empty muted", textContent: "No photo yet" }));
+  } else {
+    fillCenteringCard(card, side);
   }
-  fillCenteringCard(card, side, name);
-  return card;
+  slot.append(card, name);
+  return slot;
 }
 
-function fillCenteringCard(card, side, name = card.querySelector(".centering-card-name")) {
-  const c = centeringOf(side.lines);
+function fillCenteringCard(card, side) {
+  const { lines } = side;
+  const c = centeringOf(lines);
   const lr = centeringGrade(c.left);
   const tb = centeringGrade(c.top);
   setGrade(card, worseGrade(lr, tb));
+
+  // The photo, showing only the card (between the outer lines)
+  const photo = document.createElement("div");
+  photo.className = "centering-photo";
+  const spanX = Math.max(0.01, lines.oR - lines.oL);
+  const spanY = Math.max(0.01, lines.oB - lines.oT);
+  const place = (start, span) => (span >= 0.999 ? 0 : (start / (1 - span)) * 100);
+  Object.assign(photo.style, {
+    backgroundImage: `url("${urlFor(side.image)}")`,
+    backgroundSize: `${100 / spanX}% ${100 / spanY}%`,
+    backgroundPosition: `${place(lines.oL, spanX)}% ${place(lines.oT, spanY)}%`,
+  });
+
   const number = (where, value, grade, label) => {
     const element = Object.assign(document.createElement("span"), { className: `centering-number ${where}`, textContent: formatShare(value) });
     element.setAttribute("aria-label", `${label} ${formatShare(value)}`);
@@ -1694,9 +1712,9 @@ function fillCenteringCard(card, side, name = card.querySelector(".centering-car
     return element;
   };
   card.replaceChildren(
+    photo,
     number("top", c.top, tb, "Top"),
     number("left", c.left, lr, "Left"),
-    name,
     number("right", c.right, lr, "Right"),
     number("bottom", c.bottom, tb, "Bottom"),
   );
@@ -2007,6 +2025,31 @@ function drawLines(svg, side, editable) {
       svg.appendChild(svgElement("line", { ...position, class: "line-handle", "data-key": key, "stroke-width": unit * 6 }));
     }
   });
+
+  // The share of each side, inside the card next to its border, in the
+  // centering colour of its direction
+  const c = centeringOf(lines);
+  const lr = centeringGrade(c.left);
+  const tb = centeringGrade(c.top);
+  const size = unit * 4.2;
+  const label = (text, x, y, anchor, grade) => {
+    const element = svgElement("text", {
+      x,
+      y,
+      class: `line-label grade-${grade}`,
+      "font-size": size,
+      "text-anchor": anchor,
+      "stroke-width": size * 0.22,
+    });
+    element.textContent = text;
+    svg.appendChild(element);
+  };
+  const middleY = ((lines.iT + lines.iB) / 2) * h;
+  const middleX = ((lines.iL + lines.iR) / 2) * w;
+  label(`${formatShare(c.left)}%`, lines.iL * w + unit * 1.5, middleY, "start", lr);
+  label(`${formatShare(c.right)}%`, lines.iR * w - unit * 1.5, middleY + size * 1.4, "end", lr);
+  label(`${formatShare(c.top)}%`, middleX, lines.iT * h + size * 1.2, "middle", tb);
+  label(`${formatShare(c.bottom)}%`, middleX, lines.iB * h - unit * 1.5, "middle", tb);
 }
 
 function fillNumbers(box, side) {
