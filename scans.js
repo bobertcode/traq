@@ -478,15 +478,14 @@ function keepLineOrder(lines) {
 }
 
 // ---------- Straightening the card ----------
-// Photos are rarely perfectly straight. Along ~30 lines across the photo the
-// card's outer edge is found on each side (background -> card), a straight
-// line is fitted through each side's points (stray points left out), and
-// where the 4 lines cross are the card's corners (rounded corners don't
-// matter). A perspective transform then maps those corners onto an upright
-// 63 x 88 card with an even margin: rotation and a slightly tilted phone are
-// both corrected. When the card can't be found for sure, nothing is changed.
+// Photos are rarely perfectly straight. The card's outline is found roughly
+// (straight lines, or a colour map), then its 4 corners exactly (see "The
+// card's exact corners": what counts is that the corners sit on the card's
+// corners, even when its edges bow a little in between). A perspective
+// transform then maps those corners onto an upright 63 x 88 card with an even
+// margin: rotation and a slightly tilted phone are both corrected. When the
+// card can't be found for sure, nothing is changed.
 
-const STRAIGHT_LINES = 29; // lines across the photo per direction
 const STRAIGHT_MARGIN = 0.05; // margin around the straightened card (share of its width)
 const STRAIGHT_CARD_HEIGHT = 1400; // px of the straightened card
 
@@ -668,23 +667,36 @@ function fitLine(points) {
   return line;
 }
 
-// The card's outer edge near a rough position along one line: the closest
-// clear, lasting colour change (the full-size photo is more precise than the map)
-function refineEdge(edges, near, window) {
+// The card's outer edge near a rough position along one line: a clear,
+// lasting colour change (the full-size photo is more precise than the map).
+// border: the card's border colour on this side, when known. Then the
+// outermost change into that colour counts (read from outside in): a sleeve's
+// or top-loader's edge just outside the card changes into plastic, text
+// printed on the border near a corner (set number, illustrator) into ink.
+// Otherwise (or when nothing matches) the change closest to the rough position.
+function refineEdge(edges, near, window, border = null, around = null) {
   const candidates = edgeCandidates(edges, Math.max(0, Math.round(near - window - STEP_GAP - STEP_WIDTH)), Math.min(edges.step.length, Math.round(near + window + STEP_GAP + STEP_WIDTH)));
   const inWindow = candidates.filter((edge) => Math.abs(edge.at - near) <= window);
   if (!inWindow.length) return null;
   const strongest = Math.max(...inWindow.map((edge) => edge.strength));
   const persist = Math.max(6, edges.step.length * 0.02);
-  let best = null;
+  let closest = null;
   for (const edge of inWindow) {
     if (edge.strength < strongest * 0.45) continue;
     const before = meanColour(edges.profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
     const after = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + STEP_GAP + persist);
     if (colourDistance(before, after) < 25) continue;
-    if (!best || Math.abs(edge.at - near) < Math.abs(best.at - near)) best = edge;
+    if (border) {
+      const justInside = meanColour(edges.profile, edge.at + STEP_GAP, edge.at + STEP_GAP + 4);
+      const justOutside = meanColour(edges.profile, edge.at - STEP_GAP - 4, edge.at - STEP_GAP);
+      const toBorder = colourDistance(justInside, border);
+      // ...and from what's around the card (not from ink on the border)
+      const fromAround = !around || colourDistance(justOutside, around) < colourDistance(justOutside, border);
+      if (toBorder < 45 && toBorder < 0.6 * colourDistance(before, border) && fromAround) return edge.at;
+    }
+    if (!closest || Math.abs(edge.at - near) < Math.abs(closest.at - near)) closest = edge;
   }
-  return best ? best.at : null;
+  return closest ? closest.at : null;
 }
 
 // Where 2 lines cross: x = a*y + b (left / right) and y = c*x + d (top / bottom)
@@ -733,6 +745,7 @@ function cardShape(corners, tolerance = 1) {
 // taken at a slight angle (one side closer, so bigger) is also caught.
 
 const LINE_MAP_WIDTH = 480;
+const LINE_CANDIDATES = 16; // per side
 const CARD_RATIO = 63 / 88;
 
 // Edge maps: how strongly the colour changes left-right (gx) and up-down (gy)
@@ -825,14 +838,42 @@ function outsideDifference(maps, line, vertical, outward) {
   return distances.length ? median(distances) : 0;
 }
 
+// The typical colour of the strip just inside a side line (the card's border,
+// when it's the card's edge): per colour channel, the middle value
+function insideColour(maps, line, vertical, inward) {
+  const { w, h, blurred } = maps;
+  const along = vertical ? h : w;
+  const offset = Math.max(3, Math.round((vertical ? w : h) * 0.012)) * inward;
+  const channels = [[], [], []];
+  for (let t = Math.round(along * 0.25); t < along * 0.75; t += 4) {
+    const pos = Math.round(line.slope * t + line.offset + offset);
+    const x = vertical ? pos : t;
+    const y = vertical ? t : pos;
+    if (x < 0 || y < 0 || x >= w || y >= h) continue;
+    const i = (y * w + x) * 3;
+    for (let c = 0; c < 3; c++) channels[c].push(blurred[i + c]);
+  }
+  return channels[0].length ? channels.map((values) => median(values)) : null;
+}
+
+// How different the 4 sides' inside colours are (a card's border is one
+// colour all round; lines mixed from the card, its border's inner edge and a
+// top-loader are not): the biggest difference between any 2 sides
+function insideSpread(colours) {
+  if (colours.some((colour) => !colour)) return 255;
+  let worst = 0;
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) worst = Math.max(worst, colourDistance(colours[i], colours[j]));
+  return worst;
+}
+
 // Candidate lines for one direction. vertical: x = pos + slope * (y - h/2)
 // (left / right edges, scored on gx); otherwise y = pos + slope * (x - w/2).
 // Only the middle 70 % of the line counts (the card's corners are rounded).
 function lineCandidates(maps, vertical) {
   const { w, h } = maps;
-  const g = vertical ? maps.gx : maps.gy;
   const along = vertical ? h : w; // length of a line
   const across = vertical ? w : h; // positions
+  const g = vertical ? maps.gx : maps.gy;
   const slopes = [];
   for (let s = -0.34; s <= 0.3401; s += 0.01) slopes.push(s);
   const from = Math.round(along * 0.15);
@@ -875,8 +916,10 @@ function lineCandidates(maps, vertical) {
     }
   }
   found.sort((a, b) => b.score - a.score);
-  const firstHalf = found.filter((line) => line.pos < across / 2).slice(0, 7);
-  const secondHalf = found.filter((line) => line.pos >= across / 2).slice(0, 7);
+  // Text lines and the artwork box make strong lines too: enough candidates
+  // per side that the card's own edge is among them
+  const firstHalf = found.filter((line) => line.pos < across / 2).slice(0, LINE_CANDIDATES);
+  const secondHalf = found.filter((line) => line.pos >= across / 2).slice(0, LINE_CANDIDATES);
   return { firstHalf, secondHalf, middle: (vertical ? h : w) / 2 };
 }
 
@@ -889,31 +932,48 @@ function cornersFromLines(source, exact = source) {
   const verticals = lineCandidates(maps, true);
   const horizontals = lineCandidates(maps, false);
   const toLine = (line, middle) => ({ slope: line.slope, offset: line.pos - line.slope * middle });
-  let best = null;
-  for (const left of verticals.firstHalf) {
-    for (const right of verticals.secondHalf) {
-      for (const top of horizontals.firstHalf) {
-        for (const bottom of horizontals.secondHalf) {
-          const L = toLine(left, verticals.middle);
-          const R = toLine(right, verticals.middle);
-          const T = toLine(top, horizontals.middle);
-          const B = toLine(bottom, horizontals.middle);
+  // Per candidate line, once: the line, what's just outside it and just inside
+  const prepare = (list, middle, vertical, outward) =>
+    list.map((line) => {
+      const shape = toLine(line, middle);
+      return {
+        ...line,
+        line: shape,
+        outside: outsideDifference(maps, shape, vertical, outward),
+        outsideColour: insideColour(maps, shape, vertical, outward),
+        inside: insideColour(maps, shape, vertical, -outward),
+      };
+    });
+  const lefts = prepare(verticals.firstHalf, verticals.middle, true, -1);
+  const rights = prepare(verticals.secondHalf, verticals.middle, true, 1);
+  const tops = prepare(horizontals.firstHalf, horizontals.middle, false, -1);
+  const bottoms = prepare(horizontals.secondHalf, horizontals.middle, false, 1);
+  const length = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
+  const accepted = [];
+  for (const left of lefts) {
+    for (const right of rights) {
+        for (const top of tops) {
+            for (const bottom of bottoms) {
+            const L = left.line;
+          const R = right.line;
+          const T = top.line;
+          const B = bottom.line;
           const corners = [crossLines(L, T), crossLines(R, T), crossLines(R, B), crossLines(L, B)];
           if (!cardShape(corners, 1.3)) continue;
-          const length = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
           const ratio =
             (length(corners[0], corners[1]) + length(corners[3], corners[2])) /
             (length(corners[0], corners[3]) + length(corners[1], corners[2]));
           const error = Math.min(Math.abs(ratio - CARD_RATIO) / CARD_RATIO, Math.abs(ratio - 1 / CARD_RATIO) / (1 / CARD_RATIO));
           if (error > 0.03) continue;
           // Just outside a real card edge there's background (outside the
-          // artwork box or a line in the card there's still card)
-          const outside = Math.max(
-            outsideDifference(maps, L, true, -1),
-            outsideDifference(maps, R, true, 1),
-            outsideDifference(maps, T, false, -1),
-            outsideDifference(maps, B, false, 1),
-          );
+          // artwork box or a line in the card there's still card). Or a
+          // top-loader / sleeve: then the ring around the card is one colour
+          // all round, clearly unlike the card's border just inside.
+          const sides = [left, right, top, bottom];
+          const ring =
+            insideSpread(sides.map((side) => side.outsideColour)) < 45 &&
+            sides.every((side) => side.outsideColour && side.inside && colourDistance(side.outsideColour, side.inside) > 60);
+          const outside = ring ? 0 : Math.max(left.outside, right.outside, top.outside, bottom.outside);
           if (outside > 75) continue;
           // Strong edges all round, proportions close to a card's
           const strength = Math.min(left.score, right.score, top.score, bottom.score) * 2 + left.score + right.score + top.score + bottom.score;
@@ -922,11 +982,47 @@ function cornersFromLines(source, exact = source) {
           // the top-loader it sits crooked in are not
           const parallel =
             Math.exp(-(((left.slope - right.slope) / 0.04) ** 2)) * Math.exp(-(((top.slope - bottom.slope) / 0.04) ** 2));
-          const value = (strength * (1 - (error / 0.03) * 0.8) * parallel) / (1 + outside / 30);
-          if (!best || value > best.value) best = { value, lines: { left: L, right: R, top: T, bottom: B } };
+          // Just inside, all 4 sides show the same border colour. Counts as
+          // much as the outside is unsure: with clear background all round it
+          // hardly matters (a full-art card's border is every colour)
+          const spread = insideSpread([left.inside, right.inside, top.inside, bottom.inside]);
+          const unsure = ring ? 1 : Math.min(1, outside / 75);
+          const value =
+            (strength * (1 - (error / 0.03) * 0.8) * parallel) / (1 + outside / 30) / (1 + (spread / 40) ** 2 * unsure);
+          accepted.push({ value, sides, lines: { left: L, right: R, top: T, bottom: B } });
         }
       }
     }
+  }
+  let best = accepted.reduce((top, combo) => (!top || combo.value > top.value ? combo : top), null);
+  // The border's inner edge can look like a card in a ring too (the border is
+  // one colour all round). The card is then the shape just around it: a
+  // border's width further out on every side, its border the colour of that
+  // ring, with a clear edge all round (a sleeve's faint edge doesn't count).
+  const at = (side, vertical) => side.line.slope * (vertical ? maps.h / 2 : maps.w / 2) + side.line.offset;
+  for (let round = 0; best && round < 3; round++) {
+    const [bl, br, bt, bb] = best.sides;
+    const width = at(br, true) - at(bl, true);
+    const height = at(bb, false) - at(bt, false);
+    const around = accepted.filter((combo) => {
+      if (combo.value < best.value * 0.25) return false;
+      const [l, r, t, b] = combo.sides;
+      const gaps = [
+        (at(bl, true) - at(l, true)) / width,
+        (at(r, true) - at(br, true)) / width,
+        (at(bt, false) - at(t, false)) / height,
+        (at(b, false) - at(bb, false)) / height,
+      ];
+      if (gaps.some((gap) => gap < 0.012 || gap > 0.12)) return false;
+      return combo.sides.every(
+        (side, k) =>
+          side.inside && side.outsideColour && best.sides[k].outsideColour &&
+          colourDistance(side.inside, best.sides[k].outsideColour) < 45 &&
+          colourDistance(side.inside, side.outsideColour) > 60,
+      );
+    });
+    if (!around.length) break;
+    best = around.reduce((top, combo) => (combo.value > top.value ? combo : top));
   }
   if (!best) return null;
   return refineCorners(exact, best.lines, maps.w);
@@ -935,43 +1031,138 @@ function cornersFromLines(source, exact = source) {
 // Places rough side lines (at map width mapWidth) exactly on the photo at
 // 1000 px and returns the corners in the source's pixels, or null
 function refineCorners(source, roughLines, mapWidth) {
+  return exactCorners(source, roughLines, mapWidth, 0.018);
+}
+
+// ---------- The card's exact corners ----------
+// A card is rarely perfectly flat: in a sleeve or top-loader its edges bow a
+// little, so one straight line through a whole edge misses the corners (it
+// runs through the middle of the edge). What counts is the corners: the card
+// is straightened by them. So the edge is found all along each side (between
+// the rough corners), and each corner is where 2 short lines cross: each
+// fitted only to the part of its side next to that corner. The rounded corner
+// itself is left out (the first 7 % of the side); the corner is where the
+// straight parts of the 2 edges would meet, as on a square-cut card.
+const EDGE_POINTS = 56; // points per side
+const NEAR_CORNER = [0.07, 0.36]; // part of a side used for the corner next to it
+
+function exactCorners(source, roughLines, mapWidth, windowShare) {
   const px = readPixels(source, 1000);
   const toPx = px.w / mapWidth;
-  const sides = { left: [], right: [], top: [], bottom: [] };
-  const window = Math.max(4, px.w * 0.012);
-  const at = (line, t) => (line.slope * (t / toPx) + line.offset) * toPx;
-  for (let k = 0; k < STRAIGHT_LINES; k++) {
-    const f = 0.18 + (0.64 * k) / (STRAIGHT_LINES - 1);
-    const y = px.h * f;
-    const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
-    const left = refineEdge(row, at(roughLines.left, y), window);
-    const right = refineEdge(reverseEdges(row), px.w - 1 - at(roughLines.right, y), window);
-    if (left !== null) sides.left.push([y, left]);
-    if (right !== null) sides.right.push([y, px.w - 1 - right]);
-
-    const x = px.w * f;
-    const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
-    const top = refineEdge(column, at(roughLines.top, x), window);
-    const bottom = refineEdge(reverseEdges(column), px.h - 1 - at(roughLines.bottom, x), window);
-    if (top !== null) sides.top.push([x, top]);
-    if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
-  }
-  // Where the photo gives no clear edge, the rough line is used
-  const lines = Object.fromEntries(
-    Object.entries(sides).map(([name, points]) => {
-      const line = fitLine(points);
-      return [name, line || { slope: roughLines[name].slope, offset: roughLines[name].offset * toPx }];
-    }),
+  const rough = Object.fromEntries(
+    Object.entries(roughLines).map(([name, line]) => [name, { slope: line.slope, offset: line.offset * toPx }]),
   );
+  const at = (line, t) => line.slope * t + line.offset;
+  const roughCorners = [
+    crossLines(rough.left, rough.top),
+    crossLines(rough.right, rough.top),
+    crossLines(rough.right, rough.bottom),
+    crossLines(rough.left, rough.bottom),
+  ];
+  const window = Math.max(4, px.w * windowShare);
+
+  // The card's border colour on each side: just inside the rough line, along
+  // the middle of the side (per colour channel, the middle value); with
+  // inward = -1 what's just outside instead
+  const inset = Math.max(3, px.w * 0.012);
+  const borderColour = (name, a, b, vertical, inward) => {
+    const from = vertical ? roughCorners[a][1] : roughCorners[a][0];
+    const to = vertical ? roughCorners[b][1] : roughCorners[b][0];
+    const channels = [[], [], []];
+    for (let k = 0; k <= 20; k++) {
+      const t = Math.round(from + (to - from) * (0.3 + (0.4 * k) / 20));
+      const pos = Math.round(at(rough[name], t) + inset * inward);
+      const x = vertical ? pos : t;
+      const y = vertical ? t : pos;
+      if (x < 0 || y < 0 || x >= px.w || y >= px.h) continue;
+      const p = (y * px.w + x) * 4;
+      for (let c = 0; c < 3; c++) channels[c].push(px.data[p + c]);
+    }
+    return channels[0].length ? channels.map((values) => median(values)) : null;
+  };
+  const borders = {
+    left: borderColour("left", 0, 3, true, 1),
+    right: borderColour("right", 1, 2, true, -1),
+    top: borderColour("top", 0, 1, false, 1),
+    bottom: borderColour("bottom", 3, 2, false, -1),
+  };
+  // What's around the card, just outside each side (background, plastic...)
+  const arounds = {
+    left: borderColour("left", 0, 3, true, -1),
+    right: borderColour("right", 1, 2, true, 1),
+    top: borderColour("top", 0, 1, false, -1),
+    bottom: borderColour("bottom", 3, 2, false, 1),
+  };
+
+  // Edge points along one side, from corner a to corner b: [t, position, share]
+  // (share: 0 at a, 1 at b). Vertical sides: t = y; horizontal: t = x.
+  const sidePoints = (name, a, b, vertical, reverse) => {
+    const from = vertical ? roughCorners[a][1] : roughCorners[a][0];
+    const to = vertical ? roughCorners[b][1] : roughCorners[b][0];
+    const limit = vertical ? px.h : px.w;
+    const points = [];
+    for (let k = 0; k < EDGE_POINTS; k++) {
+      const share = 0.02 + (0.96 * k) / (EDGE_POINTS - 1);
+      const t = from + (to - from) * share;
+      if (t < 2 || t > limit - 3) continue;
+      const profile = edgesOf(colourProfile(px, vertical ? "x" : "y", t - 1, t + 2));
+      const size = vertical ? px.w : px.h;
+      const expected = at(rough[name], t);
+      const found = reverse
+        ? refineEdge(reverseEdges(profile), size - 1 - expected, window, borders[name], arounds[name])
+        : refineEdge(profile, expected, window, borders[name], arounds[name]);
+      if (found !== null) points.push([t, reverse ? size - 1 - found : found, share]);
+    }
+    return points;
+  };
+  const sides = {
+    left: sidePoints("left", 0, 3, true, false), // share 0 at the top-left corner
+    right: sidePoints("right", 1, 2, true, true), // share 0 at the top-right corner
+    top: sidePoints("top", 0, 1, false, false), // share 0 at the top-left corner
+    bottom: sidePoints("bottom", 3, 2, false, true), // share 0 at the bottom-left corner
+  };
+
+  // A whole side's line (where the photo gives no clear edge: the rough line)
+  const whole = Object.fromEntries(
+    Object.entries(sides).map(([name, points]) => [name, fitLine(points.map(([t, v]) => [t, v])) || rough[name]]),
+  );
+  if (Object.values(sides).some((points) => points.length < EDGE_POINTS * 0.35)) return null;
+
+  // The line of one side next to one of its corners (end: 0 or 1)
+  const nearLine = (name, end) => {
+    const points = sides[name]
+      .filter(([, , share]) => {
+        const fromCorner = end === 0 ? share : 1 - share;
+        return fromCorner >= NEAR_CORNER[0] && fromCorner <= NEAR_CORNER[1];
+      })
+      .map(([t, v]) => [t, v]);
+    const base = whole[name];
+    if (points.length < 4) return base;
+    // A short piece's own direction is noisy (a few pixels of glare or ink
+    // tilt it a lot). So: the whole side's direction, moved to where this
+    // piece of the edge really is (the typical distance of its points)
+    const shift = median(points.map(([t, v]) => v - (base.slope * t + base.offset)));
+    return { slope: base.slope, offset: base.offset + shift };
+  };
+
   const scale = (source.naturalWidth || source.width) / px.w;
   const corners = [
-    crossLines(lines.left, lines.top),
-    crossLines(lines.right, lines.top),
-    crossLines(lines.right, lines.bottom),
-    crossLines(lines.left, lines.bottom),
+    crossLines(nearLine("left", 0), nearLine("top", 0)),
+    crossLines(nearLine("right", 0), nearLine("top", 1)),
+    crossLines(nearLine("right", 1), nearLine("bottom", 1)),
+    crossLines(nearLine("left", 1), nearLine("bottom", 0)),
   ].map(([x, y]) => [x * scale, y * scale]);
-  const shape = cardShape(corners);
+  // A little more room than strict: a phone not held perfectly flat makes the
+  // nearer side a few % longer. The proportions stay a card's, though (a
+  // top-loader's are about 0.77)
+  const shape = cardShape(corners, 1.3);
   if (!shape) return null;
+  const sideLength = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
+  const ratio =
+    (sideLength(corners[0], corners[1]) + sideLength(corners[3], corners[2])) /
+    (sideLength(corners[0], corners[3]) + sideLength(corners[1], corners[2]));
+  const wanted = shape === "portrait" ? CARD_RATIO : 1 / CARD_RATIO;
+  if (Math.abs(ratio - wanted) / wanted > 0.04) return null;
   // A card photographed sideways: turn it upright (top-left = what was bottom-left)
   return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
 }
@@ -1028,9 +1219,8 @@ function findCardCorners(source) {
 
 // The card's 4 corners from the colour map (see cardMap), or null.
 // 1. Colour map, from the middle outwards: roughly where each edge is.
-// 2. Along ~30 lines per side on the full-size photo: the exact edge, close
-//    to that rough position. 3. Straight lines through those points, corners
-//    where they cross, and a strict card-shape check.
+// 2. The exact corners near that rough outline (exactCorners), with a
+//    card-shape check.
 function cornersFromColourMap(source) {
   const map = cardMap(source);
   const run = Math.max(4, Math.round(Math.min(map.w, map.h) * 0.04)); // solid background
@@ -1068,50 +1258,8 @@ function cornersFromColourMap(source) {
   ];
   if (!cardShape(roughCorners, 1.6)) return null; // the rough outline must already look like a card
 
-  // Exact edges on the photo at 1000 px, near the rough lines
-  const px = readPixels(source, 1000);
-  const toPx = px.w / map.w;
-  const sides = { left: [], right: [], top: [], bottom: [] };
-  const window = Math.max(4, px.w * 0.015);
-  for (let k = 0; k < STRAIGHT_LINES; k++) {
-    const f = 0.22 + (0.56 * k) / (STRAIGHT_LINES - 1);
-    const y = px.h * f;
-    const row = edgesOf(colourProfile(px, "x", y - 1, y + 2));
-    const roughLeft = (roughLines.left.slope * (y / toPx) + roughLines.left.offset) * toPx;
-    const roughRight = (roughLines.right.slope * (y / toPx) + roughLines.right.offset) * toPx;
-    const left = refineEdge(row, roughLeft, window);
-    const right = refineEdge(reverseEdges(row), px.w - 1 - roughRight, window);
-    if (left !== null) sides.left.push([y, left]);
-    if (right !== null) sides.right.push([y, px.w - 1 - right]);
-
-    const x = px.w * f;
-    const column = edgesOf(colourProfile(px, "y", x - 1, x + 2));
-    const roughTop = (roughLines.top.slope * (x / toPx) + roughLines.top.offset) * toPx;
-    const roughBottom = (roughLines.bottom.slope * (x / toPx) + roughLines.bottom.offset) * toPx;
-    const top = refineEdge(column, roughTop, window);
-    const bottom = refineEdge(reverseEdges(column), px.h - 1 - roughBottom, window);
-    if (top !== null) sides.top.push([x, top]);
-    if (bottom !== null) sides.bottom.push([x, px.h - 1 - bottom]);
-  }
-  // Where the photo gives no clear edge, the colour map's line is used
-  const lines = Object.fromEntries(
-    Object.entries(sides).map(([name, points]) => {
-      const line = fitLine(points);
-      return [name, line || { slope: roughLines[name].slope, offset: roughLines[name].offset * toPx }];
-    }),
-  );
-  const scale = (source.naturalWidth || source.width) / px.w;
-  const corners = [
-    crossLines(lines.left, lines.top),
-    crossLines(lines.right, lines.top),
-    crossLines(lines.right, lines.bottom),
-    crossLines(lines.left, lines.bottom),
-  ].map(([x, y]) => [x * scale, y * scale]);
-
-  const shape = cardShape(corners);
-  if (!shape) return null;
-  // A card photographed sideways: turn it upright (top-left = what was bottom-left)
-  return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
+  // Exact edges and corners on the photo, near the rough lines
+  return exactCorners(source, roughLines, map.w, 0.015);
 }
 
 // Perspective transform taking (x, y) to (u, v) for 4 point pairs:
@@ -1206,7 +1354,9 @@ function straightenCard(source) {
   // How much it was turned (for the report)
   const [[x1, y1], [x2, y2]] = corners;
   const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
-  // The card's outer edges in the straightened picture (known exactly)
+  // The card's outer edges in the straightened picture (known closely; each
+  // strip still finds the exact edge near them: steadier than taking the
+  // corners' lines as they are)
   const known = {
     oL: margin / width,
     oR: (margin + cardW) / width,
@@ -1214,7 +1364,7 @@ function straightenCard(source) {
     oB: (margin + cardH) / height,
     window: 0.012,
   };
-  return { canvas, angle, known };
+  return { canvas, angle, known, corners };
 }
 
 // ---------- Pictures ----------
@@ -1325,11 +1475,28 @@ function scanMatches(report, query) {
 
 const formatShare = (value) => value.toFixed(2);
 
-function centeringSummary(side) {
-  if (!side) return "";
-  const c = centeringOf(side.lines);
-  return `L/R ${formatShare(c.left)}/${formatShare(c.right)} · T/B ${formatShare(c.top)}/${formatShare(c.bottom)}`;
+// ---------- Centering colours ----------
+// By the bigger side of a split (52.3 / 47.7 counts as 52.3), rounded:
+// up to 51 gold, 52-53 glowing purple, 54-55 green, worse than 55 / 45 grey
+function centeringGrade(share) {
+  const bigger = Math.max(share, 100 - share);
+  if (bigger < 51.5) return "gold";
+  if (bigger < 53.5) return "purple";
+  if (bigger < 55.5) return "green";
+  return "grey";
 }
+const GRADE_ORDER = ["gold", "purple", "green", "grey"];
+const worseGrade = (...grades) => grades.reduce((worst, grade) => (GRADE_ORDER.indexOf(grade) > GRADE_ORDER.indexOf(worst) ? grade : worst));
+// One side's colour: its worse direction (left/right or top/bottom)
+function sideGrade(side) {
+  if (!side) return null;
+  const c = centeringOf(side.lines);
+  return worseGrade(centeringGrade(c.left), centeringGrade(c.top));
+}
+const setGrade = (element, grade) => {
+  GRADE_ORDER.forEach((name) => element.classList.remove(`grade-${name}`));
+  if (grade) element.classList.add(`grade-${grade}`);
+};
 
 async function renderScans() {
   await ensureScans();
@@ -1383,9 +1550,17 @@ function createScanRow(report) {
     .filter(Boolean)
     .join(" · ");
 
+  // Thumbnail outline and numbers in the centering colours
+  setGrade(picture, sideGrade(front));
   const values = document.createElement("span");
   values.className = "scan-row-values";
-  values.textContent = centeringSummary(front);
+  const c = centeringOf(front.lines);
+  const pair = (label, a, b) => {
+    const span = Object.assign(document.createElement("span"), { textContent: `${label} ${formatShare(a)}/${formatShare(b)}` });
+    setGrade(span, centeringGrade(a));
+    return span;
+  };
+  values.append(pair("L/R", c.left, c.right), " · ", pair("T/B", c.top, c.bottom));
 
   text.append(name, meta, values);
   row.append(picture, text);
@@ -1424,6 +1599,7 @@ async function renderScanReport() {
   }
   $("reportTitle").textContent = report.card?.name || "Scan report";
   renderReportCard(report);
+  renderCenteringSummary(report);
   $("reportFront").replaceChildren(createReportSide(report, "front"));
   $("reportBackSide").replaceChildren(createReportSide(report, "back"));
 }
@@ -1458,6 +1634,8 @@ function renderReportCard(report) {
     picture.appendChild(image);
   }
   picture.addEventListener("click", () => openCardDetails(card));
+  // Its outline in the front's centering colour
+  setGrade(picture, sideGrade(report.sides.front));
 
   const text = document.createElement("div");
   text.className = "report-card-text";
@@ -1479,6 +1657,49 @@ function renderReportCard(report) {
   change.addEventListener("click", () => linkScanToCard(report));
 
   box.append(picture, text, change);
+}
+
+// ---------- Centering at a glance: front and back as small cards ----------
+// Each card shows its 4 numbers where they belong (top, left, right, bottom),
+// in the colour of their direction; the card's outline has the side's colour.
+function renderCenteringSummary(report) {
+  const box = $("reportCentering");
+  box.replaceChildren(centeringCard(report.sides.front, "Front"), centeringCard(report.sides.back, "Back"));
+}
+
+function centeringCard(side, title) {
+  const card = document.createElement("div");
+  card.className = "centering-card";
+  card.dataset.side = title.toLowerCase();
+  const name = Object.assign(document.createElement("span"), { className: "centering-card-name", textContent: title });
+  if (!side) {
+    card.classList.add("empty");
+    const note = Object.assign(document.createElement("span"), { className: "centering-card-empty muted", textContent: "No photo yet" });
+    card.append(name, note);
+    return card;
+  }
+  fillCenteringCard(card, side, name);
+  return card;
+}
+
+function fillCenteringCard(card, side, name = card.querySelector(".centering-card-name")) {
+  const c = centeringOf(side.lines);
+  const lr = centeringGrade(c.left);
+  const tb = centeringGrade(c.top);
+  setGrade(card, worseGrade(lr, tb));
+  const number = (where, value, grade, label) => {
+    const element = Object.assign(document.createElement("span"), { className: `centering-number ${where}`, textContent: formatShare(value) });
+    element.setAttribute("aria-label", `${label} ${formatShare(value)}`);
+    setGrade(element, grade);
+    return element;
+  };
+  card.replaceChildren(
+    number("top", c.top, tb, "Top"),
+    number("left", c.left, lr, "Left"),
+    name,
+    number("right", c.right, lr, "Right"),
+    number("bottom", c.bottom, tb, "Bottom"),
+  );
 }
 
 function linkScanToCard(report) {
@@ -1544,6 +1765,8 @@ function createReportSide(report, sideName) {
   const redraw = () => {
     drawLines(overlay, side, adjusting[sideName]);
     fillNumbers(numbers, side);
+    const summary = document.querySelector(`#reportCentering .centering-card[data-side="${sideName}"]`);
+    if (summary) fillCenteringCard(summary, side);
   };
   redraw();
   // Dragging redraws only the lines and numbers; letting go saves and redraws
@@ -1762,7 +1985,6 @@ function svgElement(name, attributes) {
 function drawLines(svg, side, editable) {
   const { w, h, lines } = side;
   const unit = Math.min(w, h) / 100; // 1 % of the picture's short side
-  const c = centeringOf(lines);
   svg.replaceChildren();
 
   const vertical = (key) => ({ x1: lines[key] * w, y1: 0, x2: lines[key] * w, y2: h });
@@ -1785,43 +2007,16 @@ function drawLines(svg, side, editable) {
       svg.appendChild(svgElement("line", { ...position, class: "line-handle", "data-key": key, "stroke-width": unit * 6 }));
     }
   });
-
-  // The share of each side, inside the card next to its border
-  const size = unit * 4.2;
-  const label = (text, x, y, anchor) => {
-    const element = svgElement("text", { x, y, class: "line-label", "font-size": size, "text-anchor": anchor, "stroke-width": size * 0.22 });
-    element.textContent = text;
-    svg.appendChild(element);
-  };
-  const middleY = ((lines.iT + lines.iB) / 2) * h;
-  const middleX = ((lines.iL + lines.iR) / 2) * w;
-  label(`${formatShare(c.left)}%`, lines.iL * w + unit * 1.5, middleY, "start");
-  label(`${formatShare(c.right)}%`, lines.iR * w - unit * 1.5, middleY + size * 1.4, "end");
-  label(`${formatShare(c.top)}%`, middleX, lines.iT * h + size * 1.2, "middle");
-  label(`${formatShare(c.bottom)}%`, middleX, lines.iB * h - unit * 1.5, "middle");
 }
 
 function fillNumbers(box, side) {
-  const c = centeringOf(side.lines);
-  const cell = (name, value) => {
-    const element = document.createElement("div");
-    element.className = "report-number";
-    const label = Object.assign(document.createElement("span"), { className: "muted", textContent: name });
-    const number = Object.assign(document.createElement("strong"), { textContent: `${formatShare(value)} %` });
-    element.append(label, number);
-    return element;
-  };
-
-  const ratios = document.createElement("div");
-  ratios.className = "report-ratios";
-  ratios.textContent = `Left / right ${formatShare(c.left)} / ${formatShare(c.right)} · Top / bottom ${formatShare(c.top)} / ${formatShare(c.bottom)}`;
-
-  // How sure: how much the single measurements agreed (or set by hand)
+  // The numbers are in the cards at the top; here: how sure the measurement is
+  // (how much the single measurements agreed, or set by hand)
   const quality = document.createElement("p");
   quality.className = "muted report-quality";
   const { stats } = side;
   // Straightened: by how much it was turned
-  const turned = stats.turned != null ? ` Card straightened (turned ${Math.abs(stats.turned).toFixed(1)}°).` : "";
+  const turned = stats.turned != null ? ` Card straightened by its corners (turned ${Math.abs(stats.turned).toFixed(1)}°).` : "";
   if (side.adjusted) {
     quality.textContent = "Lines adjusted by hand." + turned;
   } else if (stats.missing.length) {
@@ -1833,15 +2028,7 @@ function fillNumbers(box, side) {
       (Math.max(stats.lrSpread, stats.tbSpread) > 4 ? " The measurements differ a lot: check the lines." : "") +
       turned;
   }
-
-  box.replaceChildren(
-    cell("Left", c.left),
-    cell("Right", c.right),
-    cell("Top", c.top),
-    cell("Bottom", c.bottom),
-    ratios,
-    quality,
-  );
+  box.replaceChildren(quality);
 }
 
 // Adjust lines: drag a line (finger or mouse) to move it

@@ -1,5 +1,15 @@
 [
   {
+    "version": "unreleased",
+    "date": "2026-11-29",
+    "changes": [
+      "Scan report: front and back centering at a glance as two small cards, each number where it belongs (top, left, right, bottom)",
+      "Centering colours by the bigger side: up to 51 gold, 52–53 glowing purple, 54–55 green, worse grey; also on the scan list and the card picture",
+      "Card corners are placed by the edge right next to each corner, so slightly bowed cards in sleeves and top-loaders straighten better",
+      "Card search: finds a card's own edge more reliably next to text lines and the artwork box, and the card rather than its border's inner edge in a top-loader"
+    ]
+  },
+  {
     "version": "v0.00.048",
     "date": "2026-11-29",
     "changes": [
