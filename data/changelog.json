@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.078",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: a new online shop starts with its website; Fill in gets the name (and a note) from the website, or from the web address"
+    ]
+  },
+  {
     "version": "v0.00.077",
     "date": "2026-11-30",
     "changes": [

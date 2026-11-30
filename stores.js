@@ -913,6 +913,82 @@ async function findStorePosition({ name, address, postcode, city, position }) {
   return null;
 }
 
+// ---------- Online shops: name from the website ----------
+
+// "www.kofuku.de" → "Kofuku", "shop.example.co.uk" → "Example"
+function nameFromDomain(url) {
+  try {
+    const parts = new URL(url).hostname.replace(/^www\./, "").split(".");
+    if (parts.length < 2) return "";
+    const short = parts.length > 2 && parts[parts.length - 2].length <= 3; // co.uk, com.au…
+    const base = parts[parts.length - (short ? 3 : 2)] || parts[0];
+    return base.charAt(0).toLocaleUpperCase() + base.slice(1);
+  } catch {
+    return "";
+  }
+}
+
+// The shop's own name and description, read from its page by
+// supabase/functions/site-info (browsers can't read other sites themselves)
+async function fetchSiteInfo(url) {
+  const { data, error } = await sb.functions.invoke("site-info", { body: { url } });
+  if (error) {
+    let reason = error.message;
+    try {
+      reason = (await error.context?.json())?.error || reason;
+    } catch {}
+    const failure = new Error(reason);
+    failure.unreachable = ["FunctionsFetchError", "FunctionsRelayError"].includes(error.name) || error.context?.status === 404;
+    throw failure;
+  }
+  return data;
+}
+
+function showSiteInfo(text) {
+  $("storeSiteInfo").textContent = text;
+  $("storeSiteInfo").hidden = stores.kind !== "online" || !text;
+}
+
+let siteLookupId = 0;
+
+async function lookUpSite() {
+  const url = cleanUrl($("storeUrl").value);
+  if (!url) {
+    showSiteInfo(url === null ? "That doesn't look like a web address." : "Paste the shop's website first.");
+    return;
+  }
+  const id = ++siteLookupId;
+  const fill = (field, value) => {
+    const input = $(field);
+    if (!value || (input.value.trim() && input.value !== input.dataset.auto)) return;
+    input.value = value;
+    input.dataset.auto = value;
+  };
+  $("storeSiteLookup").disabled = true;
+  showSiteInfo("Reading the website…");
+  let info = null;
+  let problem = "";
+  try {
+    info = await fetchSiteInfo(url);
+  } catch (error) {
+    console.error(error);
+    problem = error.unreachable
+      ? "Reading websites needs a one-time setup (supabase/functions/site-info), so the name comes from the web address."
+      : `Couldn't read the website (${error.message}), so the name comes from the web address.`;
+  }
+  if (id !== siteLookupId) return;
+  $("storeSiteLookup").disabled = false;
+  fill("storeName", info?.name || nameFromDomain(url));
+  fill("storeNote", info?.description);
+  showSiteInfo(problem || (info?.name ? `Found: ${info.name}. Change anything you like.` : "The website has no name in it, so it comes from the web address."));
+}
+
+$("storeSiteLookup").addEventListener("click", lookUpSite);
+// A pasted website fills in the rest right away (online shops)
+$("storeUrl").addEventListener("change", () => {
+  if (stores.kind === "online" && cleanUrl($("storeUrl").value)) lookUpSite();
+});
+
 // ---------- Admins: adding and editing shops ----------
 
 const storeDialog = $("storeDialog");
@@ -927,6 +1003,12 @@ function setStoreKind(kind) {
   $("storeLocalFields").hidden = kind !== "local";
   $("storeLinkFields").hidden = kind !== "local";
   $("storeUrlLabel").textContent = kind === "online" ? "Website" : "Website (optional)";
+  // Online shops: the website comes first (Fill in gets the name). Shops to visit: after the name.
+  const site = $("storeSiteFields");
+  if (kind === "online") $("storeLinkFields").before(site);
+  else $("storeName").closest(".field").after(site);
+  $("storeSiteLookupRow").hidden = kind !== "online";
+  $("storeSiteInfo").hidden = kind !== "online" || !$("storeSiteInfo").textContent;
 }
 
 // Under the Find location button: whether the shop's position is known
@@ -957,6 +1039,9 @@ function openStoreEditor(store = null) {
   AUTO_FIELDS.forEach((id) => delete $(id).dataset.auto);
   if (!store && currentCity) $("storeCity").dataset.auto = currentCity;
   lookupId += 1; // a lookup still running belongs to the shop opened before
+  siteLookupId += 1;
+  $("storeSiteLookup").disabled = false;
+  showSiteInfo(store ? "" : "Paste the shop's website and tap Fill in: the name and a note are filled in.");
   $("storeLookup").disabled = false;
   stores.place = store && hasPosition(store) ? { lat: store.lat, lng: store.lng, source: "saved" } : null;
   showPlaceInfo();
@@ -965,10 +1050,10 @@ function openStoreEditor(store = null) {
   $("storeCityList").replaceChildren(...storeCities().map((city) => Object.assign(document.createElement("option"), { value: city.name })));
   setStoreKind(store?.kind || (storeCityPicks.size ? "local" : stores.kind));
   storeDialog.showModal();
-  if (!store) $(stores.kind === "local" ? "storeMaps" : "storeName").focus();
+  if (!store) $(stores.kind === "local" ? "storeMaps" : "storeUrl").focus();
 }
 
-const AUTO_FIELDS = ["storeName", "storeUrl", "storeCity", "storeAddress"];
+const AUTO_FIELDS = ["storeName", "storeUrl", "storeCity", "storeAddress", "storeNote"];
 
 // Reads the Maps link (following a short one), fills in the empty fields
 // and finds the position. Returns false when no position was found.

@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.077" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.078" />
   </head>
 
   <body>
@@ -958,10 +958,18 @@
           <input id="storeName" type="text" maxlength="80" autocomplete="off" required />
         </label>
 
-        <label class="field">
-          <span id="storeUrlLabel">Website</span>
-          <input id="storeUrl" type="url" inputmode="url" placeholder="https://" autocomplete="off" autocapitalize="none" />
-        </label>
+        <!-- Online shops start with the website (moved to the top, see setStoreKind):
+             Fill in gets the name; shops to visit have it further down -->
+        <div id="storeSiteFields">
+          <label class="field">
+            <span id="storeUrlLabel">Website</span>
+            <input id="storeUrl" type="url" inputmode="url" placeholder="https://" autocomplete="off" autocapitalize="none" />
+          </label>
+          <div id="storeSiteLookupRow" class="store-lookup-row">
+            <button id="storeSiteLookup" class="pill-button primary-pill" type="button">Fill in</button>
+          </div>
+          <p id="storeSiteInfo" class="muted social-note store-place" hidden></p>
+        </div>
 
         <div id="storeLocalFields">
           <label class="field">
@@ -1036,9 +1044,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.077" defer></script>
-    <script src="./scans.js?v=0.00.077" defer></script>
-    <script src="./social.js?v=0.00.077" defer></script>
-    <script src="./stores.js?v=0.00.077" defer></script>
+    <script src="./app.js?v=0.00.078" defer></script>
+    <script src="./scans.js?v=0.00.078" defer></script>
+    <script src="./social.js?v=0.00.078" defer></script>
+    <script src="./stores.js?v=0.00.078" defer></script>
   </body>
 </html>
