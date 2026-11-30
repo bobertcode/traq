@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.066",
+    "date": "2026-11-30",
+    "changes": [
+      "Card details slide up from the bottom and slide back down when closed",
+      "Social is now Community, with two pages: Social and Stores",
+      "Stores: online shops and shops to visit as cards, shops to visit can be filtered by city; admins add, edit and delete them"
+    ]
+  },
+  {
     "version": "v0.00.065",
     "date": "2026-11-29",
     "changes": [

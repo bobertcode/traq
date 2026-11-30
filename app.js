@@ -1003,6 +1003,7 @@ const views = {
   addFriend: $("addFriendView"),
   friend: $("friendView"),
   friendBinder: $("friendBinderView"),
+  stores: $("storesView"),
   profile: $("profileView"),
   settings: $("settingsView"),
 };
@@ -1021,6 +1022,7 @@ const tabOfView = {
   addFriend: "social", // search by username
   friend: "social", // someone's profile
   friendBinder: "social", // a collection a friend shared
+  stores: "social", // Community → Stores: online shops and shops to visit
   profile: "profile",
   settings: "profile",
 };
@@ -5313,6 +5315,7 @@ async function recheckAdmin() {
   if (admin === isAdmin) return;
   isAdmin = admin;
   if (currentView === "profile") renderProfile();
+  if (currentView === "stores") renderStores(); // stores.js: the admin buttons
 }
 
 function renderSettings() {
@@ -6155,7 +6158,7 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Left- or right-handed (Settings) ----------
 // Where things go so they're under your thumb: the side buttons on Scan
 // (flashlight, upload) and the order of the pill menu. Saved on this device.
-//   Right-handed pill menu: Scans · Social · Home · Collection · Profile
+//   Right-handed pill menu: Scans · Community · Home · Collection · Profile
 //   (Home in the middle). Left-handed: the same, mirrored. The Scan button
 //   on the Scans page sits on the thumb's side too (CSS: .left-handed).
 
@@ -6276,6 +6279,7 @@ const scrollPositions = {
   addFriend: 0,
   friend: 0,
   friendBinder: 0,
+  stores: 0,
   profile: 0,
   settings: 0,
 };
@@ -6295,6 +6299,7 @@ function renderCurrentView() {
   if (currentView === "addFriend") renderAddFriend(); // social.js
   if (currentView === "friend") renderFriendProfile(); // social.js
   if (currentView === "friendBinder") renderFriendBinder(); // social.js
+  if (currentView === "stores") renderStores(); // stores.js
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }
@@ -6528,7 +6533,32 @@ tabs.forEach((tab) => {
   });
 });
 
-$("closeDialog").addEventListener("click", () => cardDialog.close());
+// Card details slide back down before closing (style.css: #cardDialog.closing)
+function closeCardDialog() {
+  if (!cardDialog.open || cardDialog.classList.contains("closing")) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    cardDialog.close();
+    return;
+  }
+  cardDialog.classList.add("closing");
+  let done = false;
+  const finish = (event) => {
+    if (done || (event && event.target !== cardDialog)) return; // not a child's animation
+    done = true;
+    cardDialog.removeEventListener("animationend", finish);
+    cardDialog.classList.remove("closing");
+    cardDialog.close();
+  };
+  cardDialog.addEventListener("animationend", finish);
+  setTimeout(finish, 260); // in case the animation doesn't run
+}
+
+$("closeDialog").addEventListener("click", closeCardDialog);
+// Esc / the phone's back gesture: the same slide down
+cardDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeCardDialog();
+});
 $("detailCardmarket").addEventListener("click", openCardmarket);
 $("detailAdd").addEventListener("click", () => {
   if (detailCard) openPicker(detailCard);

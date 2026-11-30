@@ -344,3 +344,50 @@ create policy "Friends see shared binder cards" on public.binder_cards
     and public.binder_is_shared(binder_id)
     and public.are_friends((select auth.uid()), user_id)
   );
+
+-- ---------- Stores: Community → Stores ----------
+-- Online shops (a website) and shops to visit (a city, optionally an address
+-- and a Google Maps link). Everyone sees them, also without an account; only
+-- admins add, change and delete them.
+
+create table if not exists public.stores (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('online', 'local')),
+  name text not null check (char_length(btrim(name)) between 1 and 80),
+  url text check (url is null or url ~* '^https?://'),
+  city text check (city is null or char_length(btrim(city)) between 1 and 60),
+  address text check (address is null or char_length(address) <= 160),
+  maps_url text check (maps_url is null or maps_url ~* '^https?://'),
+  note text check (note is null or char_length(note) <= 200),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  -- an online shop needs its website, a shop to visit its city
+  constraint stores_kind_fields check (
+    (kind = 'online' and url is not null) or (kind = 'local' and city is not null)
+  )
+);
+
+alter table public.stores enable row level security;
+grant select on public.stores to anon, authenticated;
+grant insert, update, delete on public.stores to authenticated;
+
+drop policy if exists "Everyone sees stores" on public.stores;
+create policy "Everyone sees stores" on public.stores
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists "Admins add stores" on public.stores;
+create policy "Admins add stores" on public.stores
+  for insert to authenticated
+  with check ((select public.is_admin()));
+
+drop policy if exists "Admins change stores" on public.stores;
+create policy "Admins change stores" on public.stores
+  for update to authenticated
+  using ((select public.is_admin()))
+  with check ((select public.is_admin()));
+
+drop policy if exists "Admins delete stores" on public.stores;
+create policy "Admins delete stores" on public.stores
+  for delete to authenticated
+  using ((select public.is_admin()));
