@@ -195,10 +195,9 @@ async function pickNearMe() {
 const MAP_ICON =
   '<svg class="store-go-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z" /><path d="M9 4v14M15 6v14" /></svg>';
 
-// Phones open the system's maps app instead of a browser:
-//  - iPhone: an Apple Maps link. It opens the navigation app chosen in
-//    Settings → Apps → Default Apps → Navigation (EU, iOS 18.4 and later),
-//    otherwise Apple Maps.
+// Phones open a maps app instead of a browser:
+//  - iPhone: the app chosen in Settings → Open shops in (app.js: mapsApp).
+//    iOS ignores its default navigation app for links from web apps.
 //  - Android: a geo: link, which opens the default maps app.
 // Computers keep the Google Maps link in a new tab.
 function appleMapsUrl(store) {
@@ -213,10 +212,26 @@ function geoUrl(store) {
   return `geo:0,0?q=${encodeURIComponent([store.name, store.address, store.city].filter(Boolean).join(", "))}`;
 }
 
+// The Google Maps app, searching for the shop by name and address near its position
+function googleMapsAppUrl(store) {
+  const params = new URLSearchParams({ q: [store.name, store.address, store.city].filter(Boolean).join(", ") });
+  if (hasPosition(store)) params.set("center", `${store.lat},${store.lng}`);
+  return `comgooglemaps://?${params}`;
+}
+
 function openInMapsApp(event, store) {
   if (isApple()) {
     event.preventDefault();
-    window.location.href = appleMapsUrl(store);
+    if (mapsApp !== "google") {
+      window.location.href = appleMapsUrl(store);
+      return;
+    }
+    // Google Maps not installed: nothing happens, so Apple Maps opens after a moment
+    const fallback = setTimeout(() => {
+      if (document.visibilityState === "visible") window.location.href = appleMapsUrl(store);
+    }, 1500);
+    document.addEventListener("visibilitychange", () => clearTimeout(fallback), { once: true });
+    window.location.href = googleMapsAppUrl(store);
   } else if (/Android/i.test(navigator.userAgent)) {
     event.preventDefault();
     window.location.href = geoUrl(store);
@@ -514,7 +529,7 @@ function nominatim(path, params) {
     const wait = nominatimLast + 1100 - Date.now();
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     nominatimLast = Date.now();
-    const query = new URLSearchParams({ format: "jsonv2", addressdetails: "1", ...params });
+    const query = new URLSearchParams({ format: "jsonv2", addressdetails: "1", extratags: "1", ...params });
     const response = await fetch(`https://nominatim.openstreetmap.org/${path}?${query}`, {
       headers: { "Accept-Language": navigator.language || "en" },
     });
@@ -532,12 +547,70 @@ function readOsmAddress(address = {}) {
   return { street, city };
 }
 
+// A website recorded in OpenStreetMap for a place
+const osmWebsite = (tags = {}) => cleanUrl(tags.website || tags["contact:website"] || tags.url || "") || "";
+
+// ---------- Finding a shop's website ----------
+
+// "Kofuku.de - Anime Geschäft" → "kofuku.de"
+const nameKey = (name) => (name || "").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+function namesMatch(a, b) {
+  const x = nameKey(a);
+  const y = nameKey(b);
+  if (!x || !y) return false;
+  if (x.includes(y) || y.includes(x)) return true;
+  const first = (text) => text.split(" ").find((word) => word.length >= 5);
+  return Boolean(first(x)) && first(x) === first(y);
+}
+
+// Overpass (OpenStreetMap's data, free). The servers are sometimes full, so a
+// second one is asked when the first doesn't answer within 6 seconds.
+const OVERPASS_SERVERS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+
+async function overpass(query) {
+  for (const server of OVERPASS_SERVERS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(server, { method: "POST", body: new URLSearchParams({ data: query }), signal: controller.signal });
+      if (response.ok) return await response.json();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+// Places near the shop with a website and a matching name (shops, cafés…,
+// not districts or bus stops, whose names would match "… Berlin")
+async function websiteNearby(name, position) {
+  const data = await overpass(
+    `[out:json][timeout:8];nw(around:80,${position.lat},${position.lng})[name][~"^(website|contact:website|url)$"~"."];out tags 40;`,
+  );
+  const match = (data?.elements || []).find(
+    (element) =>
+      !["boundary", "place", "public_transport", "highway", "railway"].some((key) => element.tags?.[key]) &&
+      namesMatch(element.tags?.name, name),
+  );
+  return match ? osmWebsite(match.tags) : "";
+}
+
+// A web address in the name itself: "Kofuku.de - Sammelkarten…" → https://kofuku.de/
+function websiteInName(name) {
+  const match = (name || "").match(/\b([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:de|com|net|org|eu|shop|store|at|ch|nl|fr|it|es|co\.uk|uk|io|jp))\b/i);
+  return match ? cleanUrl(match[1].toLowerCase()) || "" : "";
+}
+
 // { lat, lng, source: "link" | "osm", street, city } or null
 async function findStorePosition({ name, address, postcode, city, position }) {
   if (position) {
     let found = {};
     try {
-      found = readOsmAddress((await nominatim("reverse", { lat: position.lat, lon: position.lng, zoom: "18" })).address);
+      const place = await nominatim("reverse", { lat: position.lat, lon: position.lng, zoom: "18" });
+      found = { ...readOsmAddress(place.address), website: namesMatch(place.name, name) ? osmWebsite(place.extratags) : "" };
     } catch (error) {
       console.error(error); // the position is enough
     }
@@ -556,7 +629,10 @@ async function findStorePosition({ name, address, postcode, city, position }) {
   for (const q of [...new Set(queries)]) {
     const results = await nominatim("search", { q, limit: "1" });
     const hit = results?.[0];
-    if (hit) return { lat: Number(hit.lat), lng: Number(hit.lon), source: "osm", ...readOsmAddress(hit.address) };
+    if (hit) {
+      const website = namesMatch(hit.name, name) ? osmWebsite(hit.extratags) : "";
+      return { lat: Number(hit.lat), lng: Number(hit.lon), source: "osm", ...readOsmAddress(hit.address), website };
+    }
   }
   return null;
 }
@@ -670,7 +746,17 @@ async function lookUpPlace() {
     stores.place = { lat: found.lat, lng: found.lng, source: found.source };
     fill("storeAddress", found.street);
     fill("storeCity", found.city);
+
+    // The shop's website (its icon then shows on the card): from OpenStreetMap, else a web address in its name
+    let website = "";
+    if (!$("storeUrl").value.trim()) {
+      showPlaceInfo("Position found. Looking for a website…");
+      website = found.website || (await websiteNearby(name, found)) || websiteInName(name);
+      if (id !== lookupId) return true;
+      fill("storeUrl", website);
+    }
     showPlaceInfo();
+    if (website) $("storePlaceInfo").textContent += ` Website: ${domainOf(website)}.`;
     return true;
   } catch (error) {
     console.error(error);

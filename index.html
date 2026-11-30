@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.070" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.071" />
   </head>
 
   <body>
@@ -608,6 +608,15 @@
           <div id="handChoices" class="chips"></div>
         </div>
 
+        <!-- iPhone: which maps app opens the shops on Community → Stores -->
+        <div id="mapsPanel" class="panel" hidden>
+          <div class="panel-title">Open shops in</div>
+          <p class="muted panel-note">
+            The maps app that opens when you tap a shop on Community → Stores.
+          </p>
+          <div id="mapsChoices" class="chips"></div>
+        </div>
+
         <!-- iPhone home-screen app: which browser opens Cardmarket and shop links -->
         <div id="browserPanel" class="panel" hidden>
           <div class="panel-title">Open links in</div>
@@ -973,9 +982,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.070" defer></script>
-    <script src="./scans.js?v=0.00.070" defer></script>
-    <script src="./social.js?v=0.00.070" defer></script>
-    <script src="./stores.js?v=0.00.070" defer></script>
+    <script src="./app.js?v=0.00.071" defer></script>
+    <script src="./scans.js?v=0.00.071" defer></script>
+    <script src="./social.js?v=0.00.071" defer></script>
+    <script src="./stores.js?v=0.00.071" defer></script>
   </body>
 </html>

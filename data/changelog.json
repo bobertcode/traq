@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.071",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: finding a shop also finds its website (from OpenStreetMap, or a web address in its name), so its icon shows on the card",
+      "Stores: on an iPhone, shops open in Google Maps (or Apple Maps, chosen in Settings → Open shops in); without Google Maps installed, Apple Maps opens"
+    ]
+  },
+  {
     "version": "v0.00.070",
     "date": "2026-11-30",
     "changes": [

@@ -1235,6 +1235,15 @@ const LINK_BROWSERS = [
 ];
 let linkBrowser = storageGet(BROWSER_KEY) || "safari";
 
+// Which maps app opens a shop on Community → Stores (iPhone). iOS doesn't tell
+// web apps which navigation app is the default, so it's chosen in Settings.
+const MAPS_APP_KEY = "mapsAppV1";
+const MAPS_APPS = [
+  ["google", "Google Maps"],
+  ["apple", "Apple Maps"],
+];
+let mapsApp = storageGet(MAPS_APP_KEY) || "google";
+
 function browserAddress(href) {
   const secure = href.startsWith("https://");
   const rest = href.replace(/^https?:\/\//, "");
@@ -1257,6 +1266,16 @@ function openOutside(event) {
 const openCardmarket = openOutside;
 
 function renderBrowserChoices() {
+  $("mapsPanel").hidden = !isApple();
+  $("mapsChoices").replaceChildren(
+    ...MAPS_APPS.map(([value, label]) =>
+      createChip(label, mapsApp === value, () => {
+        mapsApp = value;
+        storageSet(MAPS_APP_KEY, value);
+        renderBrowserChoices();
+      }),
+    ),
+  );
   $("browserPanel").hidden = !isApple();
   $("browserChoices").replaceChildren(
     ...LINK_BROWSERS.map(([value, label]) =>
