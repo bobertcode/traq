@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.066" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.067" />
   </head>
 
   <body>
@@ -474,7 +474,8 @@
       <section id="storesView" class="view" hidden>
         <div class="page-head">
           <h2 class="page-title-grow">Community</h2>
-          <button id="addStore" class="pill-button primary-pill" type="button" hidden>+ Add shop</button>
+          <!-- Admins: edit mode shows the edit buttons; otherwise it looks like it does for everyone -->
+          <button id="editStores" class="pill-button" type="button" aria-pressed="false" hidden>Edit</button>
         </div>
         <!-- Community: Social (friends) or Stores (where to buy) -->
         <div class="community-switch" role="group" aria-label="Community">
@@ -483,6 +484,7 @@
         </div>
 
         <div class="stores-body">
+          <button id="addStore" class="store-add" type="button" hidden>+ Add shop</button>
           <p id="storesMessage" class="muted social-note stores-message" hidden></p>
 
           <section id="onlineStoresBox" class="social-section" hidden>
@@ -604,6 +606,15 @@
             the order that's easiest for your thumb (left-handed mirrors it).
           </p>
           <div id="handChoices" class="chips"></div>
+        </div>
+
+        <!-- iPhone home-screen app: which browser opens Cardmarket and shop links -->
+        <div id="browserPanel" class="panel" hidden>
+          <div class="panel-title">Open links in</div>
+          <p class="muted panel-note">
+            Cardmarket and the shops on Community → Stores open in this browser app instead of inside traq.
+          </p>
+          <div id="browserChoices" class="chips"></div>
         </div>
 
         <!-- Logged in: change username -->
@@ -893,7 +904,14 @@
             <span>Google Maps link (optional)</span>
             <input id="storeMaps" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/…" autocomplete="off" autocapitalize="none" />
           </label>
-          <p class="muted social-note">Without a link, Maps searches for the name and address.</p>
+          <div class="store-lookup-row">
+            <button id="storeLookup" class="pill-button" type="button">Get details from Google Maps</button>
+          </div>
+          <div id="storePlace" class="store-place" hidden>
+            <img id="storePlacePhoto" class="store-place-photo" alt="" referrerpolicy="no-referrer" hidden />
+            <span id="storePlaceInfo" class="muted"></span>
+          </div>
+          <p class="muted social-note">A pasted Maps link fills in the address, city, rating and a photo. Without a link, the card searches Maps for the name and address.</p>
         </div>
 
         <label class="field">
@@ -957,9 +975,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.066" defer></script>
-    <script src="./scans.js?v=0.00.066" defer></script>
-    <script src="./social.js?v=0.00.066" defer></script>
-    <script src="./stores.js?v=0.00.066" defer></script>
+    <script src="./app.js?v=0.00.067" defer></script>
+    <script src="./scans.js?v=0.00.067" defer></script>
+    <script src="./social.js?v=0.00.067" defer></script>
+    <script src="./stores.js?v=0.00.067" defer></script>
   </body>
 </html>

@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.067",
+    "date": "2026-11-30",
+    "changes": [
+      "Card details grow from small to full size while they rise from the bottom",
+      "Stores: an Edit button for admins; the edit buttons and + Add shop only show in edit mode",
+      "Stores: website icons, and for shops to visit the Google Maps rating, address and a photo",
+      "Shop and Cardmarket links open in a browser app instead of inside traq; on an iPhone, Settings → Open links in chooses which"
+    ]
+  },
+  {
     "version": "v0.00.066",
     "date": "2026-11-30",
     "changes": [

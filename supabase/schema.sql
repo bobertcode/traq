@@ -367,6 +367,22 @@ create table if not exists public.stores (
   )
 );
 
+-- Filled in from Google Maps (supabase/functions/place-info) when an admin
+-- adds a Maps link: rating, number of ratings, a photo
+alter table public.stores add column if not exists place_id text;
+alter table public.stores add column if not exists rating numeric(2, 1);
+alter table public.stores add column if not exists rating_count integer;
+alter table public.stores add column if not exists photo_url text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'stores_photo_url_https') then
+    alter table public.stores add constraint stores_photo_url_https
+      check (photo_url is null or photo_url ~* '^https://');
+  end if;
+end;
+$$;
+
 alter table public.stores enable row level security;
 grant select on public.stores to anon, authenticated;
 grant insert, update, delete on public.stores to authenticated;

@@ -1221,11 +1221,52 @@ const runsAsHomeScreenApp = () =>
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-function openCardmarket(event) {
+// Which browser app opens outside links (Cardmarket, Community → Stores) from
+// the home-screen app on an iPhone. iOS has no address for "the default
+// browser", so it's chosen in Settings; each browser has its own address.
+const BROWSER_KEY = "linkBrowserV1";
+const LINK_BROWSERS = [
+  ["safari", "Safari"],
+  ["chrome", "Chrome"],
+  ["firefox", "Firefox"],
+  ["edge", "Edge"],
+  ["brave", "Brave"],
+  ["app", "Inside traq"],
+];
+let linkBrowser = storageGet(BROWSER_KEY) || "safari";
+
+function browserAddress(href) {
+  const secure = href.startsWith("https://");
+  const rest = href.replace(/^https?:\/\//, "");
+  if (linkBrowser === "chrome") return `${secure ? "googlechromes" : "googlechrome"}://${rest}`;
+  if (linkBrowser === "firefox") return `firefox://open-url?url=${encodeURIComponent(href)}`;
+  if (linkBrowser === "edge") return `microsoft-edge-${secure ? "https" : "http"}://${rest}`;
+  if (linkBrowser === "brave") return `brave://open-url?url=${encodeURIComponent(href)}`;
+  return `x-safari-${secure ? "https" : "http"}://${rest}`;
+}
+
+// Click handler for outside links (target="_blank"): elsewhere they already
+// open in a browser tab
+function openOutside(event) {
   const link = event.currentTarget;
-  if (!runsAsHomeScreenApp() || !isApple()) return; // normal new tab
+  if (!runsAsHomeScreenApp() || !isApple() || linkBrowser === "app") return; // normal new tab
+  if (!/^https?:\/\//.test(link.href)) return;
   event.preventDefault();
-  window.location.href = link.href.replace(/^https:\/\//, "x-safari-https://");
+  window.location.href = browserAddress(link.href);
+}
+const openCardmarket = openOutside;
+
+function renderBrowserChoices() {
+  $("browserPanel").hidden = !isApple();
+  $("browserChoices").replaceChildren(
+    ...LINK_BROWSERS.map(([value, label]) =>
+      createChip(label, linkBrowser === value, () => {
+        linkBrowser = value;
+        storageSet(BROWSER_KEY, value);
+        renderBrowserChoices();
+      }),
+    ),
+  );
 }
 
 // ---------- Card element ----------
@@ -5319,6 +5360,7 @@ async function recheckAdmin() {
 }
 
 function renderSettings() {
+  renderBrowserChoices();
   usernameForm.hidden = !user;
   $("passwordForm").hidden = !user;
   $("settingsMessage").hidden = Boolean(user);

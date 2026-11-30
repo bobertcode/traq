@@ -595,41 +595,46 @@ dialog::backdrop {
   background: rgb(0 0 0 / 75%);
 }
 
-/* Card details slide up from the bottom (and back down when closed, see
-   closeCardDialog in app.js). Phones: the full-screen sheet comes all the way
-   up from below the screen; bigger screens: a short rise with a fade. */
+/* Card details rise from the bottom and grow from small to full size, with
+   a touch of overshoot so it settles softly (and shrink back down when closed,
+   see closeCardDialog in app.js). */
 #cardDialog {
-  --sheet-from: translateY(56px);
-  --sheet-fade: 0;
+  --sheet-from: translateY(90px) scale(0.55);
+  transform-origin: 50% 100%;
 }
 
 #cardDialog[open] {
-  animation: sheet-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: sheet-in 340ms cubic-bezier(0.2, 1.15, 0.4, 1);
 }
 
 #cardDialog[open]::backdrop {
-  animation: backdrop-in 280ms ease-out;
+  animation: backdrop-in 300ms ease-out;
 }
 
 #cardDialog.closing {
-  animation: sheet-out 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: sheet-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 #cardDialog.closing::backdrop {
-  animation: backdrop-out 190ms ease-in forwards;
+  animation: backdrop-out 200ms ease-in forwards;
 }
 
 @keyframes sheet-in {
   from {
     transform: var(--sheet-from);
-    opacity: var(--sheet-fade);
+    opacity: 0;
+    border-radius: 28px;
+  }
+  45% {
+    opacity: 1;
   }
 }
 
 @keyframes sheet-out {
   to {
     transform: var(--sheet-from);
-    opacity: var(--sheet-fade);
+    opacity: 0;
+    border-radius: 28px;
   }
 }
 
@@ -710,8 +715,7 @@ dialog::backdrop {
     border: 0;
     border-radius: 0;
     padding: calc(20px + env(safe-area-inset-top)) 16px 0;
-    --sheet-from: translateY(100%);
-    --sheet-fade: 1;
+    --sheet-from: translateY(38%) scale(0.5);
   }
 
   #cardDialog .detail-actions {
@@ -5111,4 +5115,79 @@ input.switch:disabled {
   .store-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Website icon or Google Maps photo inside the badge */
+.store-badge img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.store-badge.icon {
+  padding: 8px;
+  background: white;
+}
+
+.store-badge.icon img {
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.store-badge.photo {
+  overflow: hidden;
+  background: #111827;
+}
+
+.store-rating {
+  margin-top: 3px;
+  color: #fbbf24;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Edit mode (admins): a dashed frame shows a tap edits the shop */
+#storesView.editing .store-card {
+  border-style: dashed;
+  border-color: #6b7280;
+}
+
+#storesView.editing .store-go,
+#storesView.editing .store-site {
+  visibility: hidden;
+}
+
+.store-add {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin: 0 0 18px;
+  border: 2px dashed #f87171;
+  border-radius: 14px;
+  background: rgb(248 113 113 / 8%);
+  color: #fca5a5;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Editor: Google Maps lookup */
+.store-lookup-row {
+  margin: -4px 0 10px;
+}
+
+.store-place {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.store-place-photo {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  object-fit: cover;
 }
