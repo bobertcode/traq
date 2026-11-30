@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.079",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: Export packs all scans (photos and measurements) into one .zip to share or save"
+    ]
+  },
+  {
     "version": "v0.00.078",
     "date": "2026-11-30",
     "changes": [

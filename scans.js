@@ -1644,6 +1644,160 @@ $("scanSort").addEventListener("click", () => {
   ]);
 });
 
+// ---------- Export: all scans as one .zip ----------
+// photos/<scan>-<side>-original.jpg  the photo as taken (smaller)
+// photos/<scan>-<side>-card.jpg      the straightened card the lines belong to
+// scans.json                         per side: lines (now, maybe dragged by
+//   hand), auto (what traq measured), adjusted, the centering of both, stats
+//   (e.g. the angle the card was turned by), prior, cropped, fromCamera.
+// Lines are shares of the card picture: 0 = left / top edge, 1 = right / bottom.
+
+// CRC-32, needed by the .zip format
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+// A .zip without compression (photos are compressed already): [{ name, data: Uint8Array }]
+function zipFiles(files) {
+  const now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const encoder = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  files.forEach(({ name, data }) => {
+    const nameBytes = encoder.encode(name);
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    [
+      [0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, time, 2], [12, date, 2],
+      [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nameBytes.length, 2], [28, 0, 2],
+    ].forEach(([at, value, size]) => (size === 4 ? local.setUint32(at, value, true) : local.setUint16(at, value, true)));
+    const entry = new DataView(new ArrayBuffer(46));
+    [
+      [0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, time, 2], [14, date, 2],
+      [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nameBytes.length, 2], [30, 0, 2],
+      [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, offset, 4],
+    ].forEach(([at, value, size]) => (size === 4 ? entry.setUint32(at, value, true) : entry.setUint16(at, value, true)));
+    parts.push(local, nameBytes, data);
+    central.push(entry, nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  });
+  const centralSize = central.reduce((sum, part) => sum + part.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, centralSize, 4], [16, offset, 4]].forEach(([at, value, size]) =>
+    size === 4 ? end.setUint32(at, value, true) : end.setUint16(at, value, true),
+  );
+  return new Blob([...parts, ...central, end], { type: "application/zip" });
+}
+
+let scanExportFile = null;
+
+async function exportScans() {
+  await ensureScans();
+  const chosen = shownScans();
+  if (!chosen.length) return;
+  scanExportFile = null;
+  $("scanExportShare").disabled = true;
+  $("scanExportInfo").textContent = `Packing ${chosen.length} ${chosen.length === 1 ? "scan" : "scans"}…`;
+  $("scanExportDialog").showModal();
+  try {
+    const files = [];
+    const reports = [];
+    for (const report of chosen) {
+      const sides = {};
+      for (const [sideName, side] of Object.entries(report.sides || {})) {
+        if (!side) continue;
+        const names = {};
+        for (const [field, label] of [["original", "original"], ["image", "card"]]) {
+          if (!(side[field] instanceof Blob)) continue;
+          names[field] = `photos/${report.id}-${sideName}-${label}.jpg`;
+          files.push({ name: names[field], data: new Uint8Array(await side[field].arrayBuffer()) });
+        }
+        sides[sideName] = {
+          files: names,
+          w: side.w,
+          h: side.h,
+          lines: side.lines,
+          auto: side.auto,
+          adjusted: Boolean(side.adjusted),
+          centering: side.lines ? centeringOf(side.lines) : null,
+          autoCentering: side.auto ? centeringOf(side.auto) : null,
+          stats: side.stats ?? null,
+          prior: side.prior ?? null,
+          cropped: side.cropped ?? null,
+          fromCamera: Boolean(side.fromCamera),
+        };
+      }
+      const card = report.card;
+      reports.push({
+        id: report.id,
+        createdAt: report.createdAt,
+        updatedAt: report.updatedAt ?? null,
+        card: card ? { name: card.name, set: card.setName ?? card.set?.name ?? null, number: card.localId ?? card.number ?? null, lang: card.lang ?? null, id: card.id ?? null } : null,
+        sides,
+      });
+    }
+    const about = {
+      app: "traq",
+      version: document.querySelector('script[src*="scans.js"]')?.src.match(/v=([^&]+)/)?.[1] ?? null,
+      exportedAt: new Date().toISOString(),
+      userAgent: navigator.userAgent,
+      lines: "Shares of the card picture (photos/*-card.jpg): oL/iL = outer/inner left edge, oR/iR right, oT/iT top, oB/iB bottom",
+      reports,
+    };
+    files.unshift({ name: "scans.json", data: new TextEncoder().encode(JSON.stringify(about, null, 2)) });
+    const zip = zipFiles(files);
+    const day = new Date().toISOString().slice(0, 10);
+    scanExportFile = new File([zip], `traq-scans-${day}.zip`, { type: "application/zip" });
+    const mb = (zip.size / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    $("scanExportInfo").textContent = `${chosen.length} ${chosen.length === 1 ? "scan" : "scans"}, ${mb} MB. Tap Share, then e.g. Save to Files (iCloud Drive) to get it onto your computer.`;
+    $("scanExportShare").disabled = false;
+  } catch (error) {
+    console.error(error);
+    $("scanExportInfo").textContent = withReason("Couldn't pack the scans.", error);
+  }
+}
+
+async function shareScanExport() {
+  const file = scanExportFile;
+  if (!file) return;
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      $("scanExportDialog").close();
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      console.error(error); // fall back to a download
+    }
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  $("scanExportDialog").close();
+}
+
+$("scanExport").addEventListener("click", exportScans);
+$("scanExportShare").addEventListener("click", shareScanExport);
+$("scanExportCancel").addEventListener("click", () => $("scanExportDialog").close());
+$("scanExportDialog").addEventListener("close", () => (scanExportFile = null));
+
 // Selecting scans (to delete several at once): null when not selecting
 let scanSelection = null; // Set of report ids
 

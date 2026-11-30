@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.078" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.079" />
   </head>
 
   <body>
@@ -290,6 +290,13 @@
             <button id="scanSort" class="tool-button" type="button" aria-label="Sort scans">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />
+              </svg>
+            </button>
+            <!-- All scans (photos + measurements) as one .zip, e.g. to improve the measuring -->
+            <button id="scanExport" class="tool-button" type="button" aria-label="Export scans">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5" />
+                <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
               </svg>
             </button>
             <button id="scanSelect" class="pill-button" type="button">Select</button>
@@ -904,6 +911,17 @@
     </dialog>
 
     <!-- Every version and what changed (data/changelog.json) -->
+    <!-- Scans → Export: the .zip is ready, a tap shares / saves it (iPhones only
+         share right after a tap, and packing takes a moment) -->
+    <dialog id="scanExportDialog" class="small-dialog">
+      <h2 class="dialog-title">Export scans</h2>
+      <p id="scanExportInfo" class="muted panel-note">Packing…</p>
+      <div class="detail-actions">
+        <button id="scanExportCancel" class="secondary-button" type="button">Close</button>
+        <button id="scanExportShare" class="primary-button" type="button" disabled>Share</button>
+      </div>
+    </dialog>
+
     <dialog id="versionDialog" class="small-dialog version-dialog">
       <h2 class="dialog-title">Version history</h2>
       <div id="versionList" class="version-list"><span class="muted">Loading…</span></div>
@@ -1044,9 +1062,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.078" defer></script>
-    <script src="./scans.js?v=0.00.078" defer></script>
-    <script src="./social.js?v=0.00.078" defer></script>
-    <script src="./stores.js?v=0.00.078" defer></script>
+    <script src="./app.js?v=0.00.079" defer></script>
+    <script src="./scans.js?v=0.00.079" defer></script>
+    <script src="./social.js?v=0.00.079" defer></script>
+    <script src="./stores.js?v=0.00.079" defer></script>
   </body>
 </html>
