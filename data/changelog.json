@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.068",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: Near me sorts the shops to visit by distance, and each card shows how far away it is",
+      "Stores: a shop's position comes from its Google Maps link or OpenStreetMap (free, no Google key needed)",
+      "Stores: the Google Maps ratings and photos are gone again (they'd need a paid Google key)"
+    ]
+  },
+  {
     "version": "v0.00.067",
     "date": "2026-11-30",
     "changes": [

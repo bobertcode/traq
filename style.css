@@ -5117,7 +5117,7 @@ input.switch:disabled {
   }
 }
 
-/* Website icon or Google Maps photo inside the badge */
+/* Website icon inside the badge */
 .store-badge img {
   width: 100%;
   height: 100%;
@@ -5135,14 +5135,9 @@ input.switch:disabled {
   border-radius: 4px;
 }
 
-.store-badge.photo {
-  overflow: hidden;
-  background: #111827;
-}
-
-.store-rating {
+.store-distance {
   margin-top: 3px;
-  color: #fbbf24;
+  color: #93c5fd;
   font-size: 13px;
   font-weight: 600;
 }
@@ -5171,23 +5166,11 @@ input.switch:disabled {
   font-weight: 600;
 }
 
-/* Editor: Google Maps lookup */
+/* Editor: finding the shop's position */
 .store-lookup-row {
   margin: -4px 0 10px;
 }
 
 .store-place {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-
-.store-place-photo {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  object-fit: cover;
+  color: #d1d5db;
 }

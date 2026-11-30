@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.067" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.068" />
   </head>
 
   <body>
@@ -904,14 +904,12 @@
             <span>Google Maps link (optional)</span>
             <input id="storeMaps" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/…" autocomplete="off" autocapitalize="none" />
           </label>
+          <!-- The shop's position (for the distance): from a full Maps link, else OpenStreetMap -->
           <div class="store-lookup-row">
-            <button id="storeLookup" class="pill-button" type="button">Get details from Google Maps</button>
+            <button id="storeLookup" class="pill-button" type="button">Find location</button>
           </div>
-          <div id="storePlace" class="store-place" hidden>
-            <img id="storePlacePhoto" class="store-place-photo" alt="" referrerpolicy="no-referrer" hidden />
-            <span id="storePlaceInfo" class="muted"></span>
-          </div>
-          <p class="muted social-note">A pasted Maps link fills in the address, city, rating and a photo. Without a link, the card searches Maps for the name and address.</p>
+          <p id="storePlaceInfo" class="muted social-note store-place"></p>
+          <p class="muted social-note">Without a Maps link, the card searches Google Maps for the name and address.</p>
         </div>
 
         <label class="field">
@@ -975,9 +973,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.067" defer></script>
-    <script src="./scans.js?v=0.00.067" defer></script>
-    <script src="./social.js?v=0.00.067" defer></script>
-    <script src="./stores.js?v=0.00.067" defer></script>
+    <script src="./app.js?v=0.00.068" defer></script>
+    <script src="./scans.js?v=0.00.068" defer></script>
+    <script src="./social.js?v=0.00.068" defer></script>
+    <script src="./stores.js?v=0.00.068" defer></script>
   </body>
 </html>

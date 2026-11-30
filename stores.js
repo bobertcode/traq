@@ -1,15 +1,14 @@
 // traq stores: Community → Stores. Online shops (a website) and shops to visit
 // (a city, an address, a Google Maps link), each as a card. Shops to visit
-// can be filtered by city.
+// can be filtered by city, or sorted by how far away they are ("Near me").
 // Everyone sees them, also without an account; admins add, change and delete
-// them in edit mode (supabase/schema.sql, Stores decides who may). A Google
-// Maps link fills in the address, rating and a photo
-// (supabase/functions/place-info).
+// them in edit mode (supabase/schema.sql, Stores decides who may).
+// A shop's position comes from its Google Maps link when the link holds one,
+// otherwise from OpenStreetMap (Nominatim, free, no key) by name and address.
 // Loaded after app.js, scans.js and social.js (uses their helpers).
 
 const stores = {
-  // [{ id, kind: "online" | "local", name, url, city, address, maps_url, note,
-  //    place_id, rating, rating_count, photo_url }]
+  // [{ id, kind: "online" | "local", name, url, city, address, maps_url, note, lat, lng }]
   list: [],
   loadedAt: 0,
   loading: null,
@@ -17,12 +16,15 @@ const stores = {
   error: null,
   editing: null, // the shop open in the editor (null: a new one)
   kind: "online", // kind chosen in the editor
-  place: null, // Google Maps details in the editor: { place_id, rating, rating_count, photo_url }
+  place: null, // position in the editor: { lat, lng, source: "saved" | "link" | "osm", label }
   editMode: false, // admins: edit buttons on the cards, + Add shop
+  position: null, // where you are: { lat, lng } (only after you tap Near me)
+  locating: false,
 };
 
 const STORE_CITY_KEY = "storeCityV1";
-let storeCity = storageGet(STORE_CITY_KEY) || ""; // "" = all cities
+const NEAR = "near"; // storeCity value for Near me
+let storeCity = storageGet(STORE_CITY_KEY) || ""; // "" = all cities, else a city (Near me isn't kept)
 
 // ---------- Community: Social / Stores switch ----------
 
@@ -38,7 +40,7 @@ async function loadStores(force = false) {
   stores.loading ||= (async () => {
     const { data, error } = await sb
       .from("stores")
-      .select("id, kind, name, url, city, address, maps_url, note, place_id, rating, rating_count, photo_url")
+      .select("id, kind, name, url, city, address, maps_url, note, lat, lng")
       .order("name");
     if (error) {
       if (notSetUp(error)) {
@@ -96,13 +98,6 @@ function mapsLink(store) {
 // favicon.ico is often missing or tiny)
 const faviconOf = (url) => `https://www.google.com/s2/favicons?sz=128&domain_url=${encodeURIComponent(url)}`;
 
-// "★ 4.6 · 312 ratings"
-function ratingText(store) {
-  if (store.rating === null || store.rating === undefined || store.rating === "") return "";
-  const stars = `★ ${Number(store.rating).toFixed(1)}`;
-  return store.rating_count ? `${stars} · ${Number(store.rating_count).toLocaleString()} ratings` : stars;
-}
-
 // The same colour for the same name every time
 function storeHue(name) {
   let hash = 0;
@@ -111,6 +106,7 @@ function storeHue(name) {
 }
 
 const cityKey = (city) => (city || "").trim().toLocaleLowerCase();
+const hasPosition = (store) => typeof store.lat === "number" && typeof store.lng === "number";
 
 // Cities with shops, most shops first: [{ key, name, count }]
 function storeCities() {
@@ -131,6 +127,64 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+// ---------- Distance ----------
+
+// Straight-line distance in km (not the way by road)
+function distanceKm(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h)); // Earth's diameter × …
+}
+
+// 350 m · 2.4 km · 24 km
+function distanceText(km) {
+  if (km < 1) return `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m`;
+  if (km < 10) return `${km.toLocaleString(undefined, { maximumFractionDigits: 1 })} km`;
+  return `${Math.round(km).toLocaleString()} km`;
+}
+
+const storeDistance = (store) => (stores.position && hasPosition(store) ? distanceKm(stores.position, store) : null);
+
+// Asks the phone where you are (it asks you for permission the first time)
+function locateMe() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error("This browser can't share your location."));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (result) => resolve({ lat: result.coords.latitude, lng: result.coords.longitude }),
+      (error) =>
+        reject(
+          new Error(
+            error.code === error.PERMISSION_DENIED
+              ? "Location access is off for traq. Allow it in your phone's settings to see what's near you."
+              : "Couldn't find where you are. Try again in a moment.",
+          ),
+        ),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60 * 1000 },
+    );
+  });
+}
+
+async function pickNearMe() {
+  if (stores.locating) return;
+  stores.locating = true;
+  storeCity = NEAR;
+  renderStores();
+  try {
+    stores.position = await locateMe();
+  } catch (error) {
+    showToast(error.message);
+    if (storeCity === NEAR) storeCity = storageGet(STORE_CITY_KEY) || "";
+  } finally {
+    stores.locating = false;
+    renderStores();
+  }
 }
 
 // ---------- Cards ----------
@@ -155,22 +209,20 @@ function createStoreCard(store) {
   badge.style.setProperty("--store-hue", String(storeHue(store.name)));
   badge.setAttribute("aria-hidden", "true");
 
-  // A photo from Google Maps, else the website's icon, else the first letter
+  // The website's icon, else the first letter
   const site = store.url && safeHref(store.url);
-  const photo = store.photo_url && /^https:\/\//.test(store.photo_url) ? store.photo_url : null;
-  const picture = photo || (site && faviconOf(site));
-  if (picture) {
+  if (site) {
     const image = el("img");
     image.alt = "";
     image.referrerPolicy = "no-referrer";
     image.onload = () => {
       // Google's stand-in globe for sites without an icon is 16 pixels: keep the letter then
-      if (!photo && image.naturalWidth <= 16) return;
+      if (image.naturalWidth <= 16) return;
       badge.textContent = "";
-      badge.classList.add(photo ? "photo" : "icon");
+      badge.classList.add("icon");
       badge.append(image);
     };
-    image.src = picture;
+    image.src = faviconOf(site);
   }
 
   const text = el("div", "store-text");
@@ -179,8 +231,8 @@ function createStoreCard(store) {
     text.append(el("div", "store-meta", href ? domainOf(href) : ""));
   } else {
     text.append(el("div", "store-meta", [store.address, store.city].filter(Boolean).join(" · ")));
-    const rating = ratingText(store);
-    if (rating) text.append(el("div", "store-rating", rating));
+    const km = storeDistance(store);
+    if (km !== null) text.append(el("div", "store-distance", `${distanceText(km)} away`));
   }
   top.append(badge, text);
   link.append(top);
@@ -280,21 +332,35 @@ async function renderStores() {
   $("onlineStoresBox").hidden = !online.length;
   $("onlineStores").replaceChildren(...online.map(createStoreCard));
 
-  // Shops to visit, filtered by city
+  // Shops to visit: Near me, all, or one city
   $("localStoresBox").hidden = !local.length;
   const cities = storeCities();
-  if (storeCity && !cities.some((city) => city.key === storeCity)) storeCity = ""; // that city has no shops any more
+  const anyPosition = local.some(hasPosition);
+  if (storeCity === NEAR && !anyPosition) storeCity = "";
+  if (storeCity && storeCity !== NEAR && !cities.some((city) => city.key === storeCity)) storeCity = ""; // that city has no shops any more
   const pickCity = (key) => {
     storeCity = key;
     storageSet(STORE_CITY_KEY, key);
     renderStores();
   };
-  $("storeCities").hidden = cities.length < 2;
-  $("storeCities").replaceChildren(
+  const chips = [];
+  if (anyPosition) {
+    const near = createChip(stores.locating ? "Finding you…" : "Near me", storeCity === NEAR, pickNearMe);
+    near.classList.add("near-chip");
+    chips.push(near);
+  }
+  chips.push(
     createChip(`All cities · ${local.length}`, !storeCity, () => pickCity("")),
     ...cities.map((city) => createChip(`${city.name} · ${city.count}`, storeCity === city.key, () => pickCity(city.key))),
   );
-  const shown = storeCity ? local.filter((store) => cityKey(store.city) === storeCity) : local;
+  $("storeCities").hidden = chips.length < 3; // only one city and no Near me: nothing to choose
+  $("storeCities").replaceChildren(...chips);
+
+  let shown = storeCity && storeCity !== NEAR ? local.filter((store) => cityKey(store.city) === storeCity) : local;
+  if (storeCity === NEAR && stores.position) {
+    // Closest first; shops without a position at the end
+    shown = [...shown].sort((a, b) => (storeDistance(a) ?? Infinity) - (storeDistance(b) ?? Infinity));
+  }
   $("localStores").replaceChildren(...shown.map(createStoreCard));
 }
 
@@ -305,9 +371,88 @@ function showStoresMessage(text) {
   $("localStoresBox").hidden = true;
 }
 
+// ---------- Finding a shop's position ----------
+
+// Full Google Maps links hold the position: "!3d52.52!4d13.40" is the place
+// itself, "@52.52,13.40" the middle of the map, "?q=52.52,13.40" a pin.
+// Short links (maps.app.goo.gl/…) don't; then OpenStreetMap is asked.
+function positionFromLink(link) {
+  if (!link) return null;
+  let text = link;
+  try {
+    text = decodeURIComponent(link);
+  } catch {}
+  const match =
+    text.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) ||
+    text.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) ||
+    text.match(/[?&](?:q|query|ll|center|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+// OpenStreetMap's search (Nominatim). Its rules: at most one request a second,
+// so requests wait for each other.
+let nominatimQueue = Promise.resolve();
+let nominatimLast = 0;
+
+function nominatim(path, params) {
+  const request = nominatimQueue.then(async () => {
+    const wait = nominatimLast + 1100 - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    nominatimLast = Date.now();
+    const query = new URLSearchParams({ format: "jsonv2", addressdetails: "1", ...params });
+    const response = await fetch(`https://nominatim.openstreetmap.org/${path}?${query}`, {
+      headers: { "Accept-Language": navigator.language || "en" },
+    });
+    if (!response.ok) throw new Error(`OpenStreetMap answered ${response.status}`);
+    return response.json();
+  });
+  nominatimQueue = request.catch(() => {});
+  return request;
+}
+
+// "Hauptstraße 12" and "Berlin" from an OpenStreetMap address
+function readOsmAddress(address = {}) {
+  const street = [address.road || address.pedestrian || address.footway, address.house_number].filter(Boolean).join(" ");
+  const city = address.city || address.town || address.village || address.municipality || "";
+  return { street, city };
+}
+
+// { lat, lng, source, street, city } or null
+async function findStorePosition({ name, address, city, mapsUrl }) {
+  const fromLink = positionFromLink(mapsUrl);
+  if (fromLink) {
+    let found = {};
+    try {
+      found = readOsmAddress((await nominatim("reverse", { lat: fromLink.lat, lon: fromLink.lng, zoom: "18" })).address);
+    } catch (error) {
+      console.error(error); // the position is enough
+    }
+    return { ...fromLink, source: "link", ...found };
+  }
+
+  // The shop by name first (OpenStreetMap knows many shops), then just the address
+  const queries = [
+    [name, address, city],
+    [address, city],
+    [name, city],
+  ]
+    .filter((parts) => parts[0] && parts[parts.length - 1])
+    .map((parts) => parts.filter(Boolean).join(", "));
+  for (const q of [...new Set(queries)]) {
+    const results = await nominatim("search", { q, limit: "1" });
+    const hit = results?.[0];
+    if (hit) return { lat: Number(hit.lat), lng: Number(hit.lon), source: "osm", ...readOsmAddress(hit.address) };
+  }
+  return null;
+}
+
 // ---------- Admins: adding and editing shops ----------
 
 const storeDialog = $("storeDialog");
+let lookupId = 0;
 
 function setStoreKind(kind) {
   stores.kind = kind;
@@ -317,6 +462,17 @@ function setStoreKind(kind) {
   );
   $("storeLocalFields").hidden = kind !== "local";
   $("storeUrlLabel").textContent = kind === "online" ? "Website" : "Website (optional)";
+}
+
+// Under the Find location button: whether the shop's position is known
+function showPlaceInfo(text) {
+  const place = stores.place;
+  const from = { saved: "", link: " (from the Maps link)", osm: " (from OpenStreetMap)" };
+  $("storePlaceInfo").textContent =
+    text ??
+    (place
+      ? `📍 Position found${from[place.source] || ""}, so the distance shows on the card.`
+      : "No position yet. It's looked up when you save, or tap Find location.");
 }
 
 function openStoreEditor(store = null) {
@@ -333,17 +489,49 @@ function openStoreEditor(store = null) {
   $("storeNote").value = store?.note || "";
   lookupId += 1; // a lookup still running belongs to the shop opened before
   $("storeLookup").disabled = false;
-  stores.place =
-    store && (store.place_id || store.rating || store.photo_url)
-      ? { place_id: store.place_id, rating: store.rating, rating_count: store.rating_count, photo_url: store.photo_url }
-      : null;
+  stores.place = store && hasPosition(store) ? { lat: store.lat, lng: store.lng, source: "saved" } : null;
   showPlaceInfo();
   $("deleteStore").hidden = !store;
   $("storeError").hidden = true;
   $("storeCityList").replaceChildren(...storeCities().map((city) => Object.assign(document.createElement("option"), { value: city.name })));
-  setStoreKind(store?.kind || (storeCity ? "local" : stores.kind));
+  setStoreKind(store?.kind || (storeCity && storeCity !== NEAR ? "local" : stores.kind));
   storeDialog.showModal();
   if (!store) $("storeName").focus();
+}
+
+// Looks the position up and fills in an empty address / city.
+// Returns false when nothing was found.
+async function lookUpPlace() {
+  const id = ++lookupId;
+  const name = $("storeName").value.trim();
+  const city = $("storeCity").value.trim();
+  const mapsUrl = cleanUrl($("storeMaps").value) || "";
+  if (!positionFromLink(mapsUrl) && !(name && city)) {
+    showPlaceInfo("Fill in the name and city first (or paste a full Google Maps link).");
+    return false;
+  }
+  $("storeLookup").disabled = true;
+  showPlaceInfo("Looking for the shop…");
+  try {
+    const found = await findStorePosition({ name, address: $("storeAddress").value.trim(), city, mapsUrl });
+    if (id !== lookupId) return false;
+    if (!found) {
+      stores.place = null;
+      showPlaceInfo("Couldn't find it on the map. Check the address, or paste the full Google Maps link from a computer (it holds the position).");
+      return false;
+    }
+    stores.place = { lat: found.lat, lng: found.lng, source: found.source };
+    if (!$("storeAddress").value.trim() && found.street) $("storeAddress").value = found.street;
+    if (!$("storeCity").value.trim() && found.city) $("storeCity").value = found.city;
+    showPlaceInfo();
+    return true;
+  } catch (error) {
+    console.error(error);
+    if (id === lookupId) showPlaceInfo(withReason("Couldn't reach OpenStreetMap.", error));
+    return false;
+  } finally {
+    if (id === lookupId) $("storeLookup").disabled = false;
+  }
 }
 
 function storeFormError(text, field) {
@@ -365,25 +553,33 @@ $("storeForm").addEventListener("submit", async (event) => {
   if (kind === "online" && !url) return storeFormError("An online shop needs its website.", "storeUrl");
   if (kind === "local" && !city) return storeFormError("Which city is the shop in?", "storeCity");
   if (kind === "local" && mapsUrl === null) return storeFormError("That Google Maps link doesn't look like a web address.", "storeMaps");
+  $("storeError").hidden = true;
+
+  $("saveStore").disabled = true;
+
+  // A shop to visit without a position yet: look it up now (saved without one if it can't be found)
+  if (kind === "local" && !stores.place) {
+    $("saveStore").textContent = "Finding…";
+    await lookUpPlace();
+    $("saveStore").textContent = "Save";
+  }
 
   // The same spelling as a city that's already there ("berlin" → "Berlin")
-  const knownCity = storeCities().find((entry) => entry.key === cityKey(city))?.name;
+  const typedCity = $("storeCity").value.trim();
+  const knownCity = storeCities().find((entry) => entry.key === cityKey(typedCity))?.name;
 
   const row = {
     kind,
     name,
     url: url || null,
-    city: kind === "local" ? knownCity || city : null,
+    city: kind === "local" ? knownCity || typedCity : null,
     address: kind === "local" ? $("storeAddress").value.trim() || null : null,
     maps_url: kind === "local" ? mapsUrl || null : null,
     note: $("storeNote").value.trim() || null,
-    place_id: (kind === "local" && stores.place?.place_id) || null,
-    rating: (kind === "local" && stores.place?.rating) || null,
-    rating_count: (kind === "local" && stores.place?.rating_count) || null,
-    photo_url: (kind === "local" && stores.place?.photo_url) || null,
+    lat: kind === "local" && stores.place ? stores.place.lat : null,
+    lng: kind === "local" && stores.place ? stores.place.lng : null,
   };
 
-  $("saveStore").disabled = true;
   const editing = stores.editing;
   const ok = await attempt(async () => {
     const query = editing
@@ -397,13 +593,19 @@ $("storeForm").addEventListener("submit", async (event) => {
   if (!ok) return;
 
   storeDialog.close();
-  if (kind === "local" && !editing) {
+  if (kind === "local" && !editing && storeCity !== NEAR) {
     storeCity = cityKey(row.city); // show the city the new shop is in
     storageSet(STORE_CITY_KEY, storeCity);
   }
   await attempt(() => loadStores(true), "Could not load the shops.");
   renderStores();
-  showToast(editing ? "Shop saved." : "Shop added.");
+  showToast(
+    kind === "local" && row.lat === null
+      ? "Saved, but without a position, so no distance shows for this shop."
+      : editing
+        ? "Shop saved."
+        : "Shop added.",
+  );
 });
 
 $("deleteStore").addEventListener("click", async () => {
@@ -423,81 +625,20 @@ $("deleteStore").addEventListener("click", async () => {
   showToast("Shop deleted.");
 });
 
-// ---------- Admins: details from Google Maps ----------
-
-// What was found, under the Maps field: "From Google Maps: ★ 4.6 · 312 ratings"
-function showPlaceInfo(text) {
-  const info = $("storePlaceInfo");
-  const place = stores.place;
-  const found = place ? [ratingText(place), place.photo_url ? "with photo" : ""].filter(Boolean).join(" · ") : "";
-  info.textContent = text ?? (found ? `From Google Maps: ${found}` : "");
-  $("storePlace").hidden = !info.textContent;
-  const showPhoto = text === undefined && Boolean(place?.photo_url);
-  $("storePlacePhoto").hidden = !showPhoto;
-  if (showPhoto) $("storePlacePhoto").src = place.photo_url;
-}
-
-let lookupId = 0;
-
-async function lookUpPlace() {
-  const mapsUrl = cleanUrl($("storeMaps").value);
-  const name = $("storeName").value.trim();
-  const city = $("storeCity").value.trim();
-  if (!mapsUrl && !(name && city)) {
-    showPlaceInfo("Paste a Google Maps link first (or fill in the name and city).");
-    return;
-  }
-  const id = ++lookupId;
-  $("storeLookup").disabled = true;
-  showPlaceInfo("Looking it up on Google Maps…");
-  try {
-    const { data, error } = await sb.functions.invoke("place-info", {
-      body: { url: mapsUrl || undefined, name, address: $("storeAddress").value.trim(), city },
-    });
-    if (error) {
-      // The function's own message ("Google Maps didn't find that shop"), when there is one
-      let reason = error.message;
-      try {
-        reason = (await error.context?.json())?.error || reason;
-      } catch {}
-      const lookupError = new Error(reason);
-      lookupError.unreachable = error.name === "FunctionsFetchError" || error.name === "FunctionsRelayError" || error.context?.status === 404;
-      throw lookupError;
-    }
-    if (id !== lookupId) return;
-    stores.place = {
-      place_id: data.place_id,
-      rating: data.rating,
-      rating_count: data.rating_count,
-      photo_url: data.photo_url,
-    };
-    // Fill in what Google knows (the name only when there's none yet)
-    if (!name && data.name) $("storeName").value = data.name;
-    if (data.address) $("storeAddress").value = data.address;
-    if (data.city) $("storeCity").value = data.city;
-    if (!mapsUrl && data.maps_url) $("storeMaps").value = data.maps_url;
-    showPlaceInfo();
-  } catch (error) {
-    console.error(error);
-    if (id !== lookupId) return;
-    showPlaceInfo(
-      error.unreachable
-        ? "Couldn't reach the Google Maps lookup. It needs setting up once: see supabase/functions/place-info."
-        : `Couldn't get the details (${error.message}).`,
-    );
-  } finally {
-    if (id === lookupId) $("storeLookup").disabled = false;
-  }
-}
-
 $("storeLookup").addEventListener("click", lookUpPlace);
-// A new link: the old details don't belong to it any more; look the new one up
-$("storeMaps").addEventListener("input", () => {
-  stores.place = null;
-  showPlaceInfo();
-});
+
+// A changed name, address, city or link: the old position may not fit any more.
+// A full Maps link with a position is used right away.
+["storeName", "storeAddress", "storeCity", "storeMaps"].forEach((id) =>
+  $(id).addEventListener("input", () => {
+    lookupId += 1;
+    $("storeLookup").disabled = false;
+    stores.place = null;
+    showPlaceInfo();
+  }),
+);
 $("storeMaps").addEventListener("change", () => {
-  if (cleanUrl($("storeMaps").value)) lookUpPlace();
+  if (positionFromLink(cleanUrl($("storeMaps").value) || "")) lookUpPlace();
 });
 
 $("cancelStore").addEventListener("click", () => storeDialog.close());
