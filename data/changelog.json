@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.073",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: bigger shop icons, with the Website button under them as a pill like Open in Maps",
+      "Menu at the bottom: the highlighted tab is wider, so its bubble no longer runs over longer words like Community"
+    ]
+  },
+  {
     "version": "v0.00.072",
     "date": "2026-11-30",
     "changes": [

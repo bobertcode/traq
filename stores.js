@@ -191,6 +191,10 @@ async function pickNearMe() {
 
 // ---------- Opening a shop in the maps app ----------
 
+// A globe (the shop's website)
+const GLOBE_ICON =
+  '<svg class="store-go-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>';
+
 // A folded map
 const MAP_ICON =
   '<svg class="store-go-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z" /><path d="M9 4v14M15 6v14" /></svg>';
@@ -304,7 +308,9 @@ function createStoreCard(store) {
 
   // A shop to visit with a website too: a second, small link
   if (store.kind === "local" && site) {
-    const siteLink = el("a", "store-site", "Website ↗");
+    const siteLink = el("a", "store-site");
+    siteLink.innerHTML = GLOBE_ICON;
+    siteLink.append(document.createTextNode("Website"));
     siteLink.href = site;
     siteLink.target = "_blank";
     siteLink.rel = "noopener noreferrer";

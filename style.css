@@ -487,10 +487,10 @@ input:focus {
   bottom: calc(var(--tab-gap) + env(safe-area-inset-bottom));
   z-index: 10;
   display: flex;
-  gap: 4px;
-  width: min(460px, calc(100% - 24px));
+  gap: 2px;
+  width: min(460px, calc(100% - 16px));
   margin: 0 auto;
-  padding: 6px;
+  padding: 5px;
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 999px;
   background: rgb(255 255 255 / 7%);
@@ -507,34 +507,39 @@ input:focus {
   }
 }
 
-/* Highlight capsule that slides under the active tab */
+/* Highlight capsule that slides under the active tab. The active tab is 1.25×
+   as wide as the others (room for "Community" inside the round ends):
+   4 tabs + 1.25 = 5.25 shares of the width left after the 5px padding on
+   each side and the 4 gaps of 2px. */
+.tab-bar {
+  --tab-share: calc((100% - 18px) / 5.25);
+}
+
 .tab-bar::before {
   content: "";
   position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 6px;
-  width: calc((100% - 28px) / 5); /* 5 tabs, 6px padding each side, 4 gaps of 4px */
+  top: 5px;
+  bottom: 5px;
+  left: calc(5px + var(--tab-index, 0) * (var(--tab-share) + 2px));
+  width: calc(var(--tab-share) * 1.25);
   border-radius: 999px;
   background: rgb(255 255 255 / 14%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 20%),
     0 2px 8px rgb(0 0 0 / 25%);
   transition:
-    transform 0.4s cubic-bezier(0.3, 1.25, 0.4, 1),
+    left 0.4s cubic-bezier(0.3, 1.25, 0.4, 1),
     opacity 0.2s;
 }
-
 /* --tab-index (set by app.js) = position of the active tab, so the order of
    the tabs can follow the hand setting */
-.tab-bar::before {
-  transform: translateX(calc(var(--tab-index, 0) * (100% + 4px)));
-}
 
 .tab {
   position: relative;
   z-index: 1;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0; /* the browser's button padding left no room for "Community" */
   height: 54px;
   display: flex;
   flex-direction: column;
@@ -546,7 +551,13 @@ input:focus {
   background: none;
   color: #9ca3af;
   font-size: 12px;
-  transition: color 0.2s;
+  transition:
+    color 0.2s,
+    flex-grow 0.4s cubic-bezier(0.3, 1.25, 0.4, 1);
+}
+
+.tab.active {
+  flex-grow: 1.25;
 }
 
 .tab span {
@@ -571,6 +582,7 @@ input:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tab,
   .tab-bar::before {
     transition: none;
   }
@@ -5020,16 +5032,21 @@ input.switch:disabled {
   padding-right: 34px; /* room for the admins' edit button */
 }
 
+/* As wide as the Website pill under it (--store-badge) */
+.store-card {
+  --store-badge: 72px;
+}
+
 .store-badge {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: var(--store-badge);
+  height: var(--store-badge);
+  border-radius: 18px;
   background: hsl(var(--store-hue) 45% 28%);
   color: hsl(var(--store-hue) 90% 88%);
-  font-size: 20px;
+  font-size: 30px;
   font-weight: 700;
 }
 
@@ -5068,18 +5085,25 @@ input.switch:disabled {
 }
 
 /* Bottom right of the card: "Open in Maps" with a map icon / "Visit website ↗" */
-.store-go {
+.store-go,
+.store-site {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  align-self: flex-end;
-  margin-top: auto;
-  padding: 6px 12px;
+  min-height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
   background: rgb(248 113 113 / 12%);
   color: #fca5a5;
   font-size: 13px;
   font-weight: 600;
+  text-decoration: none;
+}
+
+.store-go {
+  align-self: flex-end;
+  margin-top: auto;
 }
 
 .store-go-icon {
@@ -5092,13 +5116,21 @@ input.switch:disabled {
   stroke-linejoin: round;
 }
 
-/* Website of a shop to visit: bottom left, on the same line as Open in Maps */
+/* Website of a shop to visit: bottom left under the icon, as wide as it,
+   on the same line as Open in Maps */
 .store-site {
   position: absolute;
   left: 14px;
-  bottom: 20px;
-  color: #9ca3af;
-  font-size: 13px;
+  bottom: 14px;
+  width: var(--store-badge);
+  gap: 4px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.store-site .store-go-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .store-edit {
@@ -5151,13 +5183,13 @@ input.switch:disabled {
 }
 
 .store-badge.icon {
-  padding: 8px;
+  padding: 12px;
   background: white;
 }
 
 .store-badge.icon img {
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .store-distance {
