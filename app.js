@@ -6837,12 +6837,15 @@ $("searchClear").addEventListener("click", () => {
   runSearch();
 });
 
-// Enter searches right away
-searchInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    clearTimeout(searchTimer);
-    runSearch();
-  }
+// Enter searches right away; with results the keyboard goes away to show
+// them (without any, it stays to change the search)
+searchInput.addEventListener("keydown", async (event) => {
+  if (event.key !== "Enter") return;
+  clearTimeout(searchTimer);
+  const typed = searchInput.value;
+  await runSearch();
+  const found = searchData.shownList.length > 0 || cardGrid.children.length > 0;
+  if (found && searchInput.value === typed && document.activeElement === searchInput) searchInput.blur();
 });
 
 loadMoreButton.addEventListener("click", showMoreSearchResults);

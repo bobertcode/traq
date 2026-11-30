@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.090",
+    "date": "2026-12-01",
+    "changes": [
+      "Home search: pressing Enter hides the keyboard once results are there (with no results it stays, to change the search)"
+    ]
+  },
+  {
     "version": "v0.00.089",
     "date": "2026-11-30",
     "changes": [
