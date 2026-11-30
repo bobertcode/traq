@@ -5030,14 +5030,14 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
 
 // ---------- Ready-made binders ----------
 // From "+ New" on the Collection page:
-// - Master set of a set: a binder with every card of the set in its pockets,
+// - Master set: a binder with every card of a set in its pockets,
 //   in card number order, not collected yet (hold one to mark it collected).
 // - Pokédex: a binder with a pocket for every Pokémon of a generation (or all
 //   of them), in Pokédex order. A pocket shows the Pokémon it's for until a
 //   card of it is put in (tap it: the search starts with its name).
 //   page.wants = [National Pokédex number or null, ...] per pocket.
-// - Master set of a Pokémon: a collection with every card of one Pokémon (by
-//   its Pokédex number, so ex, V, … too) in the Home search's languages.
+// - Pokémon master set: a collection with every card of one Pokémon (by its
+//   Pokédex number, so ex, V, … too) in one language, chosen after the Pokémon.
 
 const GENERATIONS = [
   ["Generation I", "Kanto", 1, 151],
@@ -5052,7 +5052,7 @@ const GENERATIONS = [
 ];
 
 const templateDialog = $("templateDialog");
-const template = { type: null, busy: false, items: [] };
+const template = { type: null, busy: false, items: [], pokemon: null };
 
 const pokemonNameOf = (number) => pokemonNames?.find(([id]) => id === Number(number))?.[1] || "";
 const templateLanguages = () => (filtersFor("search").langs.length ? [...filtersFor("search").langs] : [...CONFIG.languages]);
@@ -5063,12 +5063,12 @@ function templateStatus(text) {
 }
 
 async function openTemplate(type) {
-  Object.assign(template, { type, busy: false, items: [] });
-  const titles = { set: "Master set of a set", dex: "Pokédex", pokemon: "Master set of a Pokémon" };
+  Object.assign(template, { type, busy: false, items: [], pokemon: null });
+  const titles = { set: "Master set", dex: "Pokédex", pokemon: "Pokémon master set" };
   const notes = {
     set: "A binder with every card of the set in its pockets, in card number order. Hold a card to mark it collected.",
     dex: "A binder with a pocket for every Pokémon, in Pokédex order. Tap a pocket to find a card of its Pokémon.",
-    pokemon: "A collection with every card of one Pokémon, in your search languages. Use + on a card for the copies you have.",
+    pokemon: "A collection with every card of one Pokémon in one language. Choose the Pokémon, then the language.",
   };
   $("templateTitle").textContent = titles[type];
   $("templateNote").textContent = notes[type];
@@ -5102,6 +5102,15 @@ async function openTemplate(type) {
   if (type !== "dex") $("templateSearch").focus();
 }
 
+// Pokémon master set: the Pokémon is chosen, now the language
+function chooseTemplatePokemon(entry) {
+  template.pokemon = entry;
+  $("templateTitle").textContent = `${entry[1]} master set`;
+  $("templateNote").textContent = "Which language? All cards will be in it: its sets, its promos.";
+  $("templateSearch").hidden = true;
+  renderTemplateList();
+}
+
 function templateRow(title, meta, onChoose) {
   const row = document.createElement("button");
   row.type = "button";
@@ -5113,7 +5122,7 @@ function templateRow(title, meta, onChoose) {
   info.className = "muted template-meta";
   info.textContent = meta;
   row.append(text, info);
-  row.addEventListener("click", () => chooseTemplate(onChoose));
+  if (onChoose) row.addEventListener("click", () => chooseTemplate(onChoose));
   return row;
 }
 
@@ -5135,11 +5144,23 @@ function renderTemplateList() {
     rows = template.items.map((generation) =>
       templateRow(generation.name, `${generation.region} · #${generation.from}–${generation.to} · ${generation.to - generation.from + 1} Pokémon`, () => makePokedexBinder(generation)),
     );
+  } else if (template.pokemon) {
+    // Step 2: the language of all its cards
+    const [number, english, japanese] = template.pokemon;
+    rows = CONFIG.languages.map((language) =>
+      templateRow(LANGUAGE_NAMES[language] || language.toUpperCase(), `${english} cards in ${LANGUAGE_NAMES[language] || language} only`, () =>
+        makePokemonMasterSet(number, english, japanese, language),
+      ),
+    );
   } else {
     const matches = query ? findPokemon(query) : pokemonNames;
-    rows = matches.slice(0, 60).map(([number, english, japanese]) =>
-      templateRow(`#${String(number).padStart(3, "0")} ${english}`, japanese || "", () => makePokemonMasterSet(number, english, japanese)),
-    );
+    // Step 1: the Pokémon
+    rows = matches.slice(0, 60).map((entry) => {
+      const [number, english, japanese] = entry;
+      const row = templateRow(`#${String(number).padStart(3, "0")} ${english}`, japanese || "", null);
+      row.addEventListener("click", () => chooseTemplatePokemon(entry));
+      return row;
+    });
   }
   $("templateList").replaceChildren(...rows);
   if (!rows.length && !template.busy) templateStatus(query ? "Nothing found." : "");
@@ -5207,30 +5228,25 @@ async function makePokedexBinder(generation) {
   return binder;
 }
 
-// Every card of one Pokémon (by Pokédex number), in the search languages
-async function makePokemonMasterSet(number, english, japanese) {
-  const languages = templateLanguages();
-  await loadAllSets();
+// Every card of one Pokémon (by Pokédex number) in one language
+async function makePokemonMasterSet(number, english, japanese, language) {
+  const languageName = LANGUAGE_NAMES[language] || language.toUpperCase();
+  await loadSets(language);
+  templateStatus(`Looking for every ${english} card in ${languageName}…`);
+  const urls = [`${CONFIG.apiBase}/${language}/cards?dexId=eq:${number}`];
+  // Japanese cards don't all have a Pokédex number: by name too
+  if (language === "ja" && japanese) urls.push(`${CONFIG.apiBase}/${language}/cards?name=${encodeURIComponent(japanese)}`);
   const found = new Map();
-  let done = 0;
-  templateStatus(`Looking for every ${english} card…`);
-  await forEachLimited(languages, 3, async (language) => {
-    const urls = [`${CONFIG.apiBase}/${language}/cards?dexId=eq:${number}`];
-    // Japanese cards don't all have a Pokédex number: by name too
-    if (language === "ja" && japanese) urls.push(`${CONFIG.apiBase}/${language}/cards?name=${encodeURIComponent(japanese)}`);
-    for (const url of urls) {
-      const list = await fetchList(url).catch(() => []);
-      list.forEach((card) => {
-        const record = { id: card.id, localId: card.localId, name: card.name, image: card.image, lang: language };
-        if (!isPocketCard(record)) found.set(cardKey(record), record);
-      });
-    }
-    done += 1;
-    templateStatus(`Looking for every ${english} card… ${done}/${languages.length} languages, ${found.size} cards`);
-  });
-  if (!found.size) throw new Error(`No ${english} cards found`);
+  for (const url of urls) {
+    const list = await fetchList(url).catch(() => []);
+    list.forEach((card) => {
+      const record = { id: card.id, localId: card.localId, name: card.name, image: card.image, lang: language };
+      if (!isPocketCard(record)) found.set(cardKey(record), record);
+    });
+  }
+  if (!found.size) throw new Error(`No ${english} cards in ${languageName}`);
   templateStatus(`Adding ${found.size} cards…`);
-  const binder = await createBinder({ name: `${english} master set`, color: newColor(), icon: `pkmn:${number}`, kind: "collection" });
+  const binder = await createBinder({ name: `${english} master set · ${language.toUpperCase()}`, color: newColor(), icon: `pkmn:${number}`, kind: "collection" });
   await addCards(binder, [...found.values()]);
   showToast(`${found.size} ${english} cards: use + on the ones you have.`);
   return binder;
@@ -6894,9 +6910,9 @@ $("newBinder").addEventListener("click", () => {
     { label: "New binder", action: () => openBinderEditor(null, null, "binder") },
     { label: "New Tomobako", action: () => openBinderEditor(null, null, "tomodachi") },
     { heading: "Ready-made" },
-    { label: "Master set of a set", action: () => openTemplate("set") },
     { label: "Pokédex", action: () => openTemplate("dex") },
-    { label: "Master set of a Pokémon", action: () => openTemplate("pokemon") },
+    { label: "Master set", action: () => openTemplate("set") },
+    { label: "Pokémon master set", action: () => openTemplate("pokemon") },
   ]);
 });
 // A person's cards go back to their Tomobako

@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.089",
+    "date": "2026-11-30",
+    "changes": [
+      "Ready-made: Pokédex first, then Master set and Pokémon master set",
+      "Pokémon master set: choose one language after the Pokémon, all its cards are in that language"
+    ]
+  },
+  {
     "version": "v0.00.088",
     "date": "2026-11-30",
     "changes": [
