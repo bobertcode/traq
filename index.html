@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.074" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.075" />
   </head>
 
   <body>
@@ -498,16 +498,28 @@
           </div>
           <p id="storesMessage" class="muted social-note stores-message" hidden></p>
 
-          <section id="onlineStoresBox" class="social-section" hidden>
-            <h3 class="social-heading">Online shops</h3>
-            <div id="onlineStores" class="store-grid"></div>
-          </section>
+          <!-- Two pages side by side: swipe between online shops and shops to visit
+               (the other one peeks in at the edge). Big screens: two columns. -->
+          <div id="storePages" class="store-pages" hidden>
+            <section id="onlineStoresBox" class="store-page" aria-labelledby="onlineStoresTitle">
+              <div class="store-page-head">
+                <h3 id="onlineStoresTitle" class="social-heading">Online shops</h3>
+                <button class="store-page-jump" type="button" data-page="1">Shops to visit ›</button>
+              </div>
+              <p id="onlineStoresEmpty" class="muted social-note" hidden></p>
+              <div id="onlineStores" class="store-grid"></div>
+            </section>
 
-          <section id="localStoresBox" class="social-section" hidden>
-            <h3 class="social-heading">Shops to visit</h3>
-            <div id="storeCities" class="chips store-cities" role="group" aria-label="City"></div>
-            <div id="localStores" class="store-grid"></div>
-          </section>
+            <section id="localStoresBox" class="store-page" aria-labelledby="localStoresTitle">
+              <div class="store-page-head">
+                <h3 id="localStoresTitle" class="social-heading">Shops to visit</h3>
+                <button class="store-page-jump" type="button" data-page="0">‹ Online shops</button>
+              </div>
+              <div id="storeCities" class="chips store-cities" role="group" aria-label="City"></div>
+              <p id="localStoresEmpty" class="muted social-note" hidden></p>
+              <div id="localStores" class="store-grid"></div>
+            </section>
+          </div>
         </div>
       </section>
 
@@ -995,9 +1007,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.074" defer></script>
-    <script src="./scans.js?v=0.00.074" defer></script>
-    <script src="./social.js?v=0.00.074" defer></script>
-    <script src="./stores.js?v=0.00.074" defer></script>
+    <script src="./app.js?v=0.00.075" defer></script>
+    <script src="./scans.js?v=0.00.075" defer></script>
+    <script src="./social.js?v=0.00.075" defer></script>
+    <script src="./stores.js?v=0.00.075" defer></script>
   </body>
 </html>

@@ -282,9 +282,9 @@ async function copyStoreLink(store) {
 
 // ---------- Opening a shop in the maps app ----------
 
-// Share (a box with an arrow out of it)
+// A clipboard (copies the shop's link)
 const SHARE_ICON =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" /><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2" /></svg>';
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="4" rx="1" /></svg>';
 
 // A star (favourite)
 const STAR_ICON =
@@ -564,13 +564,19 @@ async function renderStores() {
     return;
   }
   message.hidden = true;
+  $("storePages").hidden = false;
+  const favoritesOnly = storeShow === "favorites";
 
   // Online shops
-  $("onlineStoresBox").hidden = !online.length;
+  $("onlineStoresTitle").textContent = `Online shops · ${online.length}`;
+  $("onlineStoresEmpty").hidden = online.length > 0;
+  $("onlineStoresEmpty").textContent = favoritesOnly ? "No favourite online shops yet." : "No online shops yet.";
   $("onlineStores").replaceChildren(...online.map(createStoreCard));
 
   // Shops to visit: all cities or one
-  $("localStoresBox").hidden = !local.length;
+  $("localStoresTitle").textContent = `Shops to visit · ${local.length}`;
+  $("localStoresEmpty").hidden = local.length > 0;
+  $("localStoresEmpty").textContent = favoritesOnly ? "No favourite shops to visit yet." : "No shops to visit yet.";
   const cities = storeCities(local);
   if (storeCity && !cities.some((city) => city.key === storeCity)) storeCity = ""; // no (favourite) shops there
   const pickCity = (key) => {
@@ -578,20 +584,62 @@ async function renderStores() {
     storageSet(STORE_CITY_KEY, key);
     renderStores();
   };
-  $("storeCities").hidden = cities.length < 2; // one city: nothing to choose
+  $("storeCities").hidden = cities.length < 2; // one city (or none): nothing to choose
   $("storeCities").replaceChildren(
     createChip(`All cities · ${local.length}`, !storeCity, () => pickCity("")),
     ...cities.map((city) => createChip(`${city.name} · ${city.count}`, storeCity === city.key, () => pickCity(city.key))),
   );
   const shown = storeCity ? local.filter((store) => cityKey(store.city) === storeCity) : local;
   $("localStores").replaceChildren(...sortStores(shown).map(createStoreCard));
+  markStorePage();
 }
+
+// ---------- Swiping between the two pages ----------
+
+const storePages = $("storePages");
+
+// The page you're on (the other one is dimmed where it peeks in)
+function markStorePage() {
+  const pages = [...storePages.children];
+  const step = pages[1] ? pages[1].offsetLeft - pages[0].offsetLeft : 0;
+  const index = step && storePages.scrollWidth > storePages.clientWidth + 1 ? Math.round(storePages.scrollLeft / step) : -1;
+  pages.forEach((page, i) => page.classList.toggle("away", index !== -1 && i !== index));
+}
+
+storePages.addEventListener("scroll", markStorePage, { passive: true });
+window.addEventListener("resize", markStorePage);
+
+// Tapping the peeking page (or the jump button in a heading) moves there
+function showStorePage(index) {
+  const page = storePages.children[index];
+  if (!page) return;
+  storePages.scrollTo({
+    left: index === 0 ? 0 : storePages.scrollWidth,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
+}
+
+document.querySelectorAll(".store-page-jump").forEach((button) =>
+  button.addEventListener("click", () => showStorePage(Number(button.dataset.page))),
+);
+
+// A tap on the dimmed, peeking page brings it in instead of opening a shop
+storePages.addEventListener(
+  "click",
+  (event) => {
+    const page = event.target.closest(".store-page.away");
+    if (!page) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showStorePage([...storePages.children].indexOf(page));
+  },
+  true,
+);
 
 function showStoresMessage(text) {
   $("storesMessage").textContent = text;
   $("storesMessage").hidden = false;
-  $("onlineStoresBox").hidden = true;
-  $("localStoresBox").hidden = true;
+  $("storePages").hidden = true;
 }
 
 // ---------- Finding a shop's position ----------

@@ -5028,13 +5028,15 @@ input.switch:disabled {
 .store-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: calc(var(--store-site) - var(--store-badge));
   padding-right: 34px; /* room for the star / the admins' edit button */
 }
 
-/* As wide as the Website pill under it (--store-badge) */
+/* The icon (--store-badge) sits above the Website pill (--store-site); the
+   name and address start where the pill ends */
 .store-card {
   --store-badge: 72px;
+  --store-site: 106px;
 }
 
 .store-badge {
@@ -5144,9 +5146,9 @@ input.switch:disabled {
   stroke-linejoin: round;
 }
 
-/* Website of a shop to visit: bottom left, under the icon (at least as wide) */
+/* Website of a shop to visit: bottom left, under the icon */
 .store-site {
-  min-width: var(--store-badge);
+  width: var(--store-site);
   margin-right: auto;
   gap: 5px;
 }
@@ -5277,4 +5279,91 @@ input.switch:disabled {
 
 .store-place {
   color: #d1d5db;
+}
+
+/* ---------- Stores: two pages to swipe between ----------
+   Each page is a little narrower than the screen, so the other one peeks in
+   at the edge (dimmed). The row runs to the screen edges (minus main's
+   padding) and snaps to a page. */
+
+.store-pages {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(100% - 40px);
+  align-items: start;
+  gap: 12px;
+  margin: 0 -16px;
+  padding: 0 16px 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.store-pages::-webkit-scrollbar {
+  display: none;
+}
+
+.store-page {
+  min-width: 0;
+  scroll-snap-align: start;
+  transition: opacity 0.25s ease;
+}
+
+.store-page:last-child {
+  scroll-snap-align: end;
+}
+
+.store-page.away {
+  opacity: 0.35;
+}
+
+/* One card per row on a page */
+.store-page .store-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.store-page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.store-page-jump {
+  flex: none;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: #9ca3af;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Wide screens: both pages side by side, nothing to swipe */
+@media (min-width: 900px) {
+  .store-pages {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .store-page.away {
+    opacity: 1;
+  }
+
+  .store-page-jump {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-page {
+    transition: none;
+  }
 }
