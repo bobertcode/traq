@@ -3,8 +3,10 @@
 // can be filtered by city, or sorted by how far away they are ("Near me").
 // Everyone sees them, also without an account; admins add, change and delete
 // them in edit mode (supabase/schema.sql, Stores decides who may).
-// A shop's position comes from its Google Maps link when the link holds one,
-// otherwise from OpenStreetMap (Nominatim, free, no key) by name and address.
+// A Google Maps link fills in the shop's name, address and position: full
+// links hold them, short share links (maps.app.goo.gl/…) are followed first by
+// supabase/functions/resolve-maps-link. The position comes from the link when
+// it holds one, otherwise from OpenStreetMap (Nominatim, free, no key).
 // Loaded after app.js, scans.js and social.js (uses their helpers).
 
 const stores = {
@@ -375,7 +377,6 @@ function showStoresMessage(text) {
 
 // Full Google Maps links hold the position: "!3d52.52!4d13.40" is the place
 // itself, "@52.52,13.40" the middle of the map, "?q=52.52,13.40" a pin.
-// Short links (maps.app.goo.gl/…) don't; then OpenStreetMap is asked.
 function positionFromLink(link) {
   if (!link) return null;
   let text = link;
@@ -390,6 +391,74 @@ function positionFromLink(link) {
   const lat = Number(match[1]);
   const lng = Number(match[2]);
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+// Short share links only redirect to the full Maps address
+function isShortMapsLink(link) {
+  try {
+    const url = new URL(link);
+    return url.hostname === "maps.app.goo.gl" || url.hostname === "g.co" || (url.hostname === "goo.gl" && url.pathname.startsWith("/maps"));
+  } catch {
+    return false;
+  }
+}
+
+// The full address a short link leads to (supabase/functions/resolve-maps-link)
+async function resolveShortLink(link) {
+  const { data, error } = await sb.functions.invoke("resolve-maps-link", { body: { url: link } });
+  if (error) {
+    let reason = error.message;
+    try {
+      reason = (await error.context?.json())?.error || reason;
+    } catch {}
+    const failure = new Error(reason);
+    // Not deployed yet (or no connection to it)
+    failure.unreachable = ["FunctionsFetchError", "FunctionsRelayError"].includes(error.name) || error.context?.status === 404;
+    throw failure;
+  }
+  return data.url;
+}
+
+// What a full Maps link says about the shop: { position, name, street, postcode, city }.
+// Share links look like "maps.google.com?q=Kofuku.de - Anime Geschäft, Tauentzienstraße 8, 10789 Berlin",
+// shop pages like ".../maps/place/Kofuku.de/@52.50,13.33,17z/...!3d52.50!4d13.33".
+function readMapsLink(link) {
+  const info = { position: positionFromLink(link) };
+  let url;
+  try {
+    url = new URL(link);
+  } catch {
+    return info;
+  }
+  const placeName = url.pathname.match(/\/maps\/place\/([^/@]+)/);
+  const query = url.searchParams.get("q") || url.searchParams.get("query") || "";
+  if (query && !/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(query)) {
+    const parts = query.split(",").map((part) => part.trim()).filter(Boolean);
+    // "10789 Berlin": the part with the postcode is the city, the one before it the street
+    let cityAt = -1;
+    for (let i = parts.length - 1; i > 0; i--) {
+      if (/(^|\s)\d{4,5}(\s|$)/.test(parts[i])) {
+        cityAt = i;
+        break;
+      }
+    }
+    if (cityAt === -1 && parts.length >= 3) cityAt = parts.length - 1;
+    if (cityAt > 0) {
+      const postcode = parts[cityAt].match(/\d{4,5}/)?.[0] || "";
+      info.city = parts[cityAt].replace(/\d{4,5}/, "").trim();
+      info.postcode = postcode;
+      info.street = cityAt >= 2 ? parts[cityAt - 1] : "";
+      info.name = parts.slice(0, Math.max(1, cityAt - 1)).join(", ");
+    } else {
+      info.name = parts[0];
+    }
+  }
+  if (placeName) info.name = decodeURIComponent(placeName[1].replace(/\+/g, " "));
+  // "Kofuku.de - Anime Geschäft - Berlin" → "Kofuku.de - Anime Geschäft" (the city shows on its own)
+  if (info.name && info.city && info.name.toLocaleLowerCase().endsWith(` - ${info.city.toLocaleLowerCase()}`)) {
+    info.name = info.name.slice(0, -(info.city.length + 3)).trim();
+  }
+  return info;
 }
 
 // OpenStreetMap's search (Nominatim). Its rules: at most one request a second,
@@ -420,24 +489,24 @@ function readOsmAddress(address = {}) {
   return { street, city };
 }
 
-// { lat, lng, source, street, city } or null
-async function findStorePosition({ name, address, city, mapsUrl }) {
-  const fromLink = positionFromLink(mapsUrl);
-  if (fromLink) {
+// { lat, lng, source: "link" | "osm", street, city } or null
+async function findStorePosition({ name, address, postcode, city, position }) {
+  if (position) {
     let found = {};
     try {
-      found = readOsmAddress((await nominatim("reverse", { lat: fromLink.lat, lon: fromLink.lng, zoom: "18" })).address);
+      found = readOsmAddress((await nominatim("reverse", { lat: position.lat, lon: position.lng, zoom: "18" })).address);
     } catch (error) {
       console.error(error); // the position is enough
     }
-    return { ...fromLink, source: "link", ...found };
+    return { ...position, source: "link", ...found };
   }
 
   // The shop by name first (OpenStreetMap knows many shops), then just the address
+  const place = [postcode, city].filter(Boolean).join(" ");
   const queries = [
-    [name, address, city],
-    [address, city],
-    [name, city],
+    [name, address, place],
+    [address, place],
+    [name, place],
   ]
     .filter((parts) => parts[0] && parts[parts.length - 1])
     .map((parts) => parts.filter(Boolean).join(", "));
@@ -467,12 +536,12 @@ function setStoreKind(kind) {
 // Under the Find location button: whether the shop's position is known
 function showPlaceInfo(text) {
   const place = stores.place;
-  const from = { saved: "", link: " (from the Maps link)", osm: " (from OpenStreetMap)" };
+  const from = { saved: "", link: " (from the Maps link)", osm: " (OpenStreetMap)" };
   $("storePlaceInfo").textContent =
     text ??
     (place
       ? `📍 Position found${from[place.source] || ""}, so the distance shows on the card.`
-      : "No position yet. It's looked up when you save, or tap Find location.");
+      : "Paste a Google Maps link to fill in the name, address and position, or tap Find location.");
 }
 
 function openStoreEditor(store = null) {
@@ -499,30 +568,65 @@ function openStoreEditor(store = null) {
   if (!store) $("storeName").focus();
 }
 
-// Looks the position up and fills in an empty address / city.
-// Returns false when nothing was found.
+// Reads the Maps link (following a short one), fills in the empty fields
+// and finds the position. Returns false when no position was found.
 async function lookUpPlace() {
   const id = ++lookupId;
-  const name = $("storeName").value.trim();
-  const city = $("storeCity").value.trim();
   const mapsUrl = cleanUrl($("storeMaps").value) || "";
-  if (!positionFromLink(mapsUrl) && !(name && city)) {
-    showPlaceInfo("Fill in the name and city first (or paste a full Google Maps link).");
-    return false;
-  }
+  const fill = (field, value) => {
+    if (value && !$(field).value.trim()) $(field).value = value;
+  };
   $("storeLookup").disabled = true;
-  showPlaceInfo("Looking for the shop…");
   try {
-    const found = await findStorePosition({ name, address: $("storeAddress").value.trim(), city, mapsUrl });
+    let info = {};
+    let linkProblem = "";
+    if (mapsUrl) {
+      let full = mapsUrl;
+      if (isShortMapsLink(mapsUrl)) {
+        showPlaceInfo("Opening the short link…");
+        try {
+          full = await resolveShortLink(mapsUrl);
+        } catch (error) {
+          console.error(error);
+          full = "";
+          linkProblem = error.unreachable
+            ? "Short links need a one-time setup (supabase/functions/resolve-maps-link). "
+            : `Couldn't open the short link (${error.message}). `;
+        }
+        if (id !== lookupId) return false;
+      }
+      if (full) info = readMapsLink(full);
+    }
+
+    // What the link says goes into the fields you left empty
+    fill("storeName", info.name);
+    fill("storeAddress", info.street);
+    fill("storeCity", info.city);
+
+    const name = $("storeName").value.trim();
+    const city = $("storeCity").value.trim();
+    if (!info.position && !(name && city)) {
+      showPlaceInfo(`${linkProblem}Fill in the name and city, then tap Find location.`);
+      return false;
+    }
+
+    showPlaceInfo("Looking for the shop on the map…");
+    const found = await findStorePosition({
+      name,
+      address: $("storeAddress").value.trim(),
+      postcode: info.city && cityKey(info.city) === cityKey(city) ? info.postcode : "",
+      city,
+      position: info.position,
+    });
     if (id !== lookupId) return false;
     if (!found) {
       stores.place = null;
-      showPlaceInfo("Couldn't find it on the map. Check the address, or paste the full Google Maps link from a computer (it holds the position).");
+      showPlaceInfo(`${linkProblem}Couldn't find it on the map. Check the address and tap Find location again.`);
       return false;
     }
     stores.place = { lat: found.lat, lng: found.lng, source: found.source };
-    if (!$("storeAddress").value.trim() && found.street) $("storeAddress").value = found.street;
-    if (!$("storeCity").value.trim() && found.city) $("storeCity").value = found.city;
+    fill("storeAddress", found.street);
+    fill("storeCity", found.city);
     showPlaceInfo();
     return true;
   } catch (error) {
@@ -637,8 +741,9 @@ $("storeLookup").addEventListener("click", lookUpPlace);
     showPlaceInfo();
   }),
 );
+// A pasted Maps link fills in the rest right away
 $("storeMaps").addEventListener("change", () => {
-  if (positionFromLink(cleanUrl($("storeMaps").value) || "")) lookUpPlace();
+  if (cleanUrl($("storeMaps").value)) lookUpPlace();
 });
 
 $("cancelStore").addEventListener("click", () => storeDialog.close());
