@@ -2026,7 +2026,7 @@ const emptyFilters = () => ({
   sets: [], // "<language>/<set id>"
   rarities: [], // "Special illustration rare", ...
   collected: "all", // all | yes | no (binders only)
-  groupBySet: false, // collections: false | "asc" (oldest set first) | "desc" (newest first)
+  groupBySet: false, // collections: false | "asc" (oldest set first; on by default there) | "desc" (newest first)
 });
 
 // 3-way toggles ("By set", "By type"): off -> ascending -> descending -> off
@@ -2064,9 +2064,23 @@ let allFilters = (() => {
   }
 })();
 
+// "By set" is on by default now. Collections saved before were off only
+// because that was the default then: switched on once (switching it off
+// again is kept)
+const GROUP_BY_SET_DEFAULT_KEY = "groupBySetDefaultV1";
+if (!storageGet(GROUP_BY_SET_DEFAULT_KEY)) {
+  Object.entries(allFilters).forEach(([place, value]) => {
+    if (place !== "search" && place !== "slot" && value && value.groupBySet === false) value.groupBySet = "asc";
+  });
+  storageSet(FILTERS_KEY, JSON.stringify(allFilters));
+  storageSet(GROUP_BY_SET_DEFAULT_KEY, "1");
+}
+
 // place: "search" or a binder id
 function filtersFor(place) {
-  allFilters[place] = { ...emptyFilters(), ...allFilters[place] };
+  // Inside a collection "By set" is on by default (not for the search)
+  const defaults = isSearchPlace(place) ? {} : { groupBySet: "asc" };
+  allFilters[place] = { ...emptyFilters(), ...defaults, ...allFilters[place] };
   return allFilters[place];
 }
 
@@ -3169,7 +3183,8 @@ const COLLECTION_GROUP_KEY = "collectionGroupV1";
 let collectionGroup = (() => {
   const saved = storageGet(COLLECTION_GROUP_KEY);
   if (saved === "on") return "asc"; // on/off from before
-  return saved === "asc" || saved === "desc" ? saved : false;
+  if (saved === "off") return false; // switched off
+  return saved === "desc" ? "desc" : "asc"; // on by default
 })();
 
 const kindNameCompare = (a, b) =>

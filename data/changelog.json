@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.085",
+    "date": "2026-11-30",
+    "changes": [
+      "Collection page: By type is on by default",
+      "Inside a collection: By set is on by default (switching either off is remembered)"
+    ]
+  },
+  {
     "version": "v0.00.084",
     "date": "2026-11-30",
     "changes": [
