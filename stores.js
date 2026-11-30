@@ -604,13 +604,18 @@ function websiteInName(name) {
   return match ? cleanUrl(match[1].toLowerCase()) || "" : "";
 }
 
-// { lat, lng, source: "link" | "osm", street, city } or null
+// { lat, lng, source: "link" | "osm", street, city, name?, website? } or null
 async function findStorePosition({ name, address, postcode, city, position }) {
   if (position) {
     let found = {};
     try {
       const place = await nominatim("reverse", { lat: position.lat, lon: position.lng, zoom: "18" });
-      found = { ...readOsmAddress(place.address), website: namesMatch(place.name, name) ? osmWebsite(place.extratags) : "" };
+      const isPlace = ["shop", "amenity", "leisure", "tourism", "craft", "office"].includes(place.category) && place.name;
+      found = {
+        ...readOsmAddress(place.address),
+        name: isPlace ? place.name : "",
+        website: isPlace && (!name || namesMatch(place.name, name)) ? osmWebsite(place.extratags) : "",
+      };
     } catch (error) {
       console.error(error); // the position is enough
     }
@@ -649,6 +654,7 @@ function setStoreKind(kind) {
     createChip("Shop to visit", kind === "local", () => setStoreKind("local")),
   );
   $("storeLocalFields").hidden = kind !== "local";
+  $("storeLinkFields").hidden = kind !== "local";
   $("storeUrlLabel").textContent = kind === "online" ? "Website" : "Website (optional)";
 }
 
@@ -660,7 +666,7 @@ function showPlaceInfo(text) {
     text ??
     (place
       ? `📍 Position found${from[place.source] || ""}, so the distance shows on the card.`
-      : "Paste a Google Maps link to fill in the name, address and position, or tap Find location.");
+      : "Paste the shop's Google Maps link and tap Find location: the name, website, city, address and position are filled in.");
 }
 
 function openStoreEditor(store = null) {
@@ -675,6 +681,9 @@ function openStoreEditor(store = null) {
   $("storeAddress").value = store?.address || "";
   $("storeMaps").value = store?.maps_url || "";
   $("storeNote").value = store?.note || "";
+  // Filled in by Find location (replaced by the next lookup, unless you changed it)
+  AUTO_FIELDS.forEach((id) => delete $(id).dataset.auto);
+  if (!store && currentCity) $("storeCity").dataset.auto = currentCity;
   lookupId += 1; // a lookup still running belongs to the shop opened before
   $("storeLookup").disabled = false;
   stores.place = store && hasPosition(store) ? { lat: store.lat, lng: store.lng, source: "saved" } : null;
@@ -684,16 +693,22 @@ function openStoreEditor(store = null) {
   $("storeCityList").replaceChildren(...storeCities().map((city) => Object.assign(document.createElement("option"), { value: city.name })));
   setStoreKind(store?.kind || (storeCity && storeCity !== NEAR ? "local" : stores.kind));
   storeDialog.showModal();
-  if (!store) $("storeName").focus();
+  if (!store) $(stores.kind === "local" ? "storeMaps" : "storeName").focus();
 }
+
+const AUTO_FIELDS = ["storeName", "storeUrl", "storeCity", "storeAddress"];
 
 // Reads the Maps link (following a short one), fills in the empty fields
 // and finds the position. Returns false when no position was found.
 async function lookUpPlace() {
   const id = ++lookupId;
   const mapsUrl = cleanUrl($("storeMaps").value) || "";
+  // Fills a field that's empty or still holds what the last lookup put there
   const fill = (field, value) => {
-    if (value && !$(field).value.trim()) $(field).value = value;
+    const input = $(field);
+    if (!value || (input.value.trim() && input.value !== input.dataset.auto)) return;
+    input.value = value;
+    input.dataset.auto = value;
   };
   $("storeLookup").disabled = true;
   try {
@@ -717,7 +732,7 @@ async function lookUpPlace() {
       if (full) info = readMapsLink(full);
     }
 
-    // What the link says goes into the fields you left empty
+    // What the link says goes into the fields you haven't changed yourself
     fill("storeName", info.name);
     fill("storeAddress", info.street);
     fill("storeCity", info.city);
@@ -744,14 +759,17 @@ async function lookUpPlace() {
       return false;
     }
     stores.place = { lat: found.lat, lng: found.lng, source: found.source };
+    fill("storeName", found.name);
     fill("storeAddress", found.street);
     fill("storeCity", found.city);
 
     // The shop's website (its icon then shows on the card): from OpenStreetMap, else a web address in its name
     let website = "";
-    if (!$("storeUrl").value.trim()) {
+    const urlInput = $("storeUrl");
+    if (!urlInput.value.trim() || urlInput.value === urlInput.dataset.auto) {
       showPlaceInfo("Position found. Looking for a website…");
-      website = found.website || (await websiteNearby(name, found)) || websiteInName(name);
+      const shopName = $("storeName").value.trim();
+      website = found.website || (await websiteNearby(shopName, found)) || websiteInName(shopName);
       if (id !== lookupId) return true;
       fill("storeUrl", website);
     }
@@ -860,9 +878,12 @@ $("deleteStore").addEventListener("click", async () => {
 
 $("storeLookup").addEventListener("click", lookUpPlace);
 
-// A changed name, address, city or link: the old position may not fit any more.
-// A full Maps link with a position is used right away.
-["storeName", "storeAddress", "storeCity", "storeMaps"].forEach((id) =>
+// Typing in a field makes it yours: the next lookup leaves it alone
+AUTO_FIELDS.forEach((id) => $(id).addEventListener("input", () => delete $(id).dataset.auto));
+
+// A changed address, city or link: the old position may not fit any more
+// (a changed name doesn't move the shop)
+["storeAddress", "storeCity", "storeMaps"].forEach((id) =>
   $(id).addEventListener("input", () => {
     lookupId += 1;
     $("storeLookup").disabled = false;

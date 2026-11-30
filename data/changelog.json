@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.072",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: a new shop to visit starts with its Google Maps link; Find location fills in the name, website, city, address and position",
+      "Stores: what you change yourself stays when you look a shop up again"
+    ]
+  },
+  {
     "version": "v0.00.071",
     "date": "2026-11-30",
     "changes": [
