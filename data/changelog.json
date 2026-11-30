@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.083",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: straighter cards: after straightening, traq checks the card's 4 edges and corrects a corner that was found on a top-loader's lip instead of the card",
+      "Scans: a top-loader's grey lip or shading right next to the card no longer counts as part of the card's edge"
+    ]
+  },
+  {
     "version": "v0.00.082",
     "date": "2026-11-30",
     "changes": [
