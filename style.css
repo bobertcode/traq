@@ -4974,12 +4974,13 @@ input.switch:disabled {
 
 .store-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
   gap: 12px;
 }
 
 .store-card {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   border: 1px solid #374151;
@@ -5041,11 +5042,15 @@ input.switch:disabled {
   min-width: 0;
 }
 
+/* Long names ("Kofuku.de - Sammelkarten und Anime Geschäft") get two lines */
 .store-name {
-  font-weight: 650;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
 .store-meta {
@@ -5062,16 +5067,36 @@ input.switch:disabled {
   line-height: 1.4;
 }
 
+/* Bottom right of the card: "Open in Maps" with a map icon / "Visit website ↗" */
 .store-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
   margin-top: auto;
-  color: #f87171;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(248 113 113 / 12%);
+  color: #fca5a5;
   font-size: 13px;
   font-weight: 600;
 }
 
+.store-go-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Website of a shop to visit: bottom left, on the same line as Open in Maps */
 .store-site {
-  align-self: flex-start;
-  margin: -6px 14px 14px;
+  position: absolute;
+  left: 14px;
+  bottom: 20px;
   color: #9ca3af;
   font-size: 13px;
 }
@@ -5113,7 +5138,7 @@ input.switch:disabled {
 
 @media (max-width: 650px) {
   .store-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

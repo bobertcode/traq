@@ -189,6 +189,41 @@ async function pickNearMe() {
   }
 }
 
+// ---------- Opening a shop in the maps app ----------
+
+// A folded map
+const MAP_ICON =
+  '<svg class="store-go-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z" /><path d="M9 4v14M15 6v14" /></svg>';
+
+// Phones open the system's maps app instead of a browser:
+//  - iPhone: an Apple Maps link. It opens the navigation app chosen in
+//    Settings → Apps → Default Apps → Navigation (EU, iOS 18.4 and later),
+//    otherwise Apple Maps.
+//  - Android: a geo: link, which opens the default maps app.
+// Computers keep the Google Maps link in a new tab.
+function appleMapsUrl(store) {
+  const params = new URLSearchParams({ q: store.name });
+  if (hasPosition(store)) params.set("ll", `${store.lat},${store.lng}`);
+  else params.set("address", [store.address, store.city].filter(Boolean).join(", "));
+  return `https://maps.apple.com/?${params}`;
+}
+
+function geoUrl(store) {
+  if (hasPosition(store)) return `geo:${store.lat},${store.lng}?q=${store.lat},${store.lng}(${encodeURIComponent(store.name)})`;
+  return `geo:0,0?q=${encodeURIComponent([store.name, store.address, store.city].filter(Boolean).join(", "))}`;
+}
+
+function openInMapsApp(event, store) {
+  if (isApple()) {
+    event.preventDefault();
+    window.location.href = appleMapsUrl(store);
+  } else if (/Android/i.test(navigator.userAgent)) {
+    event.preventDefault();
+    window.location.href = geoUrl(store);
+  }
+  // else: the Google Maps link opens in a new tab
+}
+
 // ---------- Cards ----------
 
 function createStoreCard(store) {
@@ -202,7 +237,7 @@ function createStoreCard(store) {
     link.rel = "noopener noreferrer";
     link.setAttribute(
       "aria-label",
-      store.kind === "online" ? `${store.name}, open the website` : `${store.name}, open in Google Maps`,
+      store.kind === "online" ? `${store.name}, open the website` : `${store.name}, open in Maps`,
     );
   }
 
@@ -241,7 +276,14 @@ function createStoreCard(store) {
 
   if (store.note) link.append(el("p", "store-note", store.note));
 
-  const go = el("span", "store-go", store.kind === "online" ? "Visit website ↗" : "Open in Google Maps ↗");
+  // Bottom right: where a tap takes you
+  const go = el("span", "store-go");
+  if (store.kind === "online") {
+    go.textContent = "Visit website ↗";
+  } else {
+    go.innerHTML = MAP_ICON;
+    go.append(document.createTextNode("Open in Maps"));
+  }
   link.append(go);
   card.append(link);
 
@@ -262,7 +304,8 @@ function createStoreCard(store) {
         openStoreEditor(store);
         return;
       }
-      openOutside(event); // app.js
+      if (anchor === link && store.kind === "local") openInMapsApp(event, store);
+      else openOutside(event); // app.js
     }),
   );
 
