@@ -1606,40 +1606,59 @@ function straightenCard(source) {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  const output = context.createImageData(width, height);
-  const out = output.data;
+  const card = { left: margin, right: margin + cardW, top: margin, bottom: margin + cardH };
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const w = h[6] * x + h[7] * y + 1;
-      const u = (h[0] * x + h[1] * y + h[2]) / w;
-      const v = (h[3] * x + h[4] * y + h[5]) / w;
-      const o = (y * width + x) * 4;
-      // Outside the photo: the app's dark background colour
-      if (u < 0 || v < 0 || u >= sourceWidth - 1 || v >= sourceHeight - 1) {
-        out[o] = 17;
-        out[o + 1] = 24;
-        out[o + 2] = 39;
+  // shift(x, y) -> [dx, dy]: where to look instead (to straighten bowed edges)
+  const render = (shift) => {
+    const output = context.createImageData(width, height);
+    const out = output.data;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        let sx = x;
+        let sy = y;
+        if (shift) {
+          const [dx, dy] = shift(x, y);
+          sx += dx;
+          sy += dy;
+        }
+        const w = h[6] * sx + h[7] * sy + 1;
+        const u = (h[0] * sx + h[1] * sy + h[2]) / w;
+        const v = (h[3] * sx + h[4] * sy + h[5]) / w;
+        const o = (y * width + x) * 4;
+        // Outside the photo: the app's dark background colour
+        if (u < 0 || v < 0 || u >= sourceWidth - 1 || v >= sourceHeight - 1) {
+          out[o] = 17;
+          out[o + 1] = 24;
+          out[o + 2] = 39;
+          out[o + 3] = 255;
+          continue;
+        }
+        // Bilinear: the 4 nearest pixels, weighted
+        const x0 = Math.floor(u);
+        const y0 = Math.floor(v);
+        const fx = u - x0;
+        const fy = v - y0;
+        const i00 = (y0 * sourceWidth + x0) * 4;
+        const i10 = i00 + 4;
+        const i01 = i00 + sourceWidth * 4;
+        const i11 = i01 + 4;
+        for (let c = 0; c < 3; c++) {
+          const upper = input[i00 + c] * (1 - fx) + input[i10 + c] * fx;
+          const lower = input[i01 + c] * (1 - fx) + input[i11 + c] * fx;
+          out[o + c] = upper * (1 - fy) + lower * fy;
+        }
         out[o + 3] = 255;
-        continue;
       }
-      // Bilinear: the 4 nearest pixels, weighted
-      const x0 = Math.floor(u);
-      const y0 = Math.floor(v);
-      const fx = u - x0;
-      const fy = v - y0;
-      const i00 = (y0 * sourceWidth + x0) * 4;
-      const i10 = i00 + 4;
-      const i01 = i00 + sourceWidth * 4;
-      const i11 = i01 + 4;
-      for (let c = 0; c < 3; c++) {
-        const upper = input[i00 + c] * (1 - fx) + input[i10 + c] * fx;
-        const lower = input[i01 + c] * (1 - fx) + input[i11 + c] * fx;
-        out[o + c] = upper * (1 - fy) + lower * fy;
-      }
-      out[o + 3] = 255;
     }
-  }
+    return output;
+  };
+
+  let output = render(null);
+  // Edges that bow (the phone's lens, a card bent a little in its top-loader):
+  // drawn again so each edge is straight from corner to corner, and the lines
+  // sit on the card along the whole edge, corners included
+  const bows = measureBows(output, card);
+  if (bows) output = render(bows);
   context.putImageData(output, 0, 0);
 
   // How much it was turned (for the report)
@@ -1655,7 +1674,142 @@ function straightenCard(source) {
     oB: (margin + cardH) / height,
     window: 0.012,
   };
-  return { canvas, angle, known, corners };
+  return { canvas, angle, known, corners, bowed: bows ? bows.sizes : null };
+}
+
+// ---------- Bowed edges ----------
+// After straightening, the corners sit where they should, but an edge can
+// still bow or bend between them by a few pixels (the phone's lens, a card
+// bent a little in its top-loader); straight lines then miss the card near
+// its corners. Along each edge its position is found at many points (not at
+// the rounded corners); points that disagree with their neighbours (text, a
+// highlight) are left out, the rest is smoothed, and every column / row is
+// moved just enough that the edge lies on one straight line. Returns
+// shift(x, y) -> [dx, dy] for drawing the picture again, or null when no
+// edge is off by enough to matter.
+
+const BOW_MIN = 1.5; // px: less isn't worth drawing again
+const BOW_SAMPLES = 31;
+
+// Strongest colour change near `expected` along one line through the picture,
+// the one closest to `expected` among the clear ones (a top-loader's edge
+// next to the card is often weaker or further away)
+function edgeNear(data, width, at, expected, reach, vertical) {
+  const band = 2;
+  const values = [];
+  for (let k = -reach - 2; k <= reach + 2; k++) {
+    const sum = [0, 0, 0];
+    for (let b = -band; b <= band; b++) {
+      const x = vertical ? Math.round(expected + k) : at + b;
+      const y = vertical ? at + b : Math.round(expected + k);
+      const o = (y * width + x) * 4;
+      sum[0] += data[o]; sum[1] += data[o + 1]; sum[2] += data[o + 2];
+    }
+    values.push(sum);
+  }
+  const strength = [];
+  // Over 4 pixels: a soft edge (silver card on light plastic) still counts
+  strength.push(0);
+  for (let i = 2; i < values.length - 2; i++) {
+    strength.push(Math.abs(values[i + 2][0] - values[i - 2][0]) + Math.abs(values[i + 2][1] - values[i - 2][1]) + Math.abs(values[i + 2][2] - values[i - 2][2]));
+  }
+  strength.push(0);
+  const max = Math.max(...strength);
+  if (max < 40 * (2 * band + 1)) return null; // no clear edge
+  let best = null;
+  for (let i = 1; i < strength.length - 1; i++) {
+    if (strength[i] < max * 0.5 || strength[i] < strength[i - 1] || strength[i] < strength[i + 1]) continue;
+    const curve = strength[i - 1] - 2 * strength[i] + strength[i + 1];
+    const offset = curve < 0 ? Math.max(-0.5, Math.min(0.5, (strength[i - 1] - strength[i + 1]) / (2 * curve))) : 0;
+    const position = expected - reach - 1 + i + offset;
+    if (!best || Math.abs(position - expected) < Math.abs(best - expected)) best = position;
+  }
+  return best;
+}
+
+const middleOf = (values) => {
+  const sorted = [...values].sort((x, y) => x - y);
+  return sorted[sorted.length >> 1];
+};
+
+// Offsets (px) of one edge from its straight line at the sample points, or
+// null when it's straight enough or can't be trusted. points[k]: position or null
+function edgeOffsets(points) {
+  const n = points.length;
+  // Left out: points far from the middle of their neighbours
+  const clean = points.map((value, k) => {
+    if (value == null) return null;
+    const near = [];
+    for (let j = Math.max(0, k - 3); j <= Math.min(n - 1, k + 3); j++) if (j !== k && points[j] != null) near.push(points[j]);
+    return near.length >= 2 && Math.abs(value - middleOf(near)) <= 2 ? value : null;
+  });
+  if (clean.filter((value) => value != null).length < n * 0.4) return null;
+  // Smoothed: the middle of the points around each one; gaps filled in
+  const smooth = clean.map((_, k) => {
+    const near = [];
+    for (let j = Math.max(0, k - 2); j <= Math.min(n - 1, k + 2); j++) if (clean[j] != null) near.push(clean[j]);
+    return near.length ? middleOf(near) : null;
+  });
+  const known = smooth.map((value, k) => (value == null ? null : k)).filter((k) => k != null);
+  const filled = smooth.map((value, k) => {
+    if (value != null) return value;
+    const before = known.filter((j) => j < k).pop();
+    const after = known.find((j) => j > k);
+    if (before == null) return smooth[after];
+    if (after == null) return smooth[before];
+    return smooth[before] + ((smooth[after] - smooth[before]) * (k - before)) / (after - before);
+  });
+  // The straight line: where most of the edge is (the lines are measured there too)
+  const level = middleOf(filled);
+  const offsets = filled.map((value) => value - level);
+  return Math.max(...offsets.map(Math.abs)) >= BOW_MIN ? offsets : null;
+}
+
+function measureBows(image, card) {
+  const { data, width } = image;
+  const cardW = card.right - card.left;
+  const cardH = card.bottom - card.top;
+  const reach = Math.round(cardH * 0.012);
+  const span = 0.82; // the sampled part of each edge (-span..span; the rounded corners are left out)
+  const sideOffsets = (vertical, position, from, to) => {
+    const points = [];
+    for (let k = 0; k < BOW_SAMPLES; k++) {
+      const t = -span + (2 * span * k) / (BOW_SAMPLES - 1);
+      points.push(edgeNear(data, width, Math.round((from + to) / 2 + (t * (to - from)) / 2), position, reach, vertical));
+    }
+    const offsets = edgeOffsets(points);
+    // Never more than a believable bend
+    return offsets && Math.max(...offsets.map(Math.abs)) <= cardH * 0.015 ? offsets : null;
+  };
+  const sides = {
+    top: sideOffsets(false, card.top, card.left, card.right),
+    bottom: sideOffsets(false, card.bottom, card.left, card.right),
+    left: sideOffsets(true, card.left, card.top, card.bottom),
+    right: sideOffsets(true, card.right, card.top, card.bottom),
+  };
+  if (!Object.values(sides).some(Boolean)) return null;
+
+  // Offset of one edge at t (-1..1 along it): between the samples, the
+  // nearest sample's beyond them (towards the corners)
+  const at = (offsets, t) => {
+    if (!offsets) return 0;
+    const k = ((Math.max(-span, Math.min(span, t)) + span) / (2 * span)) * (BOW_SAMPLES - 1);
+    const k0 = Math.floor(k);
+    const k1 = Math.min(BOW_SAMPLES - 1, k0 + 1);
+    return offsets[k0] + (offsets[k1] - offsets[k0]) * (k - k0);
+  };
+  const centerX = (card.left + card.right) / 2;
+  const centerY = (card.top + card.bottom) / 2;
+  const shift = (x, y) => {
+    const tx = (x - centerX) / (cardW / 2);
+    const ty = (y - centerY) / (cardH / 2);
+    const sy = Math.max(0, Math.min(1, (y - card.top) / cardH)); // 0 at the top edge, 1 at the bottom
+    const sx = Math.max(0, Math.min(1, (x - card.left) / cardW));
+    return [at(sides.left, ty) * (1 - sx) + at(sides.right, ty) * sx, at(sides.top, tx) * (1 - sy) + at(sides.bottom, tx) * sy];
+  };
+  // Biggest correction per edge (px), for the report's stats
+  shift.sizes = Object.fromEntries(Object.entries(sides).map(([name, offsets]) => [name, offsets ? Math.round(Math.max(...offsets.map(Math.abs)) * 10) / 10 : 0]));
+  return shift;
 }
 
 // ---------- Pictures ----------
@@ -1708,14 +1862,19 @@ async function buildSide(blob, fromCamera = false) {
   // Where the card's edges are expected: known after straightening, else the outline
   const prior = straight ? straight.known : aimed;
   const { lines, stats, cropped } = measureCentering(canvas, prior);
-  if (straight) stats.turned = straight.angle;
+  if (straight) {
+    stats.turned = straight.angle;
+    stats.bowed = straight.bowed;
+  }
 
-  // The photo as taken (smaller), to measure again later or to send
+  // The photo as taken (smaller), to measure again later or to send. A photo
+  // that's small enough already (Measure again starts from the kept one) is
+  // kept as it is: saving it again each time made it a little worse each time
   const originalScale = Math.min(1, SCAN_ORIGINAL_SIZE / Math.max(photo.width, photo.height));
-  const original = await canvasToBlob(
-    originalScale < 1 ? drawScaled(photo, photo.width * originalScale, photo.height * originalScale) : photo,
-    0.88,
-  );
+  const keepAsIs = workScale === 1 && originalScale === 1 && blob.type === "image/jpeg";
+  const original = keepAsIs
+    ? blob
+    : await canvasToBlob(originalScale < 1 ? drawScaled(photo, photo.width * originalScale, photo.height * originalScale) : photo, 0.88);
   return {
     original,
     fromCamera,

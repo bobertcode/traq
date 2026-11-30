@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.081",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: edges that bow a little (the phone's lens, a card bent in its top-loader) are straightened, so the lines sit on the card all the way into the corners",
+      "Scans: Measure again gives the same result every time (it no longer saves the photo again, which made it a little worse with each tap)"
+    ]
+  },
+  {
     "version": "v0.00.080",
     "date": "2026-11-30",
     "changes": [
