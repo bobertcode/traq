@@ -199,6 +199,10 @@ function forgetUrls(side) {
 // 24 measurements per line is the result: glare, a scratch or text in one
 // strip don't move it. A second round repeats it with the card's size from the
 // first. How much the single measurements agree is kept as the spread.
+// Each edge is then placed where the border's colour really ends (borderEnd),
+// and the printed frame's fixed size catches an inner line on text or a title
+// bar (frameCheck). Tuned on real scans (Scans → Export): fronts, backs,
+// vintage cards, cards in top-loaders.
 
 const CENTERING_SIZES = [560, 800, 1040];
 const CENTERING_STRIPS = [0.26, 0.33, 0.4, 0.47, 0.54, 0.61, 0.68, 0.75];
@@ -315,6 +319,49 @@ function meanColour(profile, from, to) {
 }
 const colourDistance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 
+// Middle colour (per channel) between two positions: text printed on a
+// border or a speck doesn't pull it like it pulls the mean
+function medianColour(profile, from, to) {
+  const n = profile.length / 3;
+  const start = Math.max(0, Math.round(from));
+  const end = Math.min(n, Math.max(start + 1, Math.round(to)));
+  return [0, 1, 2].map((c) => {
+    const values = [];
+    for (let i = start; i < end; i++) values.push(profile[i * 3 + c]);
+    values.sort((a, b) => a - b);
+    return values[values.length >> 1] ?? 0;
+  });
+}
+
+// Where the border's colour really ends next to an edge found at `at`. The
+// strongest change near an edge isn't always the border's end: a light
+// stroke along the artwork's edge, or a top-loader's shading right next to
+// the card, make a stronger change a few pixels away. Going from `at`
+// towards the border (step -1 or +1), the edge is where the colour is
+// border-like again (closer to the border than halfway to `other`, the
+// colour on the edge's far side). It moves at most `limit` pixels.
+function borderEnd(profile, at, step, border, other, limit) {
+  const n = profile.length / 3;
+  const half = colourDistance(other, border) / 2;
+  if (half < 15) return at; // too little difference to tell
+  const colourAt = (i) => [profile[i * 3], profile[i * 3 + 1], profile[i * 3 + 2]];
+  let previous = colourDistance(colourAt(Math.round(at)), border);
+  for (let k = 1; k <= limit; k++) {
+    const i = Math.round(at) + step * k;
+    if (i < 0 || i >= n) break;
+    const distance = colourDistance(colourAt(i), border);
+    if (distance <= half) {
+      // Between the last pixel that wasn't border-like and this one
+      const share = previous > distance ? (previous - half) / (previous - distance) : 0.5;
+      const edge = Math.round(at) + step * (k - 1 + Math.max(0, Math.min(1, share)));
+      // Only ever towards the border (never past where it was found)
+      return step < 0 ? Math.min(at, edge) : Math.max(at, edge);
+    }
+    previous = distance;
+  }
+  return at;
+}
+
 // Edges between two positions: [{ at, strength }], strongest first per spot
 function edgeCandidates(edges, from, to) {
   const { step, fine } = edges;
@@ -359,7 +406,7 @@ function edgeCandidates(edges, from, to) {
 // otherwise) the outer edge is the picture's edge.
 // near / window: where the outer edge is expected (known after straightening,
 // or the outline the card was lined up with); only edges there are tried.
-function findBorder(edges, cardLength, range, { cropped = false, near = null, window = 0 } = {}) {
+function findBorderEdges(edges, cardLength, range, { cropped = false, near = null, window = 0 } = {}) {
   const { profile } = edges;
   const n = edges.step.length;
   const minBorder = Math.max(4, range[0] * cardLength);
@@ -380,15 +427,26 @@ function findBorder(edges, cardLength, range, { cropped = false, near = null, wi
 
   // The border starting at `outer` ends at the next lasting edge; it counts
   // when that is a border's width away. Returns the inner edge, or null.
+  // The border ends at the first lasting edge that's clear compared with the
+  // strongest edge around (strict). A weaker lasting edge before it counts
+  // too (a dark border next to a dark swirl): weak edges are compared with
+  // the edges inside the border range, not with the card's own outer edge,
+  // and only ever move the inner edge outwards, never further in.
   const innerAfter = (outer) => {
     const border = meanColour(profile, outer + STEP_GAP, outer + Math.max(STEP_GAP + 2, minBorder * 0.8));
-    for (const edge of candidates) {
-      if (edge.at <= outer + reach) continue;
-      if (edge.at > outer + maxBorder) return null;
+    const inRange = candidates.filter((edge) => edge.at > outer + reach && edge.at <= outer + maxBorder);
+    let strict = null;
+    for (const edge of inRange) {
       if (edge.strength < strongest * 0.2 || !lasts(edge, border)) continue;
-      return edge.at >= outer + minBorder ? edge : null; // too close: not a border
+      strict = edge;
+      break;
     }
-    return null;
+    if (!strict || strict.at < outer + minBorder) return null; // none, or too close: not a border
+    const strongestInside = Math.max(0, ...inRange.map((edge) => edge.strength));
+    const weak = inRange.find(
+      (edge) => edge.at >= outer + minBorder && edge.at < strict.at && edge.strength >= strongestInside * 0.2 && lasts(edge, border),
+    );
+    return weak || strict;
   };
   const startsCard = (edge) => {
     const outside = meanColour(profile, edge.at - STEP_GAP - persist, edge.at - STEP_GAP);
@@ -430,25 +488,77 @@ function findBorder(edges, cardLength, range, { cropped = false, near = null, wi
   return fromEdge();
 }
 
+// The edges found, then each moved to where the border's colour really ends
+// (see borderEnd): the outer one inwards, the inner one outwards
+function findBorder(edges, cardLength, range, options = {}) {
+  const found = findBorderEdges(edges, cardLength, range, options);
+  if (!found) return null;
+  const { profile } = edges;
+  // Where the printed frame says the inner edge has to be (see frameCheck):
+  // the clearest edge there, also a thin frame line (a dark line between a
+  // border and a face of nearly the same colour, or a red line on a blue field)
+  // Only a real edge counts: clear compared with the edges along the whole
+  // border range (in a plain area the strongest "edge" is just noise)
+  if (options.innerNear != null) {
+    const from = Math.max(0, Math.floor(options.innerNear - options.innerWindow));
+    let clearest = 0;
+    for (let i = Math.max(0, Math.round(found.outer)); i < Math.min(edges.step.length, Math.round(found.outer + range[1] * cardLength)); i++) {
+      clearest = Math.max(clearest, edges.step[i]);
+    }
+    const around = edgeCandidates(edges, from, Math.ceil(options.innerNear + options.innerWindow) + 1).filter(
+      (edge) =>
+        edge.at > found.outer + STEP_GAP + STEP_WIDTH &&
+        Math.abs(edge.at - options.innerNear) <= options.innerWindow &&
+        edge.strength >= Math.max(20, clearest * 0.15),
+    );
+    if (!around.length) return null;
+    found.inner = around.reduce((a, b) => (b.strength > a.strength ? b : a)).at;
+  }
+  const width = found.inner - found.outer;
+  const persist = Math.max(6, cardLength * 0.03);
+  const reach = STEP_GAP + STEP_WIDTH;
+  const border = width > 2 * reach + 2
+    ? medianColour(profile, found.outer + reach, found.inner - reach)
+    : medianColour(profile, found.outer + STEP_GAP, found.inner - STEP_GAP);
+  const limit = Math.max(2, width * 0.35);
+  // Found through the frame check, the inner edge may be a thin line: past
+  // it the colour can be the border's again, so the line's own colour counts
+  const inside = options.innerNear != null
+    ? medianColour(profile, found.inner - 1, found.inner + 2)
+    : medianColour(profile, found.inner + STEP_GAP, found.inner + STEP_GAP + persist);
+  const inner = borderEnd(profile, found.inner, -1, border, inside, limit);
+  let outer = found.outer;
+  if (found.outer > STEP_GAP + persist / 2) {
+    const outside = medianColour(profile, found.outer - STEP_GAP - persist, found.outer - STEP_GAP);
+    outer = borderEnd(profile, found.outer, 1, border, outside, limit);
+  }
+  return inner - outer >= 2 ? { outer, inner } : found;
+}
+
 // All 4 sides in one strip position; positions as fractions of the picture
 // prior: where the card's outer edges are expected ({ oL, oR, oT, oB } as
 // fractions of the picture, window: how far off they may be), or null
-function measureStrip(px, fraction, card, cropped, prior) {
+// targets: expected inner lines ({ iL, iR, iT, iB } fractions, window) from the frame check
+function measureStrip(px, fraction, card, cropped, prior, targets = null) {
   const result = {};
-  const expect = (fractionFromSide, size) =>
-    prior ? { near: fractionFromSide * size, window: prior.window * size } : {};
+  const expect = (fractionFromSide, size, key, fromEnd) => {
+    const near = prior ? { near: fractionFromSide * size, window: prior.window * size } : {};
+    if (!targets || targets[key] == null) return near;
+    const position = targets[key] * size;
+    return { ...near, innerNear: fromEnd ? size - 1 - position : position, innerWindow: targets.window * size };
+  };
 
   const rowBand = Math.max(2, px.h * 0.03);
   const rows = edgesOf(colourProfile(px, "x", px.h * fraction - rowBand / 2, px.h * fraction + rowBand / 2));
-  const left = findBorder(rows, card.w, BORDER_RANGE.x, { cropped, ...expect(prior?.oL, px.w) });
-  const right = findBorder(reverseEdges(rows), card.w, BORDER_RANGE.x, { cropped, ...expect(1 - prior?.oR, px.w) });
+  const left = findBorder(rows, card.w, BORDER_RANGE.x, { cropped, ...expect(prior?.oL, px.w, "iL", false) });
+  const right = findBorder(reverseEdges(rows), card.w, BORDER_RANGE.x, { cropped, ...expect(1 - prior?.oR, px.w, "iR", true) });
   if (left) Object.assign(result, { oL: left.outer / px.w, iL: left.inner / px.w });
   if (right) Object.assign(result, { oR: (px.w - 1 - right.outer) / px.w, iR: (px.w - 1 - right.inner) / px.w });
 
   const columnBand = Math.max(2, px.w * 0.03);
   const columns = edgesOf(colourProfile(px, "y", px.w * fraction - columnBand / 2, px.w * fraction + columnBand / 2));
-  const top = findBorder(columns, card.h, BORDER_RANGE.y, { cropped, ...expect(prior?.oT, px.h) });
-  const bottom = findBorder(reverseEdges(columns), card.h, BORDER_RANGE.y, { cropped, ...expect(1 - prior?.oB, px.h) });
+  const top = findBorder(columns, card.h, BORDER_RANGE.y, { cropped, ...expect(prior?.oT, px.h, "iT", false) });
+  const bottom = findBorder(reverseEdges(columns), card.h, BORDER_RANGE.y, { cropped, ...expect(1 - prior?.oB, px.h, "iB", true) });
   if (top) Object.assign(result, { oT: top.outer / px.h, iT: top.inner / px.h });
   if (bottom) Object.assign(result, { oB: (px.h - 1 - bottom.outer) / px.h, iB: (px.h - 1 - bottom.inner) / px.h });
   return result;
@@ -511,6 +621,21 @@ function analyseCentering(source, cropped = false, prior = null) {
   });
   keepLineOrder(lines);
 
+  // The printed frame has a fixed size: an inner line that makes it
+  // impossible is looked for again where the frame says it has to be
+  if (!missing.length) {
+    const fixed = frameCheck(lines, (targets) => {
+      const again = [];
+      pictures.forEach((px) => {
+        CENTERING_STRIPS.forEach((fraction) => {
+          again.push(measureStrip(px, fraction, { w: px.w * card.w, h: px.h * card.h }, cropped, prior, targets));
+        });
+      });
+      return again;
+    });
+    Object.assign(lines, fixed);
+  }
+
   // How much the single strips agree (one centering value per strip)
   const lr = strips
     .filter((s) => LINE_KEYS.slice(0, 4).every((key) => s[key] != null))
@@ -530,6 +655,64 @@ function analyseCentering(source, cropped = false, prior = null) {
       missing,
     },
   };
+}
+
+// ---------- The printed frame ----------
+// A card is 63 x 88 mm and its printed frame has a fixed size; only where it
+// sits varies (the centering). So left + right border and top + bottom border
+// are nearly the same on every card of a kind: fronts about equal, backs
+// with top + bottom up to ~1 mm more (measured on real scans). When the two
+// sums disagree by much more, one inner line is on something else (text in
+// the border, a title bar, glare): the bigger border of the axis that's too
+// big is looked for again where the frame says it should be, thin frame
+// lines included, and only kept when the frame then fits clearly better.
+
+// CARD_MM (app.js): the card in mm
+const FRAME_DIFFERENCE = { min: -0.8, max: 1.6, expected: 0.3 }; // top + bottom minus left + right, mm (designs differ by up to ~1)
+const frameSums = (l) => ({
+  lr: (((l.iL - l.oL) + (l.oR - l.iR)) / (l.oR - l.oL)) * CARD_MM.width,
+  tb: (((l.iT - l.oT) + (l.oB - l.iB)) / (l.oB - l.oT)) * CARD_MM.height,
+});
+const frameOff = (l) => {
+  const { lr, tb } = frameSums(l);
+  return tb - lr;
+};
+
+// remeasure(targets) -> strips. Returns the lines it changed ({ iT: … })
+function frameCheck(lines, remeasure) {
+  const changed = {};
+  let current = { ...lines };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const off = frameOff(current);
+    if (off <= FRAME_DIFFERENCE.max && off >= FRAME_DIFFERENCE.min) break;
+    const { lr, tb } = frameSums(current);
+    const mmX = (current.oR - current.oL) / CARD_MM.width; // picture share per mm
+    const mmY = (current.oB - current.oT) / CARD_MM.height;
+    const border = {
+      iL: (current.iL - current.oL) / mmX,
+      iR: (current.oR - current.iR) / mmX,
+      iT: (current.iT - current.oT) / mmY,
+      iB: (current.oB - current.iB) / mmY,
+    };
+    // Which line: the bigger border on the axis that's too big
+    const vertical = off > FRAME_DIFFERENCE.max;
+    const key = vertical ? (border.iT > border.iB ? "iT" : "iB") : border.iL > border.iR ? "iL" : "iR";
+    const other = { iT: "iB", iB: "iT", iL: "iR", iR: "iL" }[key];
+    const goal = (vertical ? lr + FRAME_DIFFERENCE.expected : tb - FRAME_DIFFERENCE.expected) - border[other]; // mm
+    if (goal < 0.8) break;
+    const per = vertical ? mmY : mmX;
+    const position = { iL: current.oL + goal * per, iR: current.oR - goal * per, iT: current.oT + goal * per, iB: current.oB - goal * per }[key];
+    const strips = remeasure({ [key]: position, window: 0.6 * per });
+    const value = median(strips.map((s) => s[key]).filter((v) => v != null));
+    if (value == null) break;
+    const tried = { ...current, [key]: value };
+    const before = Math.abs(frameOff(current) - FRAME_DIFFERENCE.expected);
+    const after = Math.abs(frameOff(tried) - FRAME_DIFFERENCE.expected);
+    if (after >= before - 0.5) break;
+    current = tried;
+    changed[key] = value;
+  }
+  return changed;
 }
 
 // Is the picture cut at the card's edge (no background around it)? A card

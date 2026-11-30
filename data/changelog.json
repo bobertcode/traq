@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.080",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: more accurate centering, tuned on real scans: top/bottom no longer thrown off by a top-loader's shading at the card's edge, a light stroke along the artwork, copyright text or a title bar in the border",
+      "Scans: faint inner edges are found (dark borders next to dark artwork, thin frame lines on vintage backs)",
+      "Scans: an impossible frame size (top + bottom far off left + right) makes traq look for the real edge again",
+      "Existing scans keep their numbers: open one and use Edit → Measure again to measure it with the new version"
+    ]
+  },
+  {
     "version": "v0.00.079",
     "date": "2026-11-30",
     "changes": [
