@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.074",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: star your favourite shops (saved to your account when logged in), and show only favourites",
+      "Stores: sort by favourites first, name, newest or nearest",
+      "Stores: a share button on each shop copies its link",
+      "Stores: the Website button has room on both sides"
+    ]
+  },
+  {
     "version": "v0.00.073",
     "date": "2026-11-30",
     "changes": [

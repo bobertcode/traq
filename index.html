@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.073" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.074" />
   </head>
 
   <body>
@@ -485,6 +485,17 @@
 
         <div class="stores-body">
           <button id="addStore" class="store-add" type="button" hidden>+ Add shop</button>
+
+          <!-- All / Favourites, and the order -->
+          <div id="storesToolbar" class="stores-toolbar" hidden>
+            <div id="storeShow" class="chips" role="group" aria-label="Show"></div>
+            <select id="storeSort" class="store-sort" aria-label="Sort">
+              <option value="favorites">Favourites first</option>
+              <option value="name">Name A–Z</option>
+              <option value="newest">Newest first</option>
+              <option value="nearest">Nearest first</option>
+            </select>
+          </div>
           <p id="storesMessage" class="muted social-note stores-message" hidden></p>
 
           <section id="onlineStoresBox" class="social-section" hidden>
@@ -984,9 +995,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.073" defer></script>
-    <script src="./scans.js?v=0.00.073" defer></script>
-    <script src="./social.js?v=0.00.073" defer></script>
-    <script src="./stores.js?v=0.00.073" defer></script>
+    <script src="./app.js?v=0.00.074" defer></script>
+    <script src="./scans.js?v=0.00.074" defer></script>
+    <script src="./social.js?v=0.00.074" defer></script>
+    <script src="./stores.js?v=0.00.074" defer></script>
   </body>
 </html>

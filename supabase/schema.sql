@@ -398,3 +398,21 @@ drop policy if exists "Admins delete stores" on public.stores;
 create policy "Admins delete stores" on public.stores
   for delete to authenticated
   using ((select public.is_admin()));
+
+-- Favourite shops: each account's own (the app keeps them on the device
+-- when you're not logged in)
+create table if not exists public.store_favorites (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  store_id uuid not null references public.stores (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, store_id)
+);
+
+alter table public.store_favorites enable row level security;
+grant select, insert, delete on public.store_favorites to authenticated;
+
+drop policy if exists "Own store favourites" on public.store_favorites;
+create policy "Own store favourites" on public.store_favorites
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
