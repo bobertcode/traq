@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.087" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.088" />
   </head>
 
   <body>
@@ -922,6 +922,18 @@
       </div>
     </dialog>
 
+    <!-- Collection → + New → Ready-made: master set of a set, Pokédex, master set of a Pokémon -->
+    <dialog id="templateDialog" class="small-dialog template-dialog">
+      <h2 id="templateTitle" class="dialog-title">Ready-made</h2>
+      <p id="templateNote" class="muted panel-note"></p>
+      <input id="templateSearch" class="set-search" type="search" autocomplete="off" enterkeyhint="search" aria-label="Search" />
+      <p id="templateStatus" class="muted social-note template-status" hidden></p>
+      <div id="templateList" class="picker-list template-list"></div>
+      <div class="detail-actions">
+        <button id="templateCancel" class="secondary-button" type="button">Cancel</button>
+      </div>
+    </dialog>
+
     <dialog id="versionDialog" class="small-dialog version-dialog">
       <h2 class="dialog-title">Version history</h2>
       <div id="versionList" class="version-list"><span class="muted">Loading…</span></div>
@@ -1062,9 +1074,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.087" defer></script>
-    <script src="./scans.js?v=0.00.087" defer></script>
-    <script src="./social.js?v=0.00.087" defer></script>
-    <script src="./stores.js?v=0.00.087" defer></script>
+    <script src="./app.js?v=0.00.088" defer></script>
+    <script src="./scans.js?v=0.00.088" defer></script>
+    <script src="./social.js?v=0.00.088" defer></script>
+    <script src="./stores.js?v=0.00.088" defer></script>
   </body>
 </html>

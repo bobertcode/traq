@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.088",
+    "date": "2026-11-30",
+    "changes": [
+      "Collection → + New → Ready-made: Master set of a set (a binder with every card of the set in number order, hold one to mark it collected)",
+      "Ready-made Pokédex: a binder with a pocket for every Pokémon of a generation, or all 1025; tap a pocket to find a card of its Pokémon",
+      "Ready-made Master set of a Pokémon: a collection with every card of one Pokémon in your search languages"
+    ]
+  },
+  {
     "version": "v0.00.087",
     "date": "2026-11-30",
     "changes": [
