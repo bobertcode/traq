@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.077",
+    "date": "2026-11-30",
+    "changes": [
+      "Stores: Online shops has a shopping cart icon",
+      "Stores: each card shows the shop's icon big and faint in the background",
+      "Stores: shops to visit have two buttons, Near me (closest first) and Filter (search and choose one or more cities)"
+    ]
+  },
+  {
     "version": "v0.00.076",
     "date": "2026-11-30",
     "changes": [

@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.076" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.077" />
   </head>
 
   <body>
@@ -493,7 +493,6 @@
               <option value="favorites">Favourites first</option>
               <option value="name">Name A–Z</option>
               <option value="newest">Newest first</option>
-              <option value="nearest">Nearest first</option>
             </select>
           </div>
           <p id="storesMessage" class="muted social-note stores-message" hidden></p>
@@ -504,8 +503,8 @@
             <section id="onlineStoresBox" class="store-page" aria-labelledby="onlineStoresTitle">
               <div class="store-page-head">
                 <h3 id="onlineStoresTitle" class="social-heading store-page-title">
-                  <!-- a globe -->
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
+                  <!-- a shopping cart -->
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4h2.6l2.3 10.5a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L20.5 8H6.1" /><circle cx="9.5" cy="19.5" r="1.4" /><circle cx="17" cy="19.5" r="1.4" /></svg>
                   <span>Online shops <span id="onlineStoresCount" class="store-page-count"></span></span>
                 </h3>
                 <button class="store-page-jump" type="button" data-page="1">Shops to visit ›</button>
@@ -523,7 +522,17 @@
                 </h3>
                 <button class="store-page-jump" type="button" data-page="0">‹ Online shops</button>
               </div>
-              <div id="storeCities" class="chips store-cities" role="group" aria-label="City"></div>
+              <!-- Near me (closest first, with distances) and Filter (cities) -->
+              <div class="store-local-tools">
+                <button id="storeNear" class="chip tool-chip" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>
+                  <span id="storeNearLabel">Near me</span>
+                </button>
+                <button id="storeFilter" class="chip tool-chip" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4V18l-3.6 1.8v-7.4z" /></svg>
+                  <span id="storeFilterLabel">Filter</span>
+                </button>
+              </div>
               <p id="localStoresEmpty" class="muted social-note" hidden></p>
               <div id="localStores" class="store-grid"></div>
             </section>
@@ -913,6 +922,18 @@
       </div>
     </dialog>
 
+    <!-- Community → Stores: which cities' shops to visit show (search, toggle several) -->
+    <dialog id="cityDialog" class="small-dialog city-dialog">
+      <h2 class="dialog-title">Cities</h2>
+      <p class="muted social-note">Choose one or more. None chosen: all cities.</p>
+      <input id="citySearch" class="set-search" type="search" placeholder="Search cities" aria-label="Search cities" autocomplete="off" enterkeyhint="search" />
+      <div id="cityList" class="picker-list city-list"></div>
+      <div class="detail-actions">
+        <button id="cityClear" class="secondary-button" type="button">All cities</button>
+        <button id="cityDone" class="primary-button" type="button">Done</button>
+      </div>
+    </dialog>
+
     <!-- Admins: add / edit a shop on Community → Stores -->
     <dialog id="storeDialog" class="small-dialog">
       <form id="storeForm" novalidate>
@@ -1015,9 +1036,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.076" defer></script>
-    <script src="./scans.js?v=0.00.076" defer></script>
-    <script src="./social.js?v=0.00.076" defer></script>
-    <script src="./stores.js?v=0.00.076" defer></script>
+    <script src="./app.js?v=0.00.077" defer></script>
+    <script src="./scans.js?v=0.00.077" defer></script>
+    <script src="./social.js?v=0.00.077" defer></script>
+    <script src="./stores.js?v=0.00.077" defer></script>
   </body>
 </html>

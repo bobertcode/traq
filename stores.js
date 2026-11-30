@@ -1,7 +1,8 @@
 // traq stores: Community → Stores. Online shops (a website) and shops to visit
 // (a city, an address, a Google Maps link), each as a card. Shops to visit
-// can be filtered by city. Everyone can star favourites, show only those, sort
-// (favourites first, name, newest, nearest) and copy a shop's link.
+// can be sorted by distance (Near me) and filtered by city (Filter). Everyone
+// can star favourites, show only those, sort (favourites first, name, newest)
+// and copy a shop's link.
 // Everyone sees them, also without an account; admins add, change and delete
 // them in edit mode (supabase/schema.sql, Stores decides who may).
 // A Google Maps link fills in the shop's name, address and position: full
@@ -21,20 +22,30 @@ const stores = {
   kind: "online", // kind chosen in the editor
   place: null, // position in the editor: { lat, lng, source: "saved" | "link" | "osm", label }
   editMode: false, // admins: edit buttons on the cards, + Add shop
-  position: null, // where you are: { lat, lng } (only after choosing Nearest)
+  position: null, // where you are: { lat, lng } (only after tapping Near me)
+  near: false, // Near me: shops to visit closest first
+  local: [], // the shops to visit shown before the city filter (for the Cities list)
   locating: false,
   favorites: new Set(), // ids of your favourite shops
   favoritesFor: null, // whose favourites are loaded: a user id or "guest"
   favoritesInCloud: false, // saved in the database (logged in) or on this device
 };
 
-const STORE_CITY_KEY = "storeCityV1";
+const STORE_CITIES_KEY = "storeCitiesV2"; // the cities chosen in Filter
 const STORE_SHOW_KEY = "storeShowV1"; // "all" | "favorites"
-const STORE_SORT_KEY = "storeSortV1"; // "favorites" | "name" | "newest" | "nearest"
+const STORE_SORT_KEY = "storeSortV1"; // "favorites" | "name" | "newest"
 const STORE_FAVORITES_KEY = "storeFavoritesV1"; // favourites on this device (not logged in)
-let storeCity = storageGet(STORE_CITY_KEY) || ""; // "" = all cities, else a city
+// Cities chosen in Filter (keys, lower case); none: all cities
+let storeCityPicks = (() => {
+  try {
+    return new Set(JSON.parse(storageGet(STORE_CITIES_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+})();
+const saveCityPicks = () => storageSet(STORE_CITIES_KEY, JSON.stringify([...storeCityPicks]));
 let storeShow = storageGet(STORE_SHOW_KEY) === "favorites" ? "favorites" : "all";
-let storeSort = ["name", "newest"].includes(storageGet(STORE_SORT_KEY)) ? storageGet(STORE_SORT_KEY) : "favorites"; // Nearest isn't kept (it asks for your location)
+let storeSort = ["name", "newest"].includes(storageGet(STORE_SORT_KEY)) ? storageGet(STORE_SORT_KEY) : "favorites";
 
 // ---------- Community: Social / Stores switch ----------
 
@@ -181,24 +192,28 @@ function locateMe() {
   });
 }
 
-// Sort: Nearest asks where you are first
-async function pickSort(sort) {
-  if (sort !== "nearest") {
-    storeSort = sort;
-    storageSet(STORE_SORT_KEY, sort);
+function pickSort(sort) {
+  storeSort = sort;
+  storageSet(STORE_SORT_KEY, sort);
+  renderStores();
+}
+
+// Near me: asks where you are, then shows the shops to visit closest first
+// (not kept: it would ask for your location every time)
+async function toggleNearMe() {
+  if (stores.near) {
+    stores.near = false;
     renderStores();
     return;
   }
   if (stores.locating) return;
-  const before = storeSort;
-  storeSort = "nearest";
   stores.locating = true;
   renderStores();
   try {
     stores.position = await locateMe();
+    stores.near = true;
   } catch (error) {
     showToast(error.message);
-    storeSort = before;
   } finally {
     stores.locating = false;
     renderStores();
@@ -354,8 +369,15 @@ function createStoreCard(store) {
     link.setAttribute("aria-label", goLabel);
   }
 
+  // Behind everything: the shop's icon (or letter) big, faint and cut off by the card's edges
+  const letter = (store.name.trim()[0] || "?").toLocaleUpperCase();
+  const mark = el("div", "store-watermark", letter);
+  mark.setAttribute("aria-hidden", "true");
+  mark.style.setProperty("--store-hue", String(storeHue(store.name)));
+  card.append(mark);
+
   const top = el("div", "store-top");
-  const badge = el("div", "store-badge", (store.name.trim()[0] || "?").toLocaleUpperCase());
+  const badge = el("div", "store-badge", letter);
   badge.style.setProperty("--store-hue", String(storeHue(store.name)));
   badge.setAttribute("aria-hidden", "true");
 
@@ -371,6 +393,9 @@ function createStoreCard(store) {
       badge.textContent = "";
       badge.classList.add("icon");
       badge.append(image);
+      mark.textContent = "";
+      mark.classList.add("icon");
+      mark.append(image.cloneNode());
     };
     image.src = faviconOf(site);
   }
@@ -448,8 +473,8 @@ function createStoreCard(store) {
   return card;
 }
 
-// Favourites first / name / newest / nearest (shops without a position last)
-function sortStores(list) {
+// Favourites first / name / newest; Near me: nearest first (shops without a position last)
+function sortStores(list, nearest = false) {
   const byName = (a, b) => a.name.localeCompare(b.name);
   const fav = (store) => (stores.favorites.has(store.id) ? 0 : 1);
   const compare = {
@@ -457,12 +482,12 @@ function sortStores(list) {
     name: byName,
     newest: (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || byName(a, b),
     nearest: (a, b) => (storeDistance(a) ?? Infinity) - (storeDistance(b) ?? Infinity) || byName(a, b),
-  }[storeSort] || byName;
+  }[nearest ? "nearest" : storeSort] || byName;
   return [...list].sort(compare);
 }
 
 // All / Favourites and the sort menu
-function renderStoreToolbar(anyPosition) {
+function renderStoreToolbar() {
   $("storeShow").replaceChildren(
     createChip("All", storeShow === "all", () => {
       storeShow = "all";
@@ -475,10 +500,7 @@ function renderStoreToolbar(anyPosition) {
       renderStores();
     }),
   );
-  const sort = $("storeSort");
-  sort.querySelector('option[value="nearest"]').hidden = !anyPosition;
-  sort.querySelector('option[value="nearest"]').textContent = stores.locating ? "Finding you…" : "Nearest first";
-  sort.value = storeSort;
+  $("storeSort").value = storeSort;
 }
 
 // ---------- The Stores page ----------
@@ -537,10 +559,8 @@ async function renderStores() {
     return;
   }
 
-  const anyPosition = stores.list.some((store) => store.kind === "local" && hasPosition(store));
-  if (storeSort === "nearest" && !anyPosition) storeSort = "favorites";
   $("storesToolbar").hidden = false;
-  renderStoreToolbar(anyPosition);
+  renderStoreToolbar();
 
   const visible = storeShow === "favorites" ? stores.list.filter((store) => stores.favorites.has(store.id)) : stores.list;
   const online = sortStores(visible.filter((store) => store.kind === "online"));
@@ -560,26 +580,79 @@ async function renderStores() {
   $("onlineStoresEmpty").textContent = favoritesOnly ? "No favourite online shops yet." : "No online shops yet.";
   $("onlineStores").replaceChildren(...online.map(createStoreCard));
 
-  // Shops to visit: all cities or one
+  // Shops to visit: Near me and the cities chosen in Filter
   $("localStoresCount").textContent = String(local.length);
   $("localStoresEmpty").hidden = local.length > 0;
   $("localStoresEmpty").textContent = favoritesOnly ? "No favourite shops to visit yet." : "No shops to visit yet.";
+  stores.local = local;
   const cities = storeCities(local);
-  if (storeCity && !cities.some((city) => city.key === storeCity)) storeCity = ""; // no (favourite) shops there
-  const pickCity = (key) => {
-    storeCity = key;
-    storageSet(STORE_CITY_KEY, key);
-    renderStores();
-  };
-  $("storeCities").hidden = cities.length < 2; // one city (or none): nothing to choose
-  $("storeCities").replaceChildren(
-    createChip(`All cities · ${local.length}`, !storeCity, () => pickCity("")),
-    ...cities.map((city) => createChip(`${city.name} · ${city.count}`, storeCity === city.key, () => pickCity(city.key))),
-  );
-  const shown = storeCity ? local.filter((store) => cityKey(store.city) === storeCity) : local;
-  $("localStores").replaceChildren(...sortStores(shown).map(createStoreCard));
+  // Chosen cities without (favourite) shops right now don't filter anything
+  const picks = cities.filter((city) => storeCityPicks.has(city.key));
+
+  const anyPosition = local.some(hasPosition);
+  if (!anyPosition) stores.near = false;
+  $("storeNear").hidden = !anyPosition;
+  $("storeNear").setAttribute("aria-pressed", String(stores.near));
+  $("storeNearLabel").textContent = stores.locating ? "Finding you…" : "Near me";
+
+  $("storeFilter").hidden = !local.length;
+  $("storeFilter").setAttribute("aria-pressed", String(picks.length > 0));
+  $("storeFilterLabel").textContent = !picks.length ? "Filter" : picks.length === 1 ? picks[0].name : `${picks.length} cities`;
+
+  const shown = picks.length ? local.filter((store) => picks.some((city) => city.key === cityKey(store.city))) : local;
+  $("localStores").replaceChildren(...sortStores(shown, stores.near && Boolean(stores.position)).map(createStoreCard));
   markStorePage();
+  if (cityDialog.open) renderCityList();
 }
+
+// ---------- Filter: cities ----------
+
+const cityDialog = $("cityDialog");
+const foldText = (text) => (text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+
+function renderCityList() {
+  const query = foldText($("citySearch").value.trim());
+  const cities = storeCities(stores.local).filter((city) => !query || foldText(city.name).includes(query));
+  if (!cities.length) {
+    $("cityList").replaceChildren(el("p", "muted social-note", query ? "No city with shops matches that." : "No cities yet."));
+    return;
+  }
+  $("cityList").replaceChildren(
+    ...cities.map((city) => {
+      const picked = storeCityPicks.has(city.key);
+      const row = el("button", "picker-item city-row");
+      row.type = "button";
+      row.setAttribute("aria-pressed", String(picked));
+      row.append(
+        el("span", "picker-name", city.name),
+        el("span", "muted city-count", `${city.count} ${city.count === 1 ? "shop" : "shops"}`),
+        el("span", "picker-check", picked ? "✓" : ""),
+      );
+      row.addEventListener("click", () => {
+        if (storeCityPicks.has(city.key)) storeCityPicks.delete(city.key);
+        else storeCityPicks.add(city.key);
+        saveCityPicks();
+        renderStores(); // also redraws this list
+      });
+      return row;
+    }),
+  );
+}
+
+$("storeFilter").addEventListener("click", () => {
+  $("citySearch").value = "";
+  renderCityList();
+  cityDialog.showModal();
+});
+$("citySearch").addEventListener("input", renderCityList);
+$("cityClear").addEventListener("click", () => {
+  storeCityPicks.clear();
+  saveCityPicks();
+  renderStores();
+  cityDialog.close();
+});
+$("cityDone").addEventListener("click", () => cityDialog.close());
+$("storeNear").addEventListener("click", toggleNearMe);
 
 // ---------- Swiping between the two pages ----------
 
@@ -874,7 +947,8 @@ function openStoreEditor(store = null) {
   $("storeName").value = store?.name || "";
   $("storeUrl").value = store?.url || "";
   // A new shop to visit starts in the city you're looking at
-  const currentCity = storeCities().find((city) => city.key === storeCity)?.name || "";
+  const onlyCity = storeCityPicks.size === 1 ? [...storeCityPicks][0] : "";
+  const currentCity = storeCities().find((city) => city.key === onlyCity)?.name || "";
   $("storeCity").value = store ? store.city || "" : currentCity;
   $("storeAddress").value = store?.address || "";
   $("storeMaps").value = store?.maps_url || "";
@@ -889,7 +963,7 @@ function openStoreEditor(store = null) {
   $("deleteStore").hidden = !store;
   $("storeError").hidden = true;
   $("storeCityList").replaceChildren(...storeCities().map((city) => Object.assign(document.createElement("option"), { value: city.name })));
-  setStoreKind(store?.kind || (storeCity ? "local" : stores.kind));
+  setStoreKind(store?.kind || (storeCityPicks.size ? "local" : stores.kind));
   storeDialog.showModal();
   if (!store) $(stores.kind === "local" ? "storeMaps" : "storeName").focus();
 }
@@ -1042,9 +1116,9 @@ $("storeForm").addEventListener("submit", async (event) => {
   if (!ok) return;
 
   storeDialog.close();
-  if (kind === "local" && !editing) {
-    storeCity = cityKey(row.city); // show the city the new shop is in
-    storageSet(STORE_CITY_KEY, storeCity);
+  if (kind === "local" && !editing && storeCityPicks.size && !storeCityPicks.has(cityKey(row.city))) {
+    storeCityPicks.add(cityKey(row.city)); // the new shop shows, also with a city filter on
+    saveCityPicks();
   }
   await attempt(() => loadStores(true), "Could not load the shops.");
   renderStores();

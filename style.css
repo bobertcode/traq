@@ -5015,6 +5015,8 @@ input.switch:disabled {
 .store-card {
   position: relative;
   min-width: 0;
+  overflow: hidden; /* cuts off the watermark */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   border: 1px solid #374151;
@@ -5399,4 +5401,79 @@ input.switch:disabled {
   .store-page {
     transition: none;
   }
+}
+
+/* The shop's icon big and faint behind the card, left of the middle, cut off
+   at the top and bottom */
+.store-watermark {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 30%;
+  display: grid;
+  place-items: center;
+  width: 190px;
+  height: 190px;
+  translate: -50% -50%;
+  rotate: -12deg;
+  color: hsl(var(--store-hue) 70% 75%);
+  font-size: 170px;
+  font-weight: 800;
+  line-height: 1;
+  opacity: 0.06;
+  pointer-events: none;
+  user-select: none;
+}
+
+.store-watermark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: saturate(0.6);
+}
+
+.store-watermark.icon {
+  opacity: 0.08;
+}
+
+/* Shops to visit: Near me and Filter */
+.store-local-tools {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 60%;
+}
+
+.tool-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-chip svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Cities: search, then the list (scrolls inside when long) */
+.city-list {
+  max-height: min(50vh, 380px);
+  overflow-y: auto;
+}
+
+.city-count {
+  flex: none;
+  font-size: 13px;
 }
