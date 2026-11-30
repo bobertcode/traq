@@ -2713,6 +2713,7 @@ function createReportSide(report, sideName) {
   redraw();
   // Dragging redraws the lines and numbers; letting go redraws the whole report
   if (dragging) enableDragging(overlay, side, redraw, async () => renderScanReport());
+  addMagnifier(figure, picture, overlay, dragging);
 
   // The original photo, to keep or send (share sheet on phones): always there
   const save = Object.assign(document.createElement("button"), {
@@ -3171,6 +3172,105 @@ function fillNumbers(box, side) {
       turned;
   }
   box.replaceChildren(quality);
+}
+
+// ---------- Magnifier ----------
+// The magnifier button on a big photo: touching / dragging on the photo then
+// shows a round lens above the finger with that spot 3× bigger, lines
+// included, a small cross where the finger points. While dragging a line
+// (Adjust lines) the lens shows by itself.
+
+const MAGNIFIER_KEY = "scanMagnifierV1";
+const MAGNIFIER_ZOOM = 3;
+const MAGNIFIER_SIZE = 150; // px, the lens's diameter
+let magnifierOn = storageGet(MAGNIFIER_KEY) === "1";
+
+function addMagnifier(figure, picture, overlay, dragging) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "magnifier-button";
+  button.setAttribute("aria-label", "Magnifier");
+  button.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5M10.5 7.5v6M7.5 10.5h6" /></svg>';
+  const show = () => {
+    button.setAttribute("aria-pressed", String(magnifierOn));
+    figure.classList.toggle("magnifying", magnifierOn);
+  };
+  show();
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    magnifierOn = !magnifierOn;
+    storageSet(MAGNIFIER_KEY, magnifierOn ? "1" : "0");
+    // Every photo of the report follows
+    document.querySelectorAll(".report-figure").forEach((other) => {
+      other.classList.toggle("magnifying", magnifierOn);
+      other.querySelector(".magnifier-button")?.setAttribute("aria-pressed", String(magnifierOn));
+    });
+    showToast(magnifierOn ? "Magnifier on: touch the photo" : "Magnifier off");
+  });
+  figure.appendChild(button);
+
+  let lens = null;
+  let active = false;
+  const place = (event) => {
+    const box = figure.getBoundingClientRect();
+    const x = Math.min(box.width, Math.max(0, event.clientX - box.left));
+    const y = Math.min(box.height, Math.max(0, event.clientY - box.top));
+    if (!lens) {
+      lens = document.createElement("div");
+      lens.className = "magnifier-lens";
+      lens.style.width = lens.style.height = `${MAGNIFIER_SIZE}px`;
+      const inner = document.createElement("div");
+      inner.className = "magnifier-inner";
+      const image = picture.cloneNode();
+      inner.append(image);
+      const cross = document.createElement("div");
+      cross.className = "magnifier-cross";
+      lens.append(inner, cross);
+      document.body.appendChild(lens);
+    }
+    // The lines as they are now (they move while dragging)
+    const inner = lens.firstChild;
+    inner.querySelector("svg")?.remove();
+    inner.appendChild(overlay.cloneNode(true));
+    inner.style.width = `${box.width * MAGNIFIER_ZOOM}px`;
+    inner.style.height = `${box.height * MAGNIFIER_ZOOM}px`;
+    inner.style.transform = `translate(${MAGNIFIER_SIZE / 2 - x * MAGNIFIER_ZOOM}px, ${MAGNIFIER_SIZE / 2 - y * MAGNIFIER_ZOOM}px)`;
+    // Above the finger (below it near the top of the screen), on the screen
+    const half = MAGNIFIER_SIZE / 2;
+    let top = event.clientY - half - 70 - half;
+    if (top < 8) top = event.clientY + 70;
+    const left = Math.min(window.innerWidth - MAGNIFIER_SIZE - 8, Math.max(8, event.clientX - half));
+    lens.style.left = `${left}px`;
+    lens.style.top = `${top}px`;
+  };
+  const end = () => {
+    active = false;
+    lens?.remove();
+    lens = null;
+  };
+  // Capture: also while a line is dragged (the lines' own handler keeps the pointer)
+  figure.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.target.closest(".magnifier-button")) return;
+      const onLine = dragging && event.target.closest?.(".line-handle");
+      if (!magnifierOn && !onLine) return;
+      active = true;
+      if (magnifierOn && !onLine) {
+        figure.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      place(event);
+    },
+    true,
+  );
+  figure.addEventListener("pointermove", (event) => {
+    if (active) place(event);
+  });
+  figure.addEventListener("pointerup", end);
+  figure.addEventListener("pointercancel", end);
+  figure.addEventListener("lostpointercapture", end);
 }
 
 // Adjust lines: drag a line (finger or mouse) to move it

@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.084",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: a magnifier on the big photos of a report: switch it on and touch the photo to see that spot 3× bigger with the lines; it also shows while dragging a line in Adjust lines"
+    ]
+  },
+  {
     "version": "v0.00.083",
     "date": "2026-11-30",
     "changes": [

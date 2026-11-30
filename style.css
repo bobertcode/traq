@@ -5473,3 +5473,82 @@ input.switch:disabled {
   flex: none;
   font-size: 13px;
 }
+
+/* ---------- Magnifier on the big scan photos ---------- */
+
+.magnifier-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 999px;
+  background: rgb(17 24 39 / 70%);
+  color: white;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.magnifier-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.magnifier-button[aria-pressed="true"] {
+  border-color: #f87171;
+  background: #ef4444;
+}
+
+/* Magnifier on: touching the photo moves the lens, not the page */
+.report-figure.magnifying {
+  touch-action: none;
+}
+
+.magnifier-lens {
+  position: fixed;
+  z-index: 50;
+  overflow: hidden;
+  border: 2px solid white;
+  border-radius: 999px;
+  background: #0b1220;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 55%);
+  pointer-events: none;
+}
+
+.magnifier-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.magnifier-inner img,
+.magnifier-inner svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Where the finger points */
+.magnifier-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background:
+    linear-gradient(#f87171, #f87171) center / 2px 100% no-repeat,
+    linear-gradient(#f87171, #f87171) center / 100% 2px no-repeat;
+  opacity: 0.9;
+}
