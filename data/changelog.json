@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.086",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: dark full-art cards (black border running into dark artwork) get their top line on the border's real end: the frame size check is stricter"
+    ]
+  },
+  {
     "version": "v0.00.085",
     "date": "2026-11-30",
     "changes": [

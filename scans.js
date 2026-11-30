@@ -700,7 +700,7 @@ function analyseCentering(source, cropped = false, prior = null) {
 // lines included, and only kept when the frame then fits clearly better.
 
 // CARD_MM (app.js): the card in mm
-const FRAME_DIFFERENCE = { min: -0.8, max: 1.6, expected: 0.3 }; // top + bottom minus left + right, mm (designs differ by up to ~1)
+const FRAME_DIFFERENCE = { min: -0.8, max: 1.1, expected: 0.3 }; // top + bottom minus left + right, mm (real cards: up to ~0.9)
 const frameSums = (l) => ({
   lr: (((l.iL - l.oL) + (l.oR - l.iR)) / (l.oR - l.oL)) * CARD_MM.width,
   tb: (((l.iT - l.oT) + (l.oB - l.iB)) / (l.oB - l.oT)) * CARD_MM.height,
