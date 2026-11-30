@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.076",
+    "date": "2026-11-30",
+    "changes": [
+      "Pill menu: new fix for sitting too high after opening the home-screen app on an iPhone (the page now asks for the full screen height)",
+      "Stores: swipe anywhere in the list area, also below the last shop",
+      "Stores: icons for Online shops and Shops to visit",
+      "Stores: no Website button any more; a smaller shop icon with the name closer to it"
+    ]
+  },
+  {
     "version": "v0.00.075",
     "date": "2026-11-30",
     "changes": [

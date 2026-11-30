@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.075" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.076" />
   </head>
 
   <body>
@@ -503,7 +503,11 @@
           <div id="storePages" class="store-pages" hidden>
             <section id="onlineStoresBox" class="store-page" aria-labelledby="onlineStoresTitle">
               <div class="store-page-head">
-                <h3 id="onlineStoresTitle" class="social-heading">Online shops</h3>
+                <h3 id="onlineStoresTitle" class="social-heading store-page-title">
+                  <!-- a globe -->
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
+                  <span>Online shops <span id="onlineStoresCount" class="store-page-count"></span></span>
+                </h3>
                 <button class="store-page-jump" type="button" data-page="1">Shops to visit ›</button>
               </div>
               <p id="onlineStoresEmpty" class="muted social-note" hidden></p>
@@ -512,7 +516,11 @@
 
             <section id="localStoresBox" class="store-page" aria-labelledby="localStoresTitle">
               <div class="store-page-head">
-                <h3 id="localStoresTitle" class="social-heading">Shops to visit</h3>
+                <h3 id="localStoresTitle" class="social-heading store-page-title">
+                  <!-- a shop front with an awning -->
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11v9h14v-9" /><path d="M3.5 10 5.5 4h13l2 6" /><path d="M3.5 10a2.8 2.8 0 0 0 5.67 0 2.8 2.8 0 0 0 5.66 0 2.8 2.8 0 0 0 5.67 0" /><path d="M10 20v-5h4v5" /></svg>
+                  <span>Shops to visit <span id="localStoresCount" class="store-page-count"></span></span>
+                </h3>
                 <button class="store-page-jump" type="button" data-page="0">‹ Online shops</button>
               </div>
               <div id="storeCities" class="chips store-cities" role="group" aria-label="City"></div>
@@ -1007,9 +1015,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.075" defer></script>
-    <script src="./scans.js?v=0.00.075" defer></script>
-    <script src="./social.js?v=0.00.075" defer></script>
-    <script src="./stores.js?v=0.00.075" defer></script>
+    <script src="./app.js?v=0.00.076" defer></script>
+    <script src="./scans.js?v=0.00.076" defer></script>
+    <script src="./social.js?v=0.00.076" defer></script>
+    <script src="./stores.js?v=0.00.076" defer></script>
   </body>
 </html>

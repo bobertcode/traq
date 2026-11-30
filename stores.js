@@ -290,10 +290,6 @@ const SHARE_ICON =
 const STAR_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" /></svg>';
 
-// A globe (the shop's website)
-const GLOBE_ICON =
-  '<svg class="store-go-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>';
-
 // A folded map
 const MAP_ICON =
   '<svg class="store-go-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z" /><path d="M9 4v14M15 6v14" /></svg>';
@@ -393,17 +389,8 @@ function createStoreCard(store) {
   if (store.note) link.append(el("p", "store-note", store.note));
   card.append(link);
 
-  // Bottom row: Website (shops to visit) on the left; Share and Open in Maps / Visit website on the right
+  // Bottom row, on the right: copy the link, Open in Maps / Visit website
   const actions = el("div", "store-actions");
-  if (store.kind === "local" && site) {
-    const siteLink = el("a", "store-site");
-    siteLink.innerHTML = GLOBE_ICON;
-    siteLink.append(document.createTextNode("Website"));
-    siteLink.href = site;
-    siteLink.target = "_blank";
-    siteLink.rel = "noopener noreferrer";
-    actions.append(siteLink);
-  }
   const share = el("button", "store-share");
   share.type = "button";
   share.innerHTML = SHARE_ICON;
@@ -434,7 +421,7 @@ function createStoreCard(store) {
         openStoreEditor(store);
         return;
       }
-      if (anchor.classList.contains("store-site") || store.kind === "online") openOutside(event); // app.js
+      if (store.kind === "online") openOutside(event); // app.js
       else openInMapsApp(event, store);
     }),
   );
@@ -568,13 +555,13 @@ async function renderStores() {
   const favoritesOnly = storeShow === "favorites";
 
   // Online shops
-  $("onlineStoresTitle").textContent = `Online shops · ${online.length}`;
+  $("onlineStoresCount").textContent = String(online.length);
   $("onlineStoresEmpty").hidden = online.length > 0;
   $("onlineStoresEmpty").textContent = favoritesOnly ? "No favourite online shops yet." : "No online shops yet.";
   $("onlineStores").replaceChildren(...online.map(createStoreCard));
 
   // Shops to visit: all cities or one
-  $("localStoresTitle").textContent = `Shops to visit · ${local.length}`;
+  $("localStoresCount").textContent = String(local.length);
   $("localStoresEmpty").hidden = local.length > 0;
   $("localStoresEmpty").textContent = favoritesOnly ? "No favourite shops to visit yet." : "No shops to visit yet.";
   const cities = storeCities(local);

@@ -20,6 +20,17 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Home-screen app on an iPhone: when the page is no taller than the window,
+   iOS opens the app with a window one status bar too short (WebKit bug
+   301108), so the pill menu sat too high until the first scroll. A page at
+   least the screen's height (capped by 100lvh, so it doesn't start to
+   scroll) gets the full window from the start. */
+@media (display-mode: standalone) {
+  html {
+    min-height: min(100lvh, calc(100% + env(safe-area-inset-top)));
+  }
+}
+
 body {
   margin: 0;
   background: #111827;
@@ -4942,6 +4953,7 @@ input.switch:disabled {
 
 .community-switch {
   display: flex;
+  width: 100%; /* also inside the full-height Stores page (a flex column) */
   gap: 4px;
   max-width: 640px;
   margin: -4px auto 18px;
@@ -4970,7 +4982,17 @@ input.switch:disabled {
 
 /* ---------- Community → Stores ---------- */
 
+/* The page fills the screen, so the swipe area reaches down to the menu */
+#storesView {
+  display: flex;
+  flex-direction: column;
+}
+
 .stores-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   max-width: 900px;
   margin: 0 auto;
 }
@@ -5028,15 +5050,12 @@ input.switch:disabled {
 .store-top {
   display: flex;
   align-items: center;
-  gap: calc(var(--store-site) - var(--store-badge));
+  gap: 12px;
   padding-right: 34px; /* room for the star / the admins' edit button */
 }
 
-/* The icon (--store-badge) sits above the Website pill (--store-site); the
-   name and address start where the pill ends */
 .store-card {
-  --store-badge: 72px;
-  --store-site: 106px;
+  --store-badge: 56px;
 }
 
 .store-badge {
@@ -5045,10 +5064,10 @@ input.switch:disabled {
   place-items: center;
   width: var(--store-badge);
   height: var(--store-badge);
-  border-radius: 18px;
+  border-radius: 15px;
   background: hsl(var(--store-hue) 45% 28%);
   color: hsl(var(--store-hue) 90% 88%);
-  font-size: 30px;
+  font-size: 24px;
   font-weight: 700;
 }
 
@@ -5087,8 +5106,7 @@ input.switch:disabled {
 }
 
 /* Bottom right of the card: "Open in Maps" with a map icon / "Visit website ↗" */
-.store-go,
-.store-site {
+.store-go {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5144,18 +5162,6 @@ input.switch:disabled {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* Website of a shop to visit: bottom left, under the icon */
-.store-site {
-  width: var(--store-site);
-  margin-right: auto;
-  gap: 5px;
-}
-
-.store-site .store-go-icon {
-  width: 14px;
-  height: 14px;
 }
 
 .store-corner {
@@ -5233,7 +5239,7 @@ input.switch:disabled {
 }
 
 .store-badge.icon {
-  padding: 12px;
+  padding: 9px;
   background: white;
 }
 
@@ -5287,10 +5293,11 @@ input.switch:disabled {
    padding) and snaps to a page. */
 
 .store-pages {
+  flex: 1;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: calc(100% - 40px);
-  align-items: start;
+  align-items: stretch; /* each page as tall as the area: swipe anywhere in it */
   gap: 12px;
   margin: 0 -16px;
   padding: 0 16px 6px;
@@ -5323,6 +5330,32 @@ input.switch:disabled {
 /* One card per row on a page */
 .store-page .store-grid {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.store-page-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.store-page-title svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: #f87171;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.store-page-count {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.store-page-count::before {
+  content: "· ";
 }
 
 .store-page-head {
