@@ -1718,8 +1718,8 @@ function straightenCard(source, { bend = true } = {}) {
     window: 0.012,
   };
   // As shares of the picture's height (top / bottom) and width (left / right):
-  // { c, d } per edge (position = … + c·t² + d·t⁴), or 0 for a straight edge
-  const share = (bow, size) => (bow ? { c: bow.c / size, d: bow.d / size } : 0);
+  // { l, r } per edge (how far its two ends are from its middle), or 0 when it's straight
+  const share = (bow, size) => (bow ? { l: bow.l / size, r: bow.r / size } : 0);
   const bends = bows
     ? { top: share(bows.top, height), bottom: share(bows.bottom, height), left: share(bows.left, width), right: share(bows.right, width) }
     : null;
@@ -1840,6 +1840,41 @@ function edgeBow(edge) {
   return bow;
 }
 
+// Where an edge runs near each end (just before the rounded corner)
+// compared with its middle, in px: { l, r } (0 where it's in line), or null.
+// Medians of several points, so glitter or text can't pull it; each end on
+// its own, so a bend near one corner (slightly lifted, pressed by the
+// top-loader) is followed too. points[k]: position at ts[k] or null
+const END_ZONE = 0.58; // |t| from here: the end of an edge
+const MIDDLE_ZONE = 0.4; // |t| up to here: its middle
+function endBow(points, ts, limit) {
+  const n = points.length;
+  const clean = [];
+  points.forEach((value, k) => {
+    if (value == null) return;
+    const near = [];
+    for (let j = Math.max(0, k - 3); j <= Math.min(n - 1, k + 3); j++) if (j !== k && points[j] != null) near.push(points[j]);
+    if (near.length >= 2 && Math.abs(value - middleOf(near)) <= 2) clean.push([ts[k], value]);
+  });
+  const middle = clean.filter(([t]) => Math.abs(t) <= MIDDLE_ZONE).map(([, v]) => v);
+  if (middle.length < 5) return null;
+  const level = middleOf(middle);
+  // Scatter from point to point (a slow, real wave along the edge isn't noise)
+  const steps = [];
+  for (let i = 1; i < clean.length; i++) steps.push(Math.abs(clean[i][1] - clean[i - 1][1]));
+  const noise = (1.4826 * middleOf(steps)) / Math.SQRT2;
+  const end = (side) => {
+    const values = clean.filter(([t]) => (side < 0 ? t <= -END_ZONE : t >= END_ZONE)).map(([, v]) => v);
+    if (values.length < 2) return 0;
+    // Two points that disagree aren't enough
+    if (values.length === 2 && Math.abs(values[0] - values[1]) > 2) return 0;
+    const d = values.length === 2 ? (values[0] + values[1]) / 2 - level : middleOf(values) - level;
+    return Math.abs(d) >= Math.max(BOW_MIN, 2 * noise) && Math.abs(d) <= limit ? d : 0;
+  };
+  const bow = { l: end(-1), r: end(1) };
+  return bow.l || bow.r ? bow : null;
+}
+
 // The edge as a straight line: position = offset + slope·t, through the
 // edge's ends (at ±span: what the corners line up with), or null
 function edgeLine(edge, span) {
@@ -1891,7 +1926,7 @@ function measureBows(image, card) {
       ts.push(t);
       points.push(edgeNear(data, width, Math.round((from + to) / 2 + (t * (to - from)) / 2), position, reach, vertical, inward, depth));
     }
-    return fitEdge(points, ts);
+    return { fit: fitEdge(points, ts), ends: endBow(points, ts, cardH * 0.015) };
   };
   const edges = {
     top: sideEdge(false, card.top, card.left, card.right, 1),
@@ -1902,10 +1937,8 @@ function measureBows(image, card) {
   const bows = {};
   const lines = {};
   Object.entries(edges).forEach(([name, edge]) => {
-    const bow = edgeBow(edge);
-    // Never more than a believable bow (1.5 % of the card)
-    bows[name] = bow && Math.abs(bow.c * span ** 2 + bow.d * span ** 4) <= cardH * 0.015 ? bow : null;
-    lines[name] = edgeLine(edge, span);
+    bows[name] = edge.ends;
+    lines[name] = edgeLine(edge.fit, span);
   });
   return { bows: Object.values(bows).some(Boolean) ? bows : null, lines };
 }
@@ -2956,6 +2989,13 @@ function svgElement(name, attributes) {
 const bowAt = (bow, t) => {
   if (!bow) return 0;
   const u = Math.max(-BOW_SPAN, Math.min(BOW_SPAN, t));
+  if (bow.l !== undefined) {
+    // In line through the middle, then gently towards where each end was
+    // found (its zone's middle at |t| ≈ 0.72), on into the rounded corner
+    const ramp = Math.max(0, (Math.abs(u) - MIDDLE_ZONE) / (0.72 - MIDDLE_ZONE));
+    return (u < 0 ? bow.l : bow.r) * ramp;
+  }
+  // Scans measured with v0.00.082–086: a curve c·t² + d·t⁴
   return bow.c * (u * u - 1 / 12) + (bow.d || 0) * (u ** 4 - 1 / 80);
 };
 function linePoints(side, key) {

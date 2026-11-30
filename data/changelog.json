@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.087",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: the lines follow each end of a card's edge on its own, so a bend near just one corner (a slightly lifted corner, a top-loader pressing on it) is followed too"
+    ]
+  },
+  {
     "version": "v0.00.086",
     "date": "2026-11-30",
     "changes": [
