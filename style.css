@@ -3761,10 +3761,6 @@ input.scan-search {
   touch-action: none; /* dragging a line doesn't scroll the page */
 }
 
-.report-lines .line-shadow {
-  stroke: rgb(0 0 0 / 55%);
-}
-
 .report-lines .line-outer {
   stroke: white;
 }

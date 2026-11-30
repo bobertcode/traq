@@ -531,8 +531,36 @@ function findBorder(edges, cardLength, range, options = {}) {
   if (found.outer > STEP_GAP + persist / 2) {
     const outside = medianColour(profile, found.outer - STEP_GAP - persist, found.outer - STEP_GAP);
     outer = borderEnd(profile, found.outer, 1, border, outside, limit);
+    // A thin dark band right at the edge (the card's own edge, or its shadow
+    // on the top-loader) belongs outside: the card starts after it
+    const band = shadowEnd(profile, found.outer, cardLength, outside, border);
+    if (band != null && band > outer && band < found.inner - 2) outer = band;
   }
   return inner - outer >= 2 ? { outer, inner } : found;
+}
+
+// Where a thin dark band at the card's edge ends (going inwards), or null when
+// there's none: darker than both the area outside and the border inside
+function shadowEnd(profile, outer, cardLength, outside, border) {
+  const n = profile.length / 3;
+  const light = (i) => (profile[i * 3] + profile[i * 3 + 1] + profile[i * 3 + 2]) / 3;
+  const brightness = (colour) => (colour[0] + colour[1] + colour[2]) / 3;
+  const from = Math.max(0, Math.round(outer) - 2);
+  const to = Math.min(n - 1, Math.round(outer + Math.max(3, cardLength * 0.005)));
+  let darkest = from;
+  for (let i = from; i <= to; i++) if (light(i) < light(darkest)) darkest = i;
+  const borderLight = brightness(border);
+  // Darker than both, next to a border that isn't dark itself (a dark border
+  // has its own dark edge, which belongs to the card)
+  if (borderLight < 70 || light(darkest) > Math.min(brightness(outside), borderLight) - 12) return null;
+  const half = (light(darkest) + borderLight) / 2;
+  for (let i = darkest + 1; i <= Math.min(n - 1, to + 2); i++) {
+    if (light(i) >= half) {
+      const before = light(i - 1);
+      return i - 1 + (light(i) > before ? (half - before) / (light(i) - before) : 0.5);
+    }
+  }
+  return null;
 }
 
 // All 4 sides in one strip position; positions as fractions of the picture
@@ -1578,7 +1606,8 @@ function homography(from, to) {
 }
 
 // The straightened card with an even margin, or null when it can't be found
-function straightenCard(source) {
+// bend: false skips finding how the edges bow (for testing)
+function straightenCard(source, { bend = true } = {}) {
   const corners = findCardCorners(source);
   if (!corners) return null;
 
@@ -1608,22 +1637,14 @@ function straightenCard(source) {
   const context = canvas.getContext("2d");
   const card = { left: margin, right: margin + cardW, top: margin, bottom: margin + cardH };
 
-  // shift(x, y) -> [dx, dy]: where to look instead (to straighten bowed edges)
-  const render = (shift) => {
+  const render = () => {
     const output = context.createImageData(width, height);
     const out = output.data;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        let sx = x;
-        let sy = y;
-        if (shift) {
-          const [dx, dy] = shift(x, y);
-          sx += dx;
-          sy += dy;
-        }
-        const w = h[6] * sx + h[7] * sy + 1;
-        const u = (h[0] * sx + h[1] * sy + h[2]) / w;
-        const v = (h[3] * sx + h[4] * sy + h[5]) / w;
+        const w = h[6] * x + h[7] * y + 1;
+        const u = (h[0] * x + h[1] * y + h[2]) / w;
+        const v = (h[3] * x + h[4] * y + h[5]) / w;
         const o = (y * width + x) * 4;
         // Outside the photo: the app's dark background colour
         if (u < 0 || v < 0 || u >= sourceWidth - 1 || v >= sourceHeight - 1) {
@@ -1653,13 +1674,12 @@ function straightenCard(source) {
     return output;
   };
 
-  let output = render(null);
-  // Edges that bow (the phone's lens, a card bent a little in its top-loader):
-  // drawn again so each edge is straight from corner to corner, and the lines
-  // sit on the card along the whole edge, corners included
-  const bows = measureBows(output, card);
-  if (bows) output = render(bows);
+  const output = render(null);
   context.putImageData(output, 0, 0);
+  // Edges that bow a little (the phone's lens, a card bent in its top-loader):
+  // the picture stays as it is (bending it warped the artwork), the report
+  // draws the lines along the bow instead (see drawLines)
+  const bows = bend ? measureBows(output, card) : null;
 
   // How much it was turned (for the report)
   const [[x1, y1], [x2, y2]] = corners;
@@ -1674,30 +1694,37 @@ function straightenCard(source) {
     oB: (margin + cardH) / height,
     window: 0.012,
   };
-  return { canvas, angle, known, corners, bowed: bows ? bows.sizes : null };
+  // As shares of the picture's height (top / bottom) and width (left / right):
+  // { c, d } per edge (position = … + c·t² + d·t⁴), or 0 for a straight edge
+  const share = (bow, size) => (bow ? { c: bow.c / size, d: bow.d / size } : 0);
+  const bends = bows
+    ? { top: share(bows.top, height), bottom: share(bows.bottom, height), left: share(bows.left, width), right: share(bows.right, width) }
+    : null;
+  return { canvas, angle, known, corners, bends };
 }
 
 // ---------- Bowed edges ----------
 // After straightening, the corners sit where they should, but an edge can
-// still bow or bend between them by a few pixels (the phone's lens, a card
-// bent a little in its top-loader); straight lines then miss the card near
-// its corners. Along each edge its position is found at many points (not at
-// the rounded corners); points that disagree with their neighbours (text, a
-// highlight) are left out, the rest is smoothed, and every column / row is
-// moved just enough that the edge lies on one straight line. Returns
-// shift(x, y) -> [dx, dy] for drawing the picture again, or null when no
-// edge is off by enough to matter.
+// still bow between them by a few pixels (the phone's lens, a card bent a
+// little in its top-loader); straight lines then miss the card near its
+// corners. Along each edge its position is found at many points (not at the
+// rounded corners); points that disagree with their neighbours (text, a
+// highlight) are left out and a gentle curve c·t² is fitted. Only a clear,
+// smooth bow counts. The picture isn't changed: the report draws the lines
+// along the bow (drawLines), the numbers are measured as before.
 
-const BOW_MIN = 1.5; // px: less isn't worth drawing again
+const BOW_MIN = 1.5; // px: less isn't a bow worth following
+const BOW_SPAN = 0.82; // how far along each edge it's measured (-span..span; the rounded corners are left out)
 const BOW_SAMPLES = 31;
 
-// Strongest colour change near `expected` along one line through the picture,
-// the one closest to `expected` among the clear ones (a top-loader's edge
-// next to the card is often weaker or further away)
-function edgeNear(data, width, at, expected, reach, vertical) {
+// The card's edge near `expected` along one line through the picture: a clear
+// colour change with the card's own border colour on its inner side (sampled
+// further in, `inward` = +1 or -1) and something else outside. A sleeve's or
+// top-loader's edge next to the card has plastic on both sides, so it doesn't
+// count. Of the edges that do, the one closest to `expected`.
+function edgeNear(data, width, at, expected, reach, vertical, inward, depth) {
   const band = 2;
-  const values = [];
-  for (let k = -reach - 2; k <= reach + 2; k++) {
+  const colourAt = (k) => {
     const sum = [0, 0, 0];
     for (let b = -band; b <= band; b++) {
       const x = vertical ? Math.round(expected + k) : at + b;
@@ -1705,24 +1732,30 @@ function edgeNear(data, width, at, expected, reach, vertical) {
       const o = (y * width + x) * 4;
       sum[0] += data[o]; sum[1] += data[o + 1]; sum[2] += data[o + 2];
     }
-    values.push(sum);
-  }
-  const strength = [];
+    return sum.map((value) => value / (2 * band + 1));
+  };
+  const distance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  // The border's colour: well inside the card, past any bow
+  const ref = [0, 0, 0];
+  for (let k = 0; k < 4; k++) colourAt(inward * (depth + k)).forEach((value, c) => (ref[c] += value / 4));
+  const values = [];
+  for (let k = -reach - 4; k <= reach + 4; k++) values.push(colourAt(k));
+  const first = -reach - 4; // values[i] is at offset first + i
   // Over 4 pixels: a soft edge (silver card on light plastic) still counts
-  strength.push(0);
-  for (let i = 2; i < values.length - 2; i++) {
-    strength.push(Math.abs(values[i + 2][0] - values[i - 2][0]) + Math.abs(values[i + 2][1] - values[i - 2][1]) + Math.abs(values[i + 2][2] - values[i - 2][2]));
-  }
-  strength.push(0);
+  const strength = values.map((_, i) => (i < 2 || i >= values.length - 2 ? 0 : distance(values[i + 2], values[i - 2])));
   const max = Math.max(...strength);
-  if (max < 40 * (2 * band + 1)) return null; // no clear edge
+  if (max < 40) return null; // no clear edge
   let best = null;
-  for (let i = 1; i < strength.length - 1; i++) {
+  for (let i = 3; i < values.length - 3; i++) {
     if (strength[i] < max * 0.5 || strength[i] < strength[i - 1] || strength[i] < strength[i + 1]) continue;
+    // Card on the inner side, not on the outer one
+    const inner = values[i + 3 * inward];
+    const outer = values[i - 3 * inward];
+    if (!(distance(inner, ref) < 45 && distance(inner, ref) < distance(outer, ref) * 0.6)) continue;
     const curve = strength[i - 1] - 2 * strength[i] + strength[i + 1];
     const offset = curve < 0 ? Math.max(-0.5, Math.min(0.5, (strength[i - 1] - strength[i + 1]) / (2 * curve))) : 0;
-    const position = expected - reach - 1 + i + offset;
-    if (!best || Math.abs(position - expected) < Math.abs(best - expected)) best = position;
+    const position = expected + first + i + offset;
+    if (best == null || Math.abs(position - expected) < Math.abs(best - expected)) best = position;
   }
   return best;
 }
@@ -1732,37 +1765,77 @@ const middleOf = (values) => {
   return sorted[sorted.length >> 1];
 };
 
-// Offsets (px) of one edge from its straight line at the sample points, or
-// null when it's straight enough or can't be trusted. points[k]: position or null
-function edgeOffsets(points) {
+// One edge's bow: { c, d } in position = a + b·t + c·t² + d·t⁴ (px, t from -1
+// to 1 along the edge), or null when it's straight enough or the points don't
+// follow a smooth curve. points[k]: position at ts[k] or null
+function edgeBend(points, ts) {
   const n = points.length;
-  // Left out: points far from the middle of their neighbours
-  const clean = points.map((value, k) => {
-    if (value == null) return null;
+  // Left out: points far from the middle of their neighbours (text, a highlight)
+  let use = [];
+  points.forEach((value, k) => {
+    if (value == null) return;
     const near = [];
     for (let j = Math.max(0, k - 3); j <= Math.min(n - 1, k + 3); j++) if (j !== k && points[j] != null) near.push(points[j]);
-    return near.length >= 2 && Math.abs(value - middleOf(near)) <= 2 ? value : null;
+    if (near.length >= 2 && Math.abs(value - middleOf(near)) <= 2) use.push([ts[k], value]);
   });
-  if (clean.filter((value) => value != null).length < n * 0.4) return null;
-  // Smoothed: the middle of the points around each one; gaps filled in
-  const smooth = clean.map((_, k) => {
-    const near = [];
-    for (let j = Math.max(0, k - 2); j <= Math.min(n - 1, k + 2); j++) if (clean[j] != null) near.push(clean[j]);
-    return near.length ? middleOf(near) : null;
+  // A smooth curve through them (least squares), stray points left out:
+  // a + b·t (where the edge is, a little tilt) + c·t² + d·t⁴ (the bow; the
+  // t⁴ lets an edge stay flat in the middle and bend more towards the corners)
+  const value = (f, t) => f[0] + f[1] * t + f[2] * t * t + (f[3] || 0) * t ** 4;
+  let fit = null;
+  for (let round = 0; round < 3; round++) {
+    if (use.length < n * 0.4) return null;
+    fit = curveThrough(use, [(t) => 1, (t) => t, (t) => t * t, (t) => t ** 4]);
+    if (!fit) return null;
+    const spread = 1.4826 * middleOf(use.map(([t, v]) => Math.abs(v - value(fit, t))));
+    const keep = use.filter(([t, v]) => Math.abs(v - value(fit, t)) <= Math.max(1, 3 * spread));
+    if (keep.length === use.length) {
+      if (spread > 1.5) return null; // the edge doesn't follow a smooth curve: leave it
+      break;
+    }
+    use = keep;
+  }
+  // Only a real bow: the curve has to explain the points clearly better than
+  // a straight line, and bend clearly more than they scatter (two features a
+  // few pixels apart, the card's edge and the plastic's, aren't a bow)
+  const scatter = (f) => 1.4826 * middleOf(use.map(([t, v]) => Math.abs(v - value(f, t))));
+  const straight = curveThrough(use, [(t) => 1, (t) => t]);
+  const curveScatter = scatter(fit);
+  if (!straight || scatter([...straight, 0, 0]) - curveScatter < 0.5) return null;
+  const bow = { c: fit[2], d: fit[3] };
+  // How far the curve's corners are from its middle (beyond the sampled part
+  // only gently: at most what the sampled part shows, plus a third)
+  const span = Math.max(...use.map(([t]) => Math.abs(t)));
+  const reachSampled = Math.abs(bow.c * span ** 2 + bow.d * span ** 4);
+  if (reachSampled < Math.max(BOW_MIN, 3 * curveScatter)) return null;
+
+  return bow;
+}
+
+// Least squares for the weights of the given functions through [[t, v], ...]
+function curveThrough(points, functions) {
+  const size = functions.length;
+  const m = Array.from({ length: size }, () => new Array(size + 1).fill(0));
+  points.forEach(([t, v]) => {
+    const row = functions.map((f) => f(t));
+    for (let i = 0; i < size; i++) {
+      m[i][size] += row[i] * v;
+      for (let j = 0; j < size; j++) m[i][j] += row[i] * row[j];
+    }
   });
-  const known = smooth.map((value, k) => (value == null ? null : k)).filter((k) => k != null);
-  const filled = smooth.map((value, k) => {
-    if (value != null) return value;
-    const before = known.filter((j) => j < k).pop();
-    const after = known.find((j) => j > k);
-    if (before == null) return smooth[after];
-    if (after == null) return smooth[before];
-    return smooth[before] + ((smooth[after] - smooth[before]) * (k - before)) / (after - before);
-  });
-  // The straight line: where most of the edge is (the lines are measured there too)
-  const level = middleOf(filled);
-  const offsets = filled.map((value) => value - level);
-  return Math.max(...offsets.map(Math.abs)) >= BOW_MIN ? offsets : null;
+  // Gaussian elimination
+  for (let col = 0; col < size; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < size; row++) if (Math.abs(m[row][col]) > Math.abs(m[pivot][col])) pivot = row;
+    if (Math.abs(m[pivot][col]) < 1e-9) return null;
+    [m[col], m[pivot]] = [m[pivot], m[col]];
+    for (let row = 0; row < size; row++) {
+      if (row === col) continue;
+      const factor = m[row][col] / m[col][col];
+      for (let k = col; k <= size; k++) m[row][k] -= factor * m[col][k];
+    }
+  }
+  return m.map((row, i) => row[size] / row[i]);
 }
 
 function measureBows(image, card) {
@@ -1770,46 +1843,28 @@ function measureBows(image, card) {
   const cardW = card.right - card.left;
   const cardH = card.bottom - card.top;
   const reach = Math.round(cardH * 0.012);
-  const span = 0.82; // the sampled part of each edge (-span..span; the rounded corners are left out)
-  const sideOffsets = (vertical, position, from, to) => {
+  const span = BOW_SPAN;
+  // How far in the border's own colour is sampled (inside the border, past any bow)
+  const depth = Math.round(cardH * 0.018);
+  const sideBend = (vertical, position, from, to, inward) => {
     const points = [];
+    const ts = [];
     for (let k = 0; k < BOW_SAMPLES; k++) {
       const t = -span + (2 * span * k) / (BOW_SAMPLES - 1);
-      points.push(edgeNear(data, width, Math.round((from + to) / 2 + (t * (to - from)) / 2), position, reach, vertical));
+      ts.push(t);
+      points.push(edgeNear(data, width, Math.round((from + to) / 2 + (t * (to - from)) / 2), position, reach, vertical, inward, depth));
     }
-    const offsets = edgeOffsets(points);
-    // Never more than a believable bend
-    return offsets && Math.max(...offsets.map(Math.abs)) <= cardH * 0.015 ? offsets : null;
+    const bend = edgeBend(points, ts);
+    // Never more than a believable bow (1.5 % of the card)
+    return bend && Math.abs(bend.c * span ** 2 + bend.d * span ** 4) <= cardH * 0.015 ? bend : null;
   };
   const sides = {
-    top: sideOffsets(false, card.top, card.left, card.right),
-    bottom: sideOffsets(false, card.bottom, card.left, card.right),
-    left: sideOffsets(true, card.left, card.top, card.bottom),
-    right: sideOffsets(true, card.right, card.top, card.bottom),
+    top: sideBend(false, card.top, card.left, card.right, 1),
+    bottom: sideBend(false, card.bottom, card.left, card.right, -1),
+    left: sideBend(true, card.left, card.top, card.bottom, 1),
+    right: sideBend(true, card.right, card.top, card.bottom, -1),
   };
-  if (!Object.values(sides).some(Boolean)) return null;
-
-  // Offset of one edge at t (-1..1 along it): between the samples, the
-  // nearest sample's beyond them (towards the corners)
-  const at = (offsets, t) => {
-    if (!offsets) return 0;
-    const k = ((Math.max(-span, Math.min(span, t)) + span) / (2 * span)) * (BOW_SAMPLES - 1);
-    const k0 = Math.floor(k);
-    const k1 = Math.min(BOW_SAMPLES - 1, k0 + 1);
-    return offsets[k0] + (offsets[k1] - offsets[k0]) * (k - k0);
-  };
-  const centerX = (card.left + card.right) / 2;
-  const centerY = (card.top + card.bottom) / 2;
-  const shift = (x, y) => {
-    const tx = (x - centerX) / (cardW / 2);
-    const ty = (y - centerY) / (cardH / 2);
-    const sy = Math.max(0, Math.min(1, (y - card.top) / cardH)); // 0 at the top edge, 1 at the bottom
-    const sx = Math.max(0, Math.min(1, (x - card.left) / cardW));
-    return [at(sides.left, ty) * (1 - sx) + at(sides.right, ty) * sx, at(sides.top, tx) * (1 - sy) + at(sides.bottom, tx) * sy];
-  };
-  // Biggest correction per edge (px), for the report's stats
-  shift.sizes = Object.fromEntries(Object.entries(sides).map(([name, offsets]) => [name, offsets ? Math.round(Math.max(...offsets.map(Math.abs)) * 10) / 10 : 0]));
-  return shift;
+  return Object.values(sides).some(Boolean) ? sides : null;
 }
 
 // ---------- Pictures ----------
@@ -1862,10 +1917,7 @@ async function buildSide(blob, fromCamera = false) {
   // Where the card's edges are expected: known after straightening, else the outline
   const prior = straight ? straight.known : aimed;
   const { lines, stats, cropped } = measureCentering(canvas, prior);
-  if (straight) {
-    stats.turned = straight.angle;
-    stats.bowed = straight.bowed;
-  }
+  if (straight) stats.turned = straight.angle;
 
   // The photo as taken (smaller), to measure again later or to send. A photo
   // that's small enough already (Measure again starts from the kept one) is
@@ -1887,6 +1939,7 @@ async function buildSide(blob, fromCamera = false) {
     stats,
     cropped, // read as cut at the card's edge (no background around it)
     prior, // where the card's edges were expected (for measuring again)
+    bends: straight?.bends ?? null, // how the card's edges bow (the lines follow it)
     adjusted: false,
   };
 }
@@ -2818,6 +2871,43 @@ function svgElement(name, attributes) {
   return element;
 }
 
+// Where a line runs: straight, or along the card's bow (side.bends: how each
+// outer edge bows; lines in between bow by a mix of the two edges). The
+// line's own position is where it's measured (the middle of the edge), so
+// the bow is drawn relative to that: c·(t² − 1/12) + d·(t⁴ − 1/80), t from -1
+// to 1 along the card (1/12 and 1/80: t² and t⁴ on average over the middle)
+// Beyond the measured part (the rounded corners) the line goes on straight
+const bowAt = (bow, t) => {
+  if (!bow) return 0;
+  const u = Math.max(-BOW_SPAN, Math.min(BOW_SPAN, t));
+  return bow.c * (u * u - 1 / 12) + (bow.d || 0) * (u ** 4 - 1 / 80);
+};
+function linePoints(side, key) {
+  const { w, h, lines } = side;
+  const bends = side.bends;
+  const isVertical = key.endsWith("L") || key.endsWith("R");
+  const at = lines[key] * (isVertical ? w : h);
+  if (!bends) return isVertical ? [[at, 0], [at, h]] : [[0, at], [w, at]];
+  const steps = 48;
+  const points = [];
+  for (let k = 0; k <= steps; k++) {
+    const along = ((isVertical ? h : w) * k) / steps;
+    let offset;
+    if (isVertical) {
+      const t = Math.max(-1, Math.min(1, (along / h - (lines.oT + lines.oB) / 2) / ((lines.oB - lines.oT) / 2)));
+      const share = Math.max(0, Math.min(1, (lines[key] - lines.oL) / (lines.oR - lines.oL)));
+      offset = (bowAt(bends.left, t) * (1 - share) + bowAt(bends.right, t) * share) * w;
+      points.push([at + offset, along]);
+    } else {
+      const t = Math.max(-1, Math.min(1, (along / w - (lines.oL + lines.oR) / 2) / ((lines.oR - lines.oL) / 2)));
+      const share = Math.max(0, Math.min(1, (lines[key] - lines.oT) / (lines.oB - lines.oT)));
+      offset = (bowAt(bends.top, t) * (1 - share) + bowAt(bends.bottom, t) * share) * h;
+      points.push([along, at + offset]);
+    }
+  }
+  return points;
+}
+
 function drawLines(svg, side, editable) {
   const { w, h, lines } = side;
   const unit = Math.min(w, h) / 100; // 1 % of the picture's short side
@@ -2829,14 +2919,14 @@ function drawLines(svg, side, editable) {
   LINE_KEYS.forEach((key) => {
     const position = key.endsWith("L") || key.endsWith("R") ? vertical(key) : horizontal(key);
     const outer = key.startsWith("o");
-    // A dark line under the dotted one keeps it visible on light and dark cards
-    svg.appendChild(svgElement("line", { ...position, class: "line-shadow", "stroke-width": unit * 0.45 }));
+    // Just the dashes: thin and long, nothing behind them; along the card's bow
     svg.appendChild(
-      svgElement("line", {
-        ...position,
+      svgElement("polyline", {
+        points: linePoints(side, key).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
+        fill: "none",
         class: outer ? "line-outer" : "line-inner",
-        "stroke-width": unit * 0.2,
-        "stroke-dasharray": `${unit * 1.1} ${unit * 0.8}`,
+        "stroke-width": unit * 0.13,
+        "stroke-dasharray": `${unit * 2} ${unit * 1}`,
       }),
     );
     if (editable) {

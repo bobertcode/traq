@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.082",
+    "date": "2026-11-30",
+    "changes": [
+      "Scans: pictures are no longer bent when measuring (that warped the artwork on some cards); instead the lines follow a card's edge where it bows a little, so they sit on the card into the corners",
+      "Scans: the lines are thin, long dashes without the grey line behind them",
+      "Scans: a thin shadow just outside a light border isn't taken for the card's edge"
+    ]
+  },
+  {
     "version": "v0.00.081",
     "date": "2026-11-30",
     "changes": [
