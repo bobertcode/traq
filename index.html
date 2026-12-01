@@ -29,10 +29,57 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.090" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.091" />
   </head>
 
-  <body>
+  <body class="locked">
+    <!-- Logged out: log in or sign up first. Nothing else is shown until then -->
+    <section id="authGate" class="auth-gate">
+      <header class="brand auth-brand">
+        <img class="brand-logo" src="./icons/icon-512.png" alt="" width="128" height="128" onerror="this.remove()" />
+        <h1 class="brand-title">traq</h1>
+        <p class="brand-slogan">keep track</p>
+      </header>
+
+      <!-- Logged out: log in or create an account -->
+      <form id="signInForm" class="panel" hidden>
+        <p class="muted panel-note">
+          Log in or create an account to use traq. Your binders and profile stay in sync on all your devices.
+        </p>
+        <label class="field">
+          <span>Email</span>
+          <input id="emailInput" type="email" autocomplete="email" required />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="passwordInput" type="password" minlength="6" autocomplete="current-password" required />
+        </label>
+        <button class="primary-button" type="submit">Log in</button>
+        <button id="signUpButton" class="secondary-button" type="button">
+          Create account
+        </button>
+        <button id="forgotButton" class="link-button" type="button">
+          Forgot password?
+        </button>
+        <div id="oauthButtons" class="oauth-buttons"></div>
+      </form>
+      <!-- Forgot password: an email with a link to choose a new one -->
+      <form id="resetForm" class="panel" hidden>
+        <div class="panel-title">Forgot password?</div>
+        <p class="muted panel-note">
+          Enter your email and we'll send you a link to choose a new password.
+        </p>
+        <label class="field">
+          <span>Email</span>
+          <input id="resetEmail" type="email" autocomplete="email" required />
+        </label>
+        <button class="primary-button" type="submit">Send reset link</button>
+        <button id="resetBack" class="link-button" type="button">Back to log in</button>
+      </form>
+
+      <p id="authMessage" class="status" role="status"></p>
+    </section>
+
     <main>
       <!-- Profile picture, top right (hidden on the Profile and Settings pages) -->
       <button id="profileButton" class="avatar profile-button" type="button" aria-label="Open profile">
@@ -185,6 +232,12 @@
             </div>
           </div>
           <button id="editBinder" class="pill-button" type="button">Edit</button>
+        </div>
+
+        <!-- Binders only: the pages, or all their cards as a collection (sort, filter, by set) -->
+        <div id="binderModes" class="view-switch" role="group" aria-label="View" hidden>
+          <button type="button" data-mode="pages" aria-pressed="true">Binder</button>
+          <button type="button" data-mode="list" aria-pressed="false">Collection</button>
         </div>
 
         <div class="list-toolbar">
@@ -571,30 +624,7 @@
           <div id="profileEmail" class="muted">Not logged in</div>
         </div>
 
-        <!-- Logged out: log in or create an account -->
-        <form id="signInForm" class="panel" hidden>
-          <p class="muted panel-note">
-            Log in to keep your binders and profile in sync on all your devices.
-          </p>
-          <label class="field">
-            <span>Email</span>
-            <input id="emailInput" type="email" autocomplete="email" required />
-          </label>
-          <label class="field">
-            <span>Password</span>
-            <input id="passwordInput" type="password" minlength="6" autocomplete="current-password" required />
-          </label>
-          <button class="primary-button" type="submit">Log in</button>
-          <button id="signUpButton" class="secondary-button" type="button">
-            Create account
-          </button>
-          <button id="forgotButton" class="link-button" type="button">
-            Forgot password?
-          </button>
-          <div id="oauthButtons" class="oauth-buttons"></div>
-        </form>
 
-        <p id="authMessage" class="status" role="status"></p>
         <p id="memberNote" class="member-note" hidden></p>
 
         <div class="menu-list">
@@ -710,19 +740,6 @@
         <p id="settingsMessage" class="status" hidden>
           Log in to set a username.
         </p>
-
-        <!-- Logged out: forgot password -->
-        <form id="resetForm" class="panel" hidden>
-          <div class="panel-title">Forgot password?</div>
-          <p class="muted panel-note">
-            Enter your email and we'll send you a link to choose a new password.
-          </p>
-          <label class="field">
-            <span>Email</span>
-            <input id="resetEmail" type="email" autocomplete="email" required />
-          </label>
-          <button class="primary-button" type="submit">Send reset link</button>
-        </form>
       </section>
     </main>
 
@@ -1074,9 +1091,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.090" defer></script>
-    <script src="./scans.js?v=0.00.090" defer></script>
-    <script src="./social.js?v=0.00.090" defer></script>
-    <script src="./stores.js?v=0.00.090" defer></script>
+    <script src="./app.js?v=0.00.091" defer></script>
+    <script src="./scans.js?v=0.00.091" defer></script>
+    <script src="./social.js?v=0.00.091" defer></script>
+    <script src="./stores.js?v=0.00.091" defer></script>
   </body>
 </html>

@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.091",
+    "date": "2026-12-01",
+    "changes": [
+      "Gold star cards are found by search: 'gold star' shows all of them, 'pikachu star' (or ☆ / ★) only that Pokémon's",
+      "traq now needs an account: log in or create one first, nothing else is shown before that",
+      "Forgot password? is on the login screen: it emails you a link to choose a new password",
+      "Binders: switch between Binder view (the pages) and Collection view (all cards, with sort, filters and By set) to see what's missing"
+    ]
+  },
+  {
     "version": "v0.00.090",
     "date": "2026-12-01",
     "changes": [

@@ -330,6 +330,12 @@ let isAdmin = false;
 
 const cloud = () => Boolean(sb && user && memberStatus === "approved");
 
+// With accounts set up, traq is only for logged-in people: until then only the
+// log in / sign up screen shows (also when the login can't load, e.g. offline)
+const accountsRequired = Boolean(CONFIG.supabaseUrl && CONFIG.supabaseKey);
+let authChecked = false; // the saved session (if any) has been looked at
+let authMode = "login"; // the gate shows "login" or "reset" (forgot password)
+
 // Missing table / column / function: that part of supabase/schema.sql hasn't been run yet
 const notSetUp = (error) => ["42P01", "42703", "42883", "PGRST202", "PGRST204", "PGRST205"].includes(error?.code);
 
@@ -1297,7 +1303,8 @@ function renderBrowserChoices() {
 // ---------- Card element ----------
 
 // binder: when set, the card is shown inside that binder (button = Remove)
-function createCard(card, { binder = null } = {}) {
+// entry: a binder's pocket entry (its cards are kept per pocket, not per card)
+function createCard(card, { binder = null, entry = null } = {}) {
   const element = document.createElement("article");
   element.className = "card";
 
@@ -1359,7 +1366,7 @@ function createCard(card, { binder = null } = {}) {
     // (e.g. a special illustration rare) shows nothing here
     let versions = "";
     if (binder) {
-      const record = binder.cards[cardKey(card)] || card;
+      const record = binder.cards[entry || cardKey(card)] || card;
       const variant = variantOf(record);
       versions = record.variants?.length > 1 && variant ? VARIANT_NAMES[variant] : "";
     } else {
@@ -1376,7 +1383,7 @@ function createCard(card, { binder = null } = {}) {
   const actions = document.createElement("div");
   actions.className = "card-actions";
 
-  const key = cardKey(card);
+  const key = entry || cardKey(card);
   const ownedButton = document.createElement("button");
 
   const refreshOwnedButton = () => {
@@ -1483,7 +1490,8 @@ function createCard(card, { binder = null } = {}) {
           label: binder.cards[key]?.owned ? "Mark as not collected" : "Mark as collected",
           action: toggleCollected,
         },
-        {
+        // A binder's cards are removed from their pocket (in Binder view)
+        !entry && {
           label: "Remove from binder",
           danger: true,
           action: async () => {
@@ -1497,7 +1505,7 @@ function createCard(card, { binder = null } = {}) {
             }
           },
         },
-      ]);
+      ].filter(Boolean));
     });
 
     actions.append(quantity, moreButton);
@@ -2659,6 +2667,8 @@ function buildRequests(source, extra = "") {
         DEX_LANGUAGES.has(language) && !hasJapanese(query) && dexIds.length
           ? dexIds.map((id) => `dexId=eq:${id}`)
           : [`name=${encodeURIComponent(query)}`];
+    } else if (source.goldStar) {
+      names = GOLD_STAR_NAMES; // just "gold star": every gold star
     }
 
     const typeParams = types.length ? types.map((type) => `types=${encodeURIComponent(type)}`) : [""];
@@ -2795,6 +2805,34 @@ function namesMatch(name, query) {
   );
 }
 
+// ---------- Gold stars ----------
+// TCGdex names them three ways: "Regice ☆", "Umbreon ★" and "Pikachu Star".
+// Japanese ones are "レジアイススター" or even wrong ("領土スター"), so for
+// those the English name from data/ja-names.json ("Regice Star") decides.
+// A search with "gold star", "star" at the end, ☆ or ★ shows only gold stars:
+// "pikachu star" = Pikachu's gold stars, "gold star" alone = all of them.
+
+const isGoldStarName = (name) =>
+  /[☆★]/.test(name || "") || /^(?!Team\b).*\S Star(?:$|\s*[(（δ])/.test(name || "");
+
+const isGoldStar = (card) => isGoldStarName(card.name) || isGoldStarName(englishNameOf(card));
+
+// The name part of a gold star search ("" for just "gold star"), or null
+// when the search isn't one ("Team Star" and "Rayquaza VSTAR" aren't)
+function parseGoldStar(query) {
+  const text = (query || "").trim();
+  let base = text.replace(/[☆★]/g, " ").replace(/\bgold\s*star\b/gi, " ");
+  if (base === text) {
+    const match = /^(.*?)\s*\bstar$/i.exec(text);
+    if (!match || /^team$/i.test(match[1].trim())) return null;
+    base = match[1];
+  }
+  return base.replace(/\s+/g, " ").trim();
+}
+
+// TCGdex name searches that find every gold star (plus some others, filtered out after)
+const GOLD_STAR_NAMES = ["name=%E2%98%86", "name=%E2%98%85", "name=Star"];
+
 // A Japanese set's TCGdex cards, once per set
 const jaSetCards = new Map();
 function loadJaSetCards(setId) {
@@ -2811,9 +2849,12 @@ const JA_NAME_SETS_MAX = 25; // how many sets one name search may load
 const JA_NAME_CARDS_MAX = 400;
 
 // Japanese cards whose English name matches. sets: only these
-// ("ja/<set id>"), or all when empty.
-async function jaCardsByEnglishName(query, sets = []) {
-  if (!query || hasJapanese(query) || nameWords(query).length === 0) return [];
+// ("ja/<set id>"), or all when empty. goldStar: only gold stars (then the
+// name may be empty: all of them).
+async function jaCardsByEnglishName(query, sets = [], goldStar = false) {
+  if (!query && !goldStar) return [];
+  if (query && (hasJapanese(query) || nameWords(query).length === 0)) return [];
+  const matches = (name) => (!query || namesMatch(name, query)) && (!goldStar || isGoldStarName(name));
   const { names, extraSets, extraCards } = await loadJaNames();
   const allowed = sets.length
     ? new Set(sets.filter((value) => value.startsWith("ja/")).map((value) => value.slice(3)))
@@ -2825,7 +2866,7 @@ async function jaCardsByEnglishName(query, sets = []) {
   for (const [setId, cards] of Object.entries(names)) {
     if (allowed && !allowed.has(setId)) continue;
     for (const [localId, name] of Object.entries(cards)) {
-      if (!namesMatch(name, query)) continue;
+      if (!matches(name)) continue;
       if (!wanted.has(setId)) wanted.set(setId, new Set());
       wanted.get(setId).add(localId);
       count += 1;
@@ -2846,7 +2887,7 @@ async function jaCardsByEnglishName(query, sets = []) {
   // Promo cards only TCGplayer has
   if (!allowed) {
     extraCards.forEach(([code, localId, name, productId]) => {
-      if (!namesMatch(name, query)) return;
+      if (!matches(name)) return;
       found.push({
         id: `${code}-${localId}`,
         localId,
@@ -2920,7 +2961,17 @@ async function runSearch() {
   // "MEW 006": a set code and a number -> load that set, keep that number
   await loadAllSets();
   if (requestId !== searchData.requestId) return;
-  let setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+
+  // "pikachu star" / "gold star": only gold stars, searched by the name part
+  const goldStarName = source.query ? parseGoldStar(source.query) : null;
+  const typed = goldStarName ?? source.query;
+  if (goldStarName !== null) {
+    Object.assign(searchData.source, { query: goldStarName, goldStar: true });
+    await loadJaNames(); // the English names tell Japanese gold stars apart
+    if (requestId !== searchData.requestId) return;
+  }
+
+  let setNumber = typed ? parseSetNumber(typed, source.langs) : null;
   // "MEW" is also a Pokémon: after "Search as a name", it's a name search
   if (setNumber && !setNumber.number && searchData.forceName === source.query) setNumber = null;
   if (setNumber) {
@@ -2932,7 +2983,7 @@ async function runSearch() {
   }
 
   // "TG05", "pikachu TG05", "006/165": a card number (with or without a name)
-  const cardNumber = !setNumber && source.query ? parseCardNumber(source.query) : null;
+  const cardNumber = !setNumber && typed ? parseCardNumber(typed) : null;
   if (cardNumber?.name) {
     searchData.source = { ...searchData.source, query: cardNumber.name };
   } else if (cardNumber?.candidates.length) {
@@ -2980,6 +3031,7 @@ async function runSearch() {
       const key = cardKey(full);
       if (seen.has(key) || isPocketCard(full)) return;
       if (byDex && query && !matchesSuffixes(full, query)) return;
+      if (searchData.source.goldStar && !isGoldStar(full)) return;
       if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
       if (cardNumber && !matchesCardNumber(full, cardNumber)) return;
       seen.add(key);
@@ -2990,8 +3042,9 @@ async function runSearch() {
   });
 
   // English name -> Japanese cards (TCGplayer names, and promos TCGdex lacks)
-  if (!setNumber && query && source.langs.includes("ja")) {
-    const extra = await jaCardsByEnglishName(query, source.sets);
+  const { goldStar } = searchData.source;
+  if (!setNumber && (query || goldStar) && source.langs.includes("ja")) {
+    const extra = await jaCardsByEnglishName(query, source.sets, goldStar);
     if (requestId !== searchData.requestId) return;
     extra.forEach((card) => {
       const key = cardKey(card);
@@ -3507,6 +3560,39 @@ let openBinderId = null;
 const currentBinder = () =>
   binders.find((binder) => binder.id === openBinderId);
 
+// A binder shows its pages, or (switch above the toolbar) all its cards as a
+// collection: sorting, filters and "By set" make the missing cards easy to
+// spot. Remembered per binder on this device.
+const BINDER_MODES_KEY = "binderModesV1";
+const binderModes = (() => {
+  try {
+    return JSON.parse(storageGet(BINDER_MODES_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+})();
+
+// The open binder shown as a collection (a collection always is one)
+const showsList = (binder) => isSlotBinder(binder) && binderModes[binder.id] === "list";
+const showsPages = (binder) => isSlotBinder(binder) && !showsList(binder);
+
+function setBinderMode(mode) {
+  const binder = currentBinder();
+  if (!binder || (binderModes[binder.id] || "pages") === mode) return;
+  if (mode === "list") binderModes[binder.id] = "list";
+  else delete binderModes[binder.id];
+  storageSet(BINDER_MODES_KEY, JSON.stringify(binderModes));
+  if (selection.place === binder.id) setSelecting(null);
+  scrollPositions.binder = 0;
+  window.scrollTo(0, 0);
+  renderBinder();
+}
+
+$("binderModes").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-mode]");
+  if (button) setBinderMode(button.dataset.mode);
+});
+
 const binderCards = $("binderCards");
 const binderTitle = $("binderTitle");
 const binderCount = $("binderCount");
@@ -3536,7 +3622,7 @@ function updateBinderInfo() {
   binderCount.textContent = collectedLabel(binder);
   binderCount.classList.toggle("complete", isBinderComplete(binder));
 
-  if (isSlotBinder(binder)) {
+  if (showsPages(binder)) {
     const pages = binder.pages.length;
     binderMessage.textContent =
       `${LAYOUTS.find(([value]) => value === binder.layout)?.[1] || binder.layout} · ` +
@@ -3546,7 +3632,7 @@ function updateBinderInfo() {
 
   // Same style as on Home: "3 cards", "2 of 3 cards"
   binderMessage.textContent = !count
-    ? "Empty. Add cards from Home."
+    ? isSlotBinder(binder) ? "Empty. Add cards in Binder view." : "Empty. Add cards from Home."
     : shown < count
       ? `${shown} of ${countLabel(count)}`
       : `${countLabel(count)} · hold to collect`;
@@ -3563,7 +3649,12 @@ function renderBinder() {
   binderTitle.textContent = binder.name;
   $("binderBack").setAttribute("aria-label", isPerson(binder) ? "Back to the people" : "Back to collection");
   binderHeadCover.replaceChildren(createCover(binder, "small"));
-  views.binder.classList.toggle("slot-binder", isSlotBinder(binder));
+  views.binder.classList.toggle("slot-binder", showsPages(binder));
+  views.binder.classList.toggle("binder-as-list", showsList(binder));
+  $("binderModes").hidden = !isSlotBinder(binder);
+  $("binderModes").querySelectorAll("button").forEach((button) =>
+    button.setAttribute("aria-pressed", String(button.dataset.mode === (showsList(binder) ? "list" : "pages"))),
+  );
   updateFilterBadges();
   renderBinderBody();
 
@@ -3583,7 +3674,7 @@ function renderBinder() {
 function renderBinderBody() {
   const binder = currentBinder();
   if (!binder) return;
-  if (isSlotBinder(binder)) renderSlotBinder(binder);
+  if (showsPages(binder)) renderSlotBinder(binder);
   else renderBinderCards();
 }
 
@@ -3600,6 +3691,11 @@ const PAGE_HANDLE_SVG =
 const wantLabel = (want, name) => `#${String(want).padStart(3, "0")}${name ? ` ${name}` : ""}`;
 
 function renderSlotBinder(binder) {
+  // Switched to the collection view meanwhile (e.g. names loaded later)
+  if (showsList(binder)) {
+    if (currentBinder() === binder) renderBinderCards();
+    return;
+  }
   normalizePages(binder);
   // Pokédex pockets show names: once they're loaded, draw again
   if (!pokemonNames && binder.pages.some((page) => page.wants?.some(Boolean))) {
@@ -4127,9 +4223,20 @@ async function runSlotSearch() {
   if (requestId !== slotSearch.requestId) return;
 
   // "MEW 006": that set, that number. "PAF": the whole set.
-  let setNumber = source.query ? parseSetNumber(source.query, source.langs) : null;
+  // "pikachu star" / "gold star": only gold stars, searched by the name part
+  const goldStarName = source.query ? parseGoldStar(source.query) : null;
+  const typed = goldStarName ?? source.query;
+  const goldStar = goldStarName !== null;
+  if (goldStar) {
+    await loadJaNames(); // the English names tell Japanese gold stars apart
+    if (requestId !== slotSearch.requestId) return;
+  }
+
+  let setNumber = typed ? parseSetNumber(typed, source.langs) : null;
   if (setNumber && !setNumber.number && slotSearch.forceName === source.query) setNumber = null;
-  const request = setNumber ? { ...source, query: "", sets: setNumber.sets } : { ...source };
+  const request = setNumber
+    ? { ...source, query: "", sets: setNumber.sets, goldStar }
+    : { ...source, query: typed, goldStar };
   $("slotHint").hidden = true;
   if (setNumber && !setNumber.number) {
     showSetHint($("slotHint"), setNumber, source.query, () => {
@@ -4139,7 +4246,7 @@ async function runSlotSearch() {
   }
 
   // "TG05", "pikachu TG05", "006/165": a card number (with or without a name)
-  const cardNumber = !setNumber && source.query ? parseCardNumber(source.query) : null;
+  const cardNumber = !setNumber && typed ? parseCardNumber(typed) : null;
   if (cardNumber?.name) {
     request.query = cardNumber.name;
   } else if (cardNumber?.candidates.length) {
@@ -4165,6 +4272,7 @@ async function runSlotSearch() {
       const full = { ...card, lang: language };
       if (seen.has(cardKey(full)) || isPocketCard(full)) return;
       if (byDex && !matchesSuffixes(full, request.query)) return;
+      if (goldStar && !isGoldStar(full)) return;
       if (setNumber?.number && !sameNumber(full.localId, setNumber.number)) return;
       if (cardNumber && !matchesCardNumber(full, cardNumber)) return;
       seen.add(cardKey(full));
@@ -4174,8 +4282,8 @@ async function runSlotSearch() {
   });
 
   // English name -> Japanese cards (TCGplayer names, and promos TCGdex lacks)
-  if (!setNumber && request.query && source.langs.includes("ja")) {
-    const extra = await jaCardsByEnglishName(request.query, source.sets);
+  if (!setNumber && (request.query || goldStar) && source.langs.includes("ja")) {
+    const extra = await jaCardsByEnglishName(request.query, source.sets, goldStar);
     if (requestId !== slotSearch.requestId) return;
     extra.forEach((card) => {
       if (seen.has(cardKey(card))) return;
@@ -4411,9 +4519,11 @@ function renderBinderCards() {
   const binder = currentBinder();
   if (!binder) return;
 
-  // Default order: newest first. _index = order added, for "Date added"
-  const cards = Object.values(binder.cards)
-    .map((card, index) => ({ ...card, _index: index }))
+  // Default order: newest first. _index = order added, for "Date added".
+  // A binder's cards are kept per pocket: _entry = that pocket's entry
+  const slots = isSlotBinder(binder);
+  const cards = Object.entries(binder.cards)
+    .map(([entry, card], index) => ({ ...card, _index: index, ...(slots ? { _entry: entry } : {}) }))
     .reverse();
 
   const filters = filtersFor(binder.id);
@@ -4445,7 +4555,7 @@ function renderBinderGrid(binder, bySet, stats) {
       elements.push(createSetDivider(card, stats.get(key)));
       lastSet = key;
     }
-    elements.push(createCard(card, { binder }));
+    elements.push(createCard(card, { binder, entry: card._entry }));
   });
 
   return elements;
@@ -5618,15 +5728,7 @@ function renderProfile() {
 
   $("profileEmail").textContent = user ? user.email || "" : "Not logged in";
 
-  signInForm.hidden = Boolean(user) || !sb;
   $("signOutButton").hidden = !user;
-
-  if (!sb) {
-    authMessage.textContent =
-      "Accounts aren't set up yet. Your binders are saved on this device.";
-  } else if (authMessage.dataset.sticky !== "true") {
-    authMessage.textContent = "";
-  }
 
   // Waiting for approval / not approved
   const note = $("memberNote");
@@ -5660,11 +5762,33 @@ function renderSettings() {
   usernameForm.hidden = !user;
   $("passwordForm").hidden = !user;
   $("settingsMessage").hidden = Boolean(user);
-  $("resetForm").hidden = Boolean(user) || !sb;
 
   if (user && document.activeElement !== usernameInput) {
     usernameInput.value = profile?.username || "";
   }
+}
+
+// Logged out: the log in / sign up screen covers everything
+function renderAuthGate() {
+  const locked = accountsRequired && !user;
+  document.body.classList.toggle("locked", locked);
+  $("authGate").hidden = !locked;
+  if (!locked) authMode = "login";
+
+  const ready = locked && authChecked && Boolean(sb);
+  signInForm.hidden = !ready || authMode !== "login";
+  $("resetForm").hidden = !ready || authMode !== "reset";
+
+  if (locked && authChecked && !sb) {
+    authMessage.textContent = "Could not load the login. Check your connection and reload traq.";
+  }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  setAuthMessage("");
+  renderAuthGate();
+  (mode === "reset" ? $("resetEmail") : $("emailInput")).focus();
 }
 
 // Small profile picture at the top right
@@ -5727,11 +5851,15 @@ signInForm.addEventListener("submit", (event) => {
 
 // ---------- Password ----------
 
-// "Forgot password?" on the login form: open the reset form in Settings
+// "Forgot password?" on the login screen: the reset form instead of the login
 $("forgotButton").addEventListener("click", () => {
   $("resetEmail").value = $("emailInput").value.trim();
-  showView("settings");
-  $("resetEmail").focus();
+  setAuthMode("reset");
+});
+
+$("resetBack").addEventListener("click", () => {
+  $("emailInput").value ||= $("resetEmail").value.trim();
+  setAuthMode("login");
 });
 
 $("resetForm").addEventListener("submit", (event) => {
@@ -5743,7 +5871,7 @@ $("resetForm").addEventListener("submit", (event) => {
       redirectTo: appUrl(), // the link opens traq, which then asks for a new password
     });
 
-    showToast(
+    setAuthMessage(
       error
         ? withReason("Could not send the email.", error)
         : "Check your email for a link to choose a new password.",
@@ -6171,6 +6299,7 @@ let authVersion = 0;
 async function setUser(newUser) {
   const changed = (newUser?.id || null) !== (user?.id || null);
   user = newUser;
+  renderAuthGate();
 
   if (!changed) {
     renderProfile();
@@ -6238,6 +6367,9 @@ async function setUser(newUser) {
   renderHeadAvatar();
   refreshSearchCards();
   renderCurrentView();
+
+  // Filters saved from last time: their cards, now that someone is logged in
+  if (user && !searchData.results.length && currentSearchSource().active) runSearch();
 }
 
 // Waiting for approval: checked again whenever the app comes back, so an
@@ -7039,15 +7171,21 @@ renderHeadAvatar();
 updateFilterBadges();
 document.body.dataset.view = currentView;
 
-// Filters saved from last time: show their cards right away
-if (currentSearchSource().active) runSearch();
+// Filters saved from last time: show their cards right away (when logged in
+// is required: once logged in, see setUser)
+if (!accountsRequired && currentSearchSource().active) runSearch();
 
-if (sb) {
+if (!sb) {
+  authChecked = true;
+  renderAuthGate();
+} else {
   // Fires once at start (saved session or none) and on every log in / out.
   // Supabase calls must not run inside this callback, hence the setTimeout.
   sb.auth.onAuthStateChange((event, session) => {
     setTimeout(async () => {
+      authChecked = true;
       await setUser(session?.user || null);
+      renderAuthGate(); // also when nothing changed (no saved session)
 
       // Opened from a "reset password" email: ask for the new password
       if (event === "PASSWORD_RECOVERY") {

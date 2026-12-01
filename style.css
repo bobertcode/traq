@@ -5618,3 +5618,88 @@ input.switch:disabled {
 .pocket.wanted .pocket-number {
   display: none;
 }
+
+/* ---------- Logged out: log in / sign up screen covers the app ---------- */
+
+body.locked > main,
+body.locked > .tab-bar {
+  display: none !important;
+}
+
+.auth-gate {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.auth-gate[hidden] {
+  display: none;
+}
+
+.auth-gate .panel,
+.auth-gate .status {
+  width: 100%;
+  max-width: 400px;
+  box-sizing: border-box;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.auth-gate .status {
+  text-align: center;
+}
+
+.auth-brand {
+  view-transition-name: none; /* Home's logo has that name */
+}
+
+.auth-brand .brand-logo {
+  width: 112px;
+  height: 112px;
+  border-radius: 25px;
+}
+
+/* ---------- Binder: Binder view / Collection view switch ---------- */
+
+.view-switch {
+  display: flex;
+  gap: 4px;
+  max-width: 360px;
+  margin: 4px 0 0;
+  padding: 4px;
+  border: 1px solid #374151;
+  border-radius: 999px;
+  background: #1f2937;
+}
+
+.view-switch[hidden] {
+  display: none;
+}
+
+.view-switch button {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #d1d5db;
+  font-size: 14px;
+}
+
+.view-switch button[aria-pressed="true"] {
+  background: #6b2b2b;
+  color: white;
+  box-shadow: inset 0 0 0 1px #ef5350;
+}
+
+/* A binder's collection view: cards stay in their pockets, so no selecting
+   (to remove them together) here */
+.binder-as-list #binderSelect {
+  display: none;
+}
