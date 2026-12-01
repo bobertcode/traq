@@ -1034,7 +1034,7 @@ const tabOfView = {
   addFriend: "social", // search by username
   friend: "social", // someone's profile
   friendBinder: "social", // a collection a friend shared
-  stores: "social", // Community → Stores: online shops and shops to visit
+  stores: "home", // Home → Stores: online shops and shops to visit
   profile: "profile",
   settings: "profile",
 };
@@ -1233,7 +1233,7 @@ const runsAsHomeScreenApp = () =>
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-// Which browser app opens outside links (Cardmarket, Community → Stores) from
+// Which browser app opens outside links (Cardmarket, Home → Stores) from
 // the home-screen app on an iPhone. iOS has no address for "the default
 // browser", so it's chosen in Settings; each browser has its own address.
 const BROWSER_KEY = "linkBrowserV1";
@@ -1247,7 +1247,7 @@ const LINK_BROWSERS = [
 ];
 let linkBrowser = storageGet(BROWSER_KEY) || "safari";
 
-// Which maps app opens a shop on Community → Stores (iPhone). iOS doesn't tell
+// Which maps app opens a shop on Home → Stores (iPhone). iOS doesn't tell
 // web apps which navigation app is the default, so it's chosen in Settings.
 const MAPS_APP_KEY = "mapsAppV1";
 const MAPS_APPS = [
@@ -2094,8 +2094,13 @@ if (!storageGet(GROUP_BY_SET_DEFAULT_KEY)) {
 function filtersFor(place) {
   // Inside a collection "By set" is on by default (not for the search)
   const defaults = isSearchPlace(place) ? {} : { groupBySet: "asc" };
-  allFilters[place] = { ...emptyFilters(), ...defaults, ...allFilters[place] };
-  return allFilters[place];
+  // Missing settings filled in on the same object: a new copy each time would
+  // leave the dialog's buttons changing an old copy (e.g. "Collected")
+  const filters = (allFilters[place] ||= {});
+  Object.entries({ ...emptyFilters(), ...defaults }).forEach(([name, value]) => {
+    if (!(name in filters)) filters[name] = value;
+  });
+  return filters;
 }
 
 const saveFilters = () => storageSet(FILTERS_KEY, JSON.stringify(allFilters));
@@ -4181,9 +4186,18 @@ function openSlotSearch(binder, pageIndex, slotIndex, options = {}) {
 
   slotFilters();
   updateFilterBadges();
+  // Name already filled in (Pokédex pocket): keyboard stays closed, to pick a
+  // card right away. (A dialog with autofocus takes the focus, not its input)
+  const prefilled = Boolean(options.query);
+  slotDialog.autofocus = prefilled;
   slotDialog.showModal();
+  slotDialog.autofocus = false;
   runSlotSearch();
-  if (!slotFilters().sets.length) $("slotQuery").focus();
+  if (prefilled) {
+    if (document.activeElement === $("slotQuery")) $("slotQuery").blur();
+  } else if (!slotFilters().sets.length) {
+    $("slotQuery").focus();
+  }
 }
 
 // The same search, to pick a card for something else (title, onPick(card))
@@ -6769,7 +6783,10 @@ function renderCurrentView() {
   if (currentView === "addFriend") renderAddFriend(); // social.js
   if (currentView === "friend") renderFriendProfile(); // social.js
   if (currentView === "friendBinder") renderFriendBinder(); // social.js
-  if (currentView === "stores") renderStores(); // stores.js
+  if (currentView === "stores") {
+    renderStores(); // stores.js
+    nearMeByDefault(); // stores.js: Near me on once location is allowed
+  }
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }

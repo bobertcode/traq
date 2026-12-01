@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.092",
+    "date": "2026-12-01",
+    "changes": [
+      "Sort & filter in a collection or binder: Collected / Not collected can be chosen again (it always jumped back to All)",
+      "Stores moved to Home: switch between Search and Stores at the top; Community is just Social again",
+      "Stores: Near me is on by default once you've allowed your location (switching it off is remembered)",
+      "Pokédex binders: tapping a pocket shows that Pokémon's cards without opening the keyboard"
+    ]
+  },
+  {
     "version": "v0.00.091",
     "date": "2026-12-01",
     "changes": [

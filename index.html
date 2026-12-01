@@ -29,7 +29,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.091" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.092" />
   </head>
 
   <body class="locked">
@@ -104,6 +104,12 @@
           <h1 class="brand-title">traq</h1>
           <p class="brand-slogan">keep track</p>
         </header>
+
+        <!-- Home: Search (cards) or Stores (where to buy) -->
+        <div class="community-switch home-switch" role="group" aria-label="Home">
+          <button type="button" data-switch-view="home" aria-pressed="true">Search</button>
+          <button type="button" data-switch-view="stores" aria-pressed="false">Stores</button>
+        </div>
 
         <div class="search-wrap">
           <div class="search-field">
@@ -422,12 +428,6 @@
             </svg>
           </button>
         </div>
-        <!-- Community: Social (friends) or Stores (where to buy) -->
-        <div class="community-switch" role="group" aria-label="Community">
-          <button type="button" data-community="social" aria-pressed="true">Social</button>
-          <button type="button" data-community="stores" aria-pressed="false">Stores</button>
-        </div>
-
         <!-- Logged out, waiting for approval, or the database isn't set up -->
         <div id="socialEmpty" class="grades-empty" hidden>
           <svg class="grades-art social-art" viewBox="0 0 120 120" aria-hidden="true">
@@ -530,17 +530,17 @@
         <div id="friendBinderBody"></div>
       </section>
 
-      <!-- Community → Stores: online shops and shops to visit (admins edit them) -->
+      <!-- Home → Stores: online shops and shops to visit (admins edit them) -->
       <section id="storesView" class="view" hidden>
         <div class="page-head">
-          <h2 class="page-title-grow">Community</h2>
+          <h2 class="page-title-grow">Stores</h2>
           <!-- Admins: edit mode shows the edit buttons; otherwise it looks like it does for everyone -->
           <button id="editStores" class="pill-button" type="button" aria-pressed="false" hidden>Edit</button>
         </div>
-        <!-- Community: Social (friends) or Stores (where to buy) -->
-        <div class="community-switch" role="group" aria-label="Community">
-          <button type="button" data-community="social" aria-pressed="false">Social</button>
-          <button type="button" data-community="stores" aria-pressed="true">Stores</button>
+        <!-- Home: Search (cards) or Stores (where to buy) -->
+        <div class="community-switch home-switch" role="group" aria-label="Home">
+          <button type="button" data-switch-view="home" aria-pressed="false">Search</button>
+          <button type="button" data-switch-view="stores" aria-pressed="true">Stores</button>
         </div>
 
         <div class="stores-body">
@@ -685,11 +685,11 @@
           <div id="handChoices" class="chips"></div>
         </div>
 
-        <!-- iPhone: which maps app opens the shops on Community → Stores -->
+        <!-- iPhone: which maps app opens the shops on Home → Stores -->
         <div id="mapsPanel" class="panel" hidden>
           <div class="panel-title">Open shops in</div>
           <p class="muted panel-note">
-            The maps app that opens when you tap a shop on Community → Stores.
+            The maps app that opens when you tap a shop on Home → Stores.
           </p>
           <div id="mapsChoices" class="chips"></div>
         </div>
@@ -698,7 +698,7 @@
         <div id="browserPanel" class="panel" hidden>
           <div class="panel-title">Open links in</div>
           <p class="muted panel-note">
-            Cardmarket and the shops on Community → Stores open in this browser app instead of inside traq.
+            Cardmarket and the shops on Home → Stores open in this browser app instead of inside traq.
           </p>
           <div id="browserChoices" class="chips"></div>
         </div>
@@ -969,7 +969,7 @@
       </div>
     </dialog>
 
-    <!-- Community → Stores: which cities' shops to visit show (search, toggle several) -->
+    <!-- Home → Stores: which cities' shops to visit show (search, toggle several) -->
     <dialog id="cityDialog" class="small-dialog city-dialog">
       <h2 class="dialog-title">Cities</h2>
       <p class="muted social-note">Choose one or more. None chosen: all cities.</p>
@@ -981,7 +981,7 @@
       </div>
     </dialog>
 
-    <!-- Admins: add / edit a shop on Community → Stores -->
+    <!-- Admins: add / edit a shop on Home → Stores -->
     <dialog id="storeDialog" class="small-dialog">
       <form id="storeForm" novalidate>
         <h2 id="storeDialogTitle" class="dialog-title">New shop</h2>
@@ -1091,9 +1091,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.091" defer></script>
-    <script src="./scans.js?v=0.00.091" defer></script>
-    <script src="./social.js?v=0.00.091" defer></script>
-    <script src="./stores.js?v=0.00.091" defer></script>
+    <script src="./app.js?v=0.00.092" defer></script>
+    <script src="./scans.js?v=0.00.092" defer></script>
+    <script src="./social.js?v=0.00.092" defer></script>
+    <script src="./stores.js?v=0.00.092" defer></script>
   </body>
 </html>

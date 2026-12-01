@@ -1,4 +1,4 @@
-// traq stores: Community → Stores. Online shops (a website) and shops to visit
+// traq stores: Home → Stores. Online shops (a website) and shops to visit
 // (a city, an address, a Google Maps link), each as a card. Shops to visit
 // can be sorted by distance (Near me) and filtered by city (Filter). Everyone
 // can star favourites, show only those, sort (favourites first, name, newest)
@@ -23,7 +23,7 @@ const stores = {
   place: null, // position in the editor: { lat, lng, source: "saved" | "link" | "osm", label }
   editMode: false, // admins: edit buttons on the cards, + Add shop
   position: null, // where you are: { lat, lng } (only after tapping Near me)
-  near: false, // Near me: shops to visit closest first
+  near: false, // Near me: shops to visit closest first (on by default once location is allowed)
   local: [], // the shops to visit shown before the city filter (for the Cities list)
   locating: false,
   favorites: new Set(), // ids of your favourite shops
@@ -47,10 +47,10 @@ const saveCityPicks = () => storageSet(STORE_CITIES_KEY, JSON.stringify([...stor
 let storeShow = storageGet(STORE_SHOW_KEY) === "favorites" ? "favorites" : "all";
 let storeSort = ["name", "newest"].includes(storageGet(STORE_SORT_KEY)) ? storageGet(STORE_SORT_KEY) : "favorites";
 
-// ---------- Community: Social / Stores switch ----------
+// ---------- Home: Search / Stores switch ----------
 
-document.querySelectorAll("[data-community]").forEach((button) => {
-  button.addEventListener("click", () => showView(button.dataset.community));
+document.querySelectorAll("[data-switch-view]").forEach((button) => {
+  button.addEventListener("click", () => showView(button.dataset.switchView));
 });
 
 // ---------- Loading ----------
@@ -198,26 +198,48 @@ function pickSort(sort) {
   renderStores();
 }
 
-// Near me: asks where you are, then shows the shops to visit closest first
-// (not kept: it would ask for your location every time)
+// Near me: asks where you are, then shows the shops to visit closest first.
+// Once you've allowed your location it's on by default (each time Stores
+// opens), unless you switched it off: that choice is kept.
+const STORE_NEAR_KEY = "storeNearV1"; // "on" | "off"
+
 async function toggleNearMe() {
   if (stores.near) {
     stores.near = false;
+    storageSet(STORE_NEAR_KEY, "off");
     renderStores();
     return;
   }
+  await turnOnNearMe();
+}
+
+async function turnOnNearMe({ quiet = false } = {}) {
   if (stores.locating) return;
   stores.locating = true;
   renderStores();
   try {
     stores.position = await locateMe();
     stores.near = true;
+    storageSet(STORE_NEAR_KEY, "on");
   } catch (error) {
-    showToast(error.message);
+    if (!quiet) showToast(error.message);
   } finally {
     stores.locating = false;
     renderStores();
   }
+}
+
+// Opening Stores: Near me on when location is allowed (without asking again)
+async function nearMeByDefault() {
+  if (stores.near || stores.locating || storageGet(STORE_NEAR_KEY) === "off") return;
+  let allowed = storageGet(STORE_NEAR_KEY) === "on";
+  try {
+    const status = await navigator.permissions?.query({ name: "geolocation" });
+    if (status) allowed = status.state === "granted";
+  } catch {
+    // no Permissions API: go by what was chosen before
+  }
+  if (allowed && currentView === "stores") turnOnNearMe({ quiet: true });
 }
 
 // ---------- Favourites ----------
