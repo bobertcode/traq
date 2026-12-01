@@ -1,0 +1,23 @@
+{
+  "about": "English booster packs: how many packs on average for one card of each rarity (1 in N packs). Community estimates from large pack openings (TCGplayer and others), so they are approximate. Sets with a different pack layout (special sets) are left out.",
+  "rarities": ["Double rare", "Ultra Rare", "Illustration rare", "Special illustration rare", "Hyper rare", "ACE SPEC Rare"],
+  "sets": {
+    "sv01": { "Double rare": 7, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 32, "Hyper rare": 54 },
+    "sv02": { "Double rare": 7, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 32, "Hyper rare": 52 },
+    "sv03": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 32, "Hyper rare": 55 },
+    "sv03.5": { "Double rare": 8, "Ultra Rare": 16, "Illustration rare": 12, "Special illustration rare": 32, "Hyper rare": 51 },
+    "sv04": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 47, "Hyper rare": 82 },
+    "sv05": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 86, "Hyper rare": 139, "ACE SPEC Rare": 20 },
+    "sv06": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 86, "Hyper rare": 145, "ACE SPEC Rare": 20 },
+    "sv07": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 87, "Hyper rare": 150, "ACE SPEC Rare": 20 },
+    "sv08": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 87, "Hyper rare": 188, "ACE SPEC Rare": 20 },
+    "sv09": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
+    "sv10": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
+    "me01": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 101, "Hyper rare": 200 },
+    "me02": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
+    "me03": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
+    "me04": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 80, "Hyper rare": 180 },
+    "me05": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
+    "me06": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 }
+  }
+}

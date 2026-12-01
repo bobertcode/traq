@@ -7135,6 +7135,38 @@ async function openCardDetails(card, { canAdd = false } = {}) {
   }
 }
 
+// ---------- Pull rates ----------
+// data/pull-rates.json: per English set, 1 in N packs for each rarity. One
+// card's odds: N × the cards in the set with that rarity (they share it),
+// which is also how many packs you'd open on average to pull it.
+let pullRatesRequest = null;
+const loadPullRates = () =>
+  (pullRatesRequest ||= fetch("./data/pull-rates.json")
+    .then((response) => (response.ok ? response.json() : null))
+    .catch(() => null));
+
+const rarityCounts = new Map(); // "<set id>|<rarity>" -> Promise(count)
+function rarityCount(setId, rarity) {
+  const key = `${setId}|${rarity}`;
+  if (!rarityCounts.has(key)) {
+    const request = fetchList(
+      `${CONFIG.apiBase}/en/cards?set.id=eq:${encodeURIComponent(setId)}&rarity=eq:${encodeURIComponent(rarity)}`,
+    ).then((list) => list.length);
+    request.catch(() => rarityCounts.delete(key)); // try again next time
+    rarityCounts.set(key, request);
+  }
+  return rarityCounts.get(key);
+}
+
+// { rarityPacks, cards, packs } or null (no numbers for this set / rarity)
+async function pullRateOf(fullCard, lang) {
+  if (lang !== "en" || !fullCard.rarity || !fullCard.set?.id) return null;
+  const rarityPacks = (await loadPullRates())?.sets?.[fullCard.set.id]?.[fullCard.rarity];
+  if (!rarityPacks) return null;
+  const cards = Math.max(1, await rarityCount(fullCard.set.id, fullCard.rarity));
+  return { rarityPacks, cards, packs: rarityPacks * cards };
+}
+
 function formatAttack(attack) {
   const cost = attack.cost?.length ? `[${attack.cost.join(", ")}]` : "";
 
@@ -7173,6 +7205,7 @@ function renderCardDetails(fullCard, indexCard) {
   }
 
   const official = fullCard.set?.cardCount?.official;
+  let rarityRow = null;
 
   const fields = [
     ["Language", LANGUAGE_NAMES[indexCard.lang] || indexCard.lang?.toUpperCase()],
@@ -7233,7 +7266,31 @@ function renderCardDetails(fullCard, indexCard) {
 
     row.append(strong, content);
     cardDetails.appendChild(row);
+    if (label === "Rarity") rarityRow = row;
   });
+
+  // Pull rate (when known), right under Rarity
+  pullRateOf(fullCard, indexCard.lang)
+    .then((rate) => {
+      if (!rate || detailCard !== indexCard || !rarityRow?.isConnected) return;
+      const row = document.createElement("div");
+      row.className = "detail-row";
+      const strong = Object.assign(document.createElement("strong"), { textContent: "Pull rate" });
+      const content = document.createElement("span");
+      content.style.whiteSpace = "pre-line";
+      const n = (value) => Math.round(value).toLocaleString();
+      content.textContent =
+        `≈ 1 in ${n(rate.packs)} packs for this card
+` +
+        (rate.cards > 1
+          ? `${fullCard.rarity}: 1 in ${n(rate.rarityPacks)} packs, shared by ${rate.cards} cards`
+          : `${fullCard.rarity}: 1 in ${n(rate.rarityPacks)} packs`) +
+        `
+Estimate from pack openings (English booster packs)`;
+      row.append(strong, content);
+      rarityRow.after(row);
+    })
+    .catch((error) => console.error("Pull rate:", error));
 }
 
 // ---------- Events ----------

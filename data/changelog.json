@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.099",
+    "date": "2026-12-01",
+    "changes": [
+      "Card details: pull rate for English Scarlet and Violet / Mega Evolution cards, e.g. 1 in 32 packs for the rarity, shared by 7 cards = about 1 in 224 packs for this card (community estimates)"
+    ]
+  },
+  {
     "version": "v0.00.098",
     "date": "2026-12-01",
     "changes": [
