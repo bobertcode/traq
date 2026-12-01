@@ -265,6 +265,95 @@ function storageSet(key, value) {
   } catch (error) {
     console.error("Could not save to localStorage:", error);
   }
+  if (SYNCED_SETTINGS.includes(key)) scheduleSettingsSave();
+}
+
+function storageRemove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // nothing saved, nothing to remove
+  }
+  if (SYNCED_SETTINGS.includes(key)) scheduleSettingsSave();
+}
+
+// ---------- Settings in the account ----------
+// Sort & filter of every list, views, Settings choices and so on are saved
+// on this device and in the account (supabase/schema.sql, user_settings), so
+// they come back after clearing the browser or on another device. Logging in
+// loads them (the account's win); every change is saved a moment later.
+
+const SYNCED_SETTINGS = [
+  "filtersV1", // Sort & filter: Home, the pocket search, every binder
+  "collectionSortV1",
+  "collectionGroupV1",
+  "peopleSortV1",
+  "binderModesV1", // Binder view / Collection view per binder
+  "layoutV2", // cards per row, card only
+  "handV1",
+  "linkBrowserV1",
+  "mapsAppV1",
+  "pxPerMmV1", // real card size
+  "scanSortV1",
+  "scanMagnifierV1",
+  "storeNearV1",
+  "storeCitiesV2",
+  "storeShowV1",
+  "storeSortV1",
+];
+
+let settingsSynced = false; // loaded from the account: changes are saved there from now on
+let settingsTimer = null;
+
+// { key: saved text, or null when not set }
+function localSettings() {
+  return Object.fromEntries(SYNCED_SETTINGS.map((key) => [key, storageGet(key)]));
+}
+
+function scheduleSettingsSave() {
+  if (!settingsSynced || !sb || !user) return;
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(saveSettings, 1500);
+}
+
+async function saveSettings() {
+  if (!sb || !user) return;
+  const { error } = await sb.from("user_settings").upsert({
+    user_id: user.id,
+    settings: localSettings(),
+    updated_at: new Date().toISOString(),
+  });
+  if (error && !notSetUp(error)) console.error("Could not save the settings:", error);
+}
+
+// After logging in. Returns true when the page starts again with the
+// account's settings (the lists and pages read them when traq starts).
+async function loadSettings() {
+  settingsSynced = false;
+  clearTimeout(settingsTimer);
+  const { data, error } = await sb.from("user_settings").select("settings").eq("user_id", user.id).maybeSingle();
+  if (error) {
+    // Not set up yet (or offline): settings stay on this device only
+    if (!notSetUp(error)) console.error("Could not load the settings:", error);
+    return false;
+  }
+
+  const saved = data?.settings || {};
+  const changed = Object.entries(saved).filter(
+    ([key, value]) => SYNCED_SETTINGS.includes(key) && (value === null || typeof value === "string") && storageGet(key) !== value,
+  );
+  changed.forEach(([key, value]) => (value === null ? storageRemove(key) : storageSet(key, value)));
+  settingsSynced = true;
+
+  // Settings the account doesn't have yet (first login, or new ones): save them
+  if (SYNCED_SETTINGS.some((key) => !(key in saved))) scheduleSettingsSave();
+
+  // Start again with them, once: only when they really were written here
+  if (changed.length && changed.every(([key, value]) => storageGet(key) === value)) {
+    location.reload();
+    return true;
+  }
+  return false;
 }
 
 function uuid() {
@@ -5974,7 +6063,7 @@ $("sizeSlider").addEventListener("input", () => {
 
 $("sizeReset").addEventListener("click", () => {
   try {
-    localStorage.removeItem(SIZE_KEY);
+    storageRemove(SIZE_KEY);
   } catch {
     // ignore
   }
@@ -7242,6 +7331,19 @@ if (!sb) {
   sb.auth.onAuthStateChange((event, session) => {
     setTimeout(async () => {
       authChecked = true;
+      // Logged in: the account's settings first (may start the page again)
+      if (session?.user && session.user.id !== user?.id && event !== "PASSWORD_RECOVERY") {
+        user = session.user;
+        let restarting = false;
+        try {
+          restarting = await loadSettings();
+        } catch (error) {
+          console.error("Could not load the settings:", error); // keep this device's
+        }
+        if (restarting) return;
+        user = null; // setUser below treats it as the new login it is
+      }
+      if (!session?.user) settingsSynced = false;
       await setUser(session?.user || null);
       renderAuthGate(); // also when nothing changed (no saved session)
 

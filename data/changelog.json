@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.094",
+    "date": "2026-12-01",
+    "changes": [
+      "Your settings are saved in your account: sort & filter of every list, views, cards per row, Settings choices and Stores filters come back after clearing the browser or on another device",
+      "App icon: the clouds in the cards have a dark outline"
+    ]
+  },
+  {
     "version": "v0.00.093",
     "date": "2026-12-01",
     "changes": [

@@ -416,3 +416,22 @@ create policy "Own store favourites" on public.store_favorites
   for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
+
+-- ---------- Settings: each account's own ----------
+-- Sort & filter of every list, views and Settings choices, so they come back
+-- after clearing the browser or on another device (the app also keeps them on
+-- the device). Only you can see and change your row.
+create table if not exists public.user_settings (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  settings jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_settings enable row level security;
+grant select, insert, update on public.user_settings to authenticated;
+
+drop policy if exists "Own settings" on public.user_settings;
+create policy "Own settings" on public.user_settings
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
