@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.095",
+    "date": "2026-12-01",
+    "changes": [
+      "Scans: Import brings scans back from an export (.zip), photos included, also on another device or after clearing the browser",
+      "Scans: the export now holds everything needed for that (all photos, the thumbnails and every measurement)"
+    ]
+  },
+  {
     "version": "v0.00.094",
     "date": "2026-12-01",
     "changes": [

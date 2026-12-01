@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.094" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.095" />
   </head>
 
   <body class="locked">
@@ -347,6 +347,9 @@
       <section id="gradesView" class="view" hidden>
         <div class="page-head">
           <h2 class="page-title-grow">Scans</h2>
+          <!-- Scans from an export (.zip) back in, photos included -->
+          <button id="scanImport" class="pill-button" type="button">Import</button>
+          <input id="scanImportInput" type="file" accept=".zip,application/zip" hidden />
         </div>
 
         <!-- Search by Pokémon: all scans of it, also of different cards -->
@@ -1098,9 +1101,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.094" defer></script>
-    <script src="./scans.js?v=0.00.094" defer></script>
-    <script src="./social.js?v=0.00.094" defer></script>
-    <script src="./stores.js?v=0.00.094" defer></script>
+    <script src="./app.js?v=0.00.095" defer></script>
+    <script src="./scans.js?v=0.00.095" defer></script>
+    <script src="./social.js?v=0.00.095" defer></script>
+    <script src="./stores.js?v=0.00.095" defer></script>
   </body>
 </html>

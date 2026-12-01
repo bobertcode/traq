@@ -126,8 +126,9 @@ function ensureScans() {
   return scansLoading;
 }
 
-async function saveScanReport(report) {
-  report.updatedAt = new Date().toISOString();
+// keepDate: an imported report keeps the date it was last changed
+async function saveScanReport(report, { keepDate = false } = {}) {
+  if (!keepDate || !report.updatedAt) report.updatedAt = new Date().toISOString();
   const before = savedPictures.get(report) || new Set();
   const now = new Set();
   const added = [];
@@ -2225,13 +2226,17 @@ async function exportScans() {
       for (const [sideName, side] of Object.entries(report.sides || {})) {
         if (!side) continue;
         const names = {};
-        for (const [field, label] of [["original", "original"], ["image", "card"]]) {
+        for (const [field, label] of [["original", "original"], ["image", "card"], ["thumb", "thumb"]]) {
           if (!(side[field] instanceof Blob)) continue;
-          names[field] = `photos/${report.id}-${sideName}-${label}.jpg`;
+          names[field] = `photos/${report.id}-${sideName}-${label}.${extensionOf(side[field])}`;
           files.push({ name: names[field], data: new Uint8Array(await side[field].arrayBuffer()) });
         }
+        // Everything else about the side, exactly as saved (Import rebuilds it from this)
+        const restore = { ...side };
+        PICTURE_FIELDS.forEach((field) => delete restore[field]);
         sides[sideName] = {
           files: names,
+          restore,
           w: side.w,
           h: side.h,
           lines: side.lines,
@@ -2252,10 +2257,13 @@ async function exportScans() {
         updatedAt: report.updatedAt ?? null,
         card: card ? { name: card.name, set: card.setName ?? card.set?.name ?? null, number: card.localId ?? card.number ?? null, lang: card.lang ?? null, id: card.id ?? null } : null,
         sides,
+        // The report exactly as saved, without its sides (Import rebuilds it from this)
+        restore: Object.fromEntries(Object.entries(report).filter(([key]) => key !== "sides")),
       });
     }
     const about = {
       app: "traq",
+      format: 2, // 2: with "restore" and the thumbnails, so Scans → Import can bring everything back
       version: document.querySelector('script[src*="scans.js"]')?.src.match(/v=([^&]+)/)?.[1] ?? null,
       exportedAt: new Date().toISOString(),
       userAgent: navigator.userAgent,
@@ -2267,7 +2275,7 @@ async function exportScans() {
     const day = new Date().toISOString().slice(0, 10);
     scanExportFile = new File([zip], `traq-scans-${day}.zip`, { type: "application/zip" });
     const mb = (zip.size / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 });
-    $("scanExportInfo").textContent = `${chosen.length} ${chosen.length === 1 ? "scan" : "scans"}, ${mb} MB. Tap Share, then e.g. Save to Files (iCloud Drive) to get it onto your computer.`;
+    $("scanExportInfo").textContent = `${chosen.length} ${chosen.length === 1 ? "scan" : "scans"}, ${mb} MB, photos included. Tap Share, then e.g. Save to Files (iCloud Drive). Scans → Import brings them back from this file, also on another device.`;
     $("scanExportShare").disabled = false;
   } catch (error) {
     console.error(error);
@@ -2295,6 +2303,159 @@ async function shareScanExport() {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   $("scanExportDialog").close();
 }
+
+// "jpg" for a JPEG photo, and so on (the photos keep their own format)
+function extensionOf(blob) {
+  const type = (blob.type || "").toLowerCase();
+  return { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic" }[type] || "jpg";
+}
+
+// ---------- Import: scans from an export back in ----------
+// Reads the .zip from Export (also one unpacked and packed again on a
+// computer: compressed, or inside a folder). Scans already here (same id) are
+// left as they are; photos come back exactly as they were exported.
+
+const IMAGE_TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic" };
+
+// name -> bytes of every file in a .zip
+async function readZip(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  let end = -1;
+  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65557); at -= 1) {
+    if (view.getUint32(at, true) === 0x06054b50) {
+      end = at;
+      break;
+    }
+  }
+  if (end < 0) throw new Error("This file isn't a .zip.");
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  const files = new Map();
+  for (let index = 0; index < count; index += 1) {
+    if (view.getUint32(at, true) !== 0x02014b50) throw new Error("The .zip is damaged.");
+    const method = view.getUint16(at + 10, true);
+    const size = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+    at += 46 + nameLength + extraLength + commentLength;
+    if (name.endsWith("/") || name.startsWith("__MACOSX/")) continue;
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const data = bytes.subarray(start, start + size);
+    if (method === 0) {
+      files.set(name, data);
+    } else if (method === 8) {
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      files.set(name, new Uint8Array(await new Response(stream).arrayBuffer()));
+    } else {
+      throw new Error("The .zip is packed in a way traq can't read.");
+    }
+  }
+  return files;
+}
+
+async function makeThumb(image) {
+  const picture = await blobToImage(image);
+  const canvas = drawScaled(picture, (picture.naturalWidth * SCAN_THUMB_HEIGHT) / picture.naturalHeight, SCAN_THUMB_HEIGHT);
+  return canvasToBlob(canvas, 0.8);
+}
+
+// One report from the export. fileAt(path) -> bytes. Exports from before
+// Import (no "restore") come back with what they have.
+async function reportFromExport(entry, fileAt) {
+  const card = entry.card;
+  const report = entry.restore
+    ? { ...entry.restore }
+    : {
+        id: entry.id,
+        createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt ?? undefined,
+        card: card ? { id: card.id, name: card.name, setName: card.set, localId: card.number, lang: card.lang } : null,
+      };
+  report.id ||= entry.id || uuid();
+  report.createdAt ||= new Date().toISOString();
+  report.sides = { front: null, back: null };
+
+  for (const [name, side] of Object.entries(entry.sides || {})) {
+    if (!side) continue;
+    const restored = side.restore
+      ? { ...side.restore }
+      : {
+          w: side.w, h: side.h, lines: side.lines, auto: side.auto, adjusted: side.adjusted,
+          stats: side.stats, prior: side.prior, cropped: side.cropped, fromCamera: side.fromCamera,
+        };
+    for (const [field, path] of Object.entries(side.files || {})) {
+      const data = fileAt(path);
+      if (!data || !PICTURE_FIELDS.includes(field)) continue;
+      restored[field] = new Blob([data], { type: IMAGE_TYPES[path.split(".").pop().toLowerCase()] || "image/jpeg" });
+    }
+    if (!restored.image) throw new Error(`The ${name} photo of a scan is missing in the file.`);
+    restored.thumb ||= await makeThumb(restored.image);
+    report.sides[name] = restored;
+  }
+  if (!report.sides.front) throw new Error("A scan without a front photo.");
+  return report;
+}
+
+async function importScans(file) {
+  await ensureScans();
+  showToast("Importing scans…");
+  const files = await readZip(file);
+  const jsonName = [...files.keys()].find((name) => /(^|\/)scans\.json$/.test(name));
+  if (!jsonName) throw new Error("This isn't a traq scans export (there's no scans.json in it).");
+  const folder = jsonName.slice(0, -"scans.json".length); // packed again inside a folder
+  const about = JSON.parse(new TextDecoder().decode(files.get(jsonName)));
+  if (about?.app !== "traq" || !Array.isArray(about.reports)) throw new Error("This isn't a traq scans export.");
+
+  const here = new Set(scans.map((report) => report.id));
+  let added = 0;
+  let already = 0;
+  let failed = 0;
+  for (const entry of about.reports) {
+    if (here.has(entry.id)) {
+      already += 1;
+      continue;
+    }
+    try {
+      const report = await reportFromExport(entry, (path) => files.get(folder + path));
+      await saveScanReport(report, { keepDate: true });
+      here.add(report.id);
+      added += 1;
+    } catch (error) {
+      console.error("Could not import a scan:", error);
+      failed += 1;
+    }
+  }
+
+  if (currentView === "grades") renderScans();
+  const plural = (count) => `${count} ${count === 1 ? "scan" : "scans"}`;
+  showToast(
+    [
+      added ? `Imported ${plural(added)}.` : "No new scans.",
+      already ? `${plural(already)} already here.` : "",
+      failed ? `${plural(failed)} couldn't be read.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+}
+
+$("scanImport").addEventListener("click", () => $("scanImportInput").click());
+$("scanImportInput").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = ""; // the same file can be chosen again
+  if (!file) return;
+  try {
+    await importScans(file);
+  } catch (error) {
+    console.error(error);
+    showToast(withReason("Couldn't import the scans.", error));
+  }
+});
 
 $("scanExport").addEventListener("click", exportScans);
 $("scanExportShare").addEventListener("click", shareScanExport);
