@@ -7136,21 +7136,24 @@ async function openCardDetails(card, { canAdd = false } = {}) {
 }
 
 // ---------- Pull rates ----------
-// data/pull-rates.json: per English set, 1 in N packs for each rarity. One
-// card's odds: N × the cards in the set with that rarity (they share it),
-// which is also how many packs you'd open on average to pull it.
+// data/pull-rates.json: per set ("en/sv01", "ja/SV6"), 1 in N packs for each
+// rarity, else the typical odds of its era (Japanese sets). One card's odds:
+// N × the cards in the set with that rarity (they share it), which is also how
+// many packs you'd open on average to pull it. "*": any card of the set
+// (e.g. Trainer Gallery).
 let pullRatesRequest = null;
 const loadPullRates = () =>
   (pullRatesRequest ||= fetch("./data/pull-rates.json")
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null));
 
-const rarityCounts = new Map(); // "<set id>|<rarity>" -> Promise(count)
-function rarityCount(setId, rarity) {
-  const key = `${setId}|${rarity}`;
+const rarityCounts = new Map(); // "<lang>|<set id>|<rarity>" -> Promise(count)
+function rarityCount(lang, setId, rarity) {
+  const key = `${lang}|${setId}|${rarity}`;
   if (!rarityCounts.has(key)) {
     const request = fetchList(
-      `${CONFIG.apiBase}/en/cards?set.id=eq:${encodeURIComponent(setId)}&rarity=eq:${encodeURIComponent(rarity)}`,
+      `${CONFIG.apiBase}/${lang}/cards?set.id=eq:${encodeURIComponent(setId)}` +
+        (rarity === "*" ? "" : `&rarity=eq:${encodeURIComponent(rarity)}`),
     ).then((list) => list.length);
     request.catch(() => rarityCounts.delete(key)); // try again next time
     rarityCounts.set(key, request);
@@ -7158,13 +7161,34 @@ function rarityCount(setId, rarity) {
   return rarityCounts.get(key);
 }
 
-// { rarityPacks, cards, packs } or null (no numbers for this set / rarity)
+// The odds for a set: { rates, basis, note } or null
+function setRates(data, lang, setId) {
+  const own = data?.sets?.[`${lang}/${setId}`];
+  if (own) return { rates: own, basis: own.basis || "measured" };
+  if (data?.excluded?.[lang]?.includes(setId)) return null;
+  const era = (data?.eras || []).find((item) => item.lang === lang && new RegExp(item.match).test(setId));
+  return era ? { rates: era.rates, basis: "era", note: era.note } : null;
+}
+
+// { rarityPacks, cards, packs, label, basis, note } or null (no numbers for this set / rarity)
 async function pullRateOf(fullCard, lang) {
-  if (lang !== "en" || !fullCard.rarity || !fullCard.set?.id) return null;
-  const rarityPacks = (await loadPullRates())?.sets?.[fullCard.set.id]?.[fullCard.rarity];
+  const setId = fullCard.set?.id;
+  if (!fullCard.rarity || fullCard.rarity === "None" || !setId) return null;
+  const found = setRates(await loadPullRates(), lang, setId);
+  if (!found) return null;
+  const all = found.rates["*"];
+  const rarityPacks = all || found.rates[fullCard.rarity];
   if (!rarityPacks) return null;
-  const cards = Math.max(1, await rarityCount(fullCard.set.id, fullCard.rarity));
-  return { rarityPacks, cards, packs: rarityPacks * cards };
+  const rarity = all ? "*" : fullCard.rarity;
+  const cards = Math.max(1, await rarityCount(lang, setId, rarity));
+  return {
+    rarityPacks,
+    cards,
+    packs: rarityPacks * cards,
+    label: all ? fullCard.set?.name || "This subset" : fullCard.rarity,
+    basis: found.basis,
+    note: found.note,
+  };
 }
 
 function formatAttack(attack) {
@@ -7283,10 +7307,13 @@ function renderCardDetails(fullCard, indexCard) {
         `≈ 1 in ${n(rate.packs)} packs for this card
 ` +
         (rate.cards > 1
-          ? `${fullCard.rarity}: 1 in ${n(rate.rarityPacks)} packs, shared by ${rate.cards} cards`
-          : `${fullCard.rarity}: 1 in ${n(rate.rarityPacks)} packs`) +
-        `
-Estimate from pack openings (English booster packs)`;
+          ? `${rate.label}: 1 in ${n(rate.rarityPacks)} packs, shared by ${rate.cards} cards`
+          : `${rate.label}: 1 in ${n(rate.rarityPacks)} packs`) +
+        (rate.basis === "era"
+          ? `
+Rough estimate: typical odds of a ${rate.note || "pack of this era"}, no data for this set yet`
+          : `
+Estimate from pack openings (${indexCard.lang === "ja" ? "Japanese" : "English"} packs)`);
       row.append(strong, content);
       rarityRow.after(row);
     })

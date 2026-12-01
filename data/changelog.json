@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.00.100",
+    "date": "2026-12-02",
+    "changes": [
+      "Pull rates: measured numbers for Journey Together, Destined Rivals, Twilight Masquerade and all Mega Evolution sets (Mega Hyper Rare too)",
+      "Pull rates: Sword and Shield sets (V, VMAX, VSTAR, full and alt arts, secret rares, Radiant, Trainer Gallery)",
+      "Pull rates: Japanese sets (AR, SR, SAR, UR, MUR, RR, ACE) from 30-pack box odds, plus 151, Terastal Festival and MEGA Dream ex",
+      "Pull rates: the card says when it is a rough era estimate instead of data for that set"
+    ]
+  },
+  {
     "version": "v0.00.099",
     "date": "2026-12-01",
     "changes": [

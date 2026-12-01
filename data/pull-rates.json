@@ -1,23 +1,330 @@
 {
-  "about": "English booster packs: how many packs on average for one card of each rarity (1 in N packs). Community estimates from large pack openings (TCGplayer and others), so they are approximate. Sets with a different pack layout (special sets) are left out.",
-  "rarities": ["Double rare", "Ultra Rare", "Illustration rare", "Special illustration rare", "Hyper rare", "ACE SPEC Rare"],
-  "sets": {
-    "sv01": { "Double rare": 7, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 32, "Hyper rare": 54 },
-    "sv02": { "Double rare": 7, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 32, "Hyper rare": 52 },
-    "sv03": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 32, "Hyper rare": 55 },
-    "sv03.5": { "Double rare": 8, "Ultra Rare": 16, "Illustration rare": 12, "Special illustration rare": 32, "Hyper rare": 51 },
-    "sv04": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 47, "Hyper rare": 82 },
-    "sv05": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 86, "Hyper rare": 139, "ACE SPEC Rare": 20 },
-    "sv06": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 86, "Hyper rare": 145, "ACE SPEC Rare": 20 },
-    "sv07": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 87, "Hyper rare": 150, "ACE SPEC Rare": 20 },
-    "sv08": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 87, "Hyper rare": 188, "ACE SPEC Rare": 20 },
-    "sv09": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
-    "sv10": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
-    "me01": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 101, "Hyper rare": 200 },
-    "me02": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
-    "me03": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
-    "me04": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 80, "Hyper rare": 180 },
-    "me05": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 },
-    "me06": { "Double rare": 6, "Ultra Rare": 15, "Illustration rare": 13, "Special illustration rare": 90, "Hyper rare": 180 }
+ "about": "How many packs on average for one card of each rarity (1 in N packs), by language/set (TCGdex ids and rarity names). Community estimates from pack and box openings (TCGplayer, collectors), so approximate. basis: measured = numbers for this set; era = typical odds of its era, no own data yet. Special sets with another pack layout are left out. Japanese: TCGdex calls AR Illustration rare, SR Ultra Rare, SAR Special illustration rare, gold UR / MUR Mega Hyper Rare.",
+ "sets": {
+  "en/sv01": {
+   "Double rare": 7,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 32,
+   "Hyper rare": 54,
+   "basis": "measured"
+  },
+  "en/sv02": {
+   "Double rare": 7,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 32,
+   "Hyper rare": 52,
+   "basis": "measured"
+  },
+  "en/sv03": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 32,
+   "Hyper rare": 55,
+   "basis": "measured"
+  },
+  "en/sv03.5": {
+   "Double rare": 8,
+   "Ultra Rare": 16,
+   "Illustration rare": 12,
+   "Special illustration rare": 32,
+   "Hyper rare": 51,
+   "basis": "measured"
+  },
+  "en/sv04": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 47,
+   "Hyper rare": 82,
+   "basis": "measured"
+  },
+  "en/sv05": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 86,
+   "Hyper rare": 139,
+   "ACE SPEC Rare": 20,
+   "basis": "measured"
+  },
+  "en/sv06": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 86,
+   "Hyper rare": 146,
+   "ACE SPEC Rare": 20,
+   "basis": "measured"
+  },
+  "en/sv07": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 90,
+   "Hyper rare": 150,
+   "ACE SPEC Rare": 20,
+   "basis": "era"
+  },
+  "en/sv08": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 87,
+   "Hyper rare": 188,
+   "ACE SPEC Rare": 20,
+   "basis": "measured"
+  },
+  "en/sv09": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 13,
+   "Special illustration rare": 86,
+   "Hyper rare": 137,
+   "basis": "measured"
+  },
+  "en/sv10": {
+   "Double rare": 6,
+   "Ultra Rare": 15,
+   "Illustration rare": 12,
+   "Special illustration rare": 94,
+   "Hyper rare": 149,
+   "basis": "measured"
+  },
+  "en/me01": {
+   "Double rare": 5,
+   "Illustration rare": 9,
+   "Ultra Rare": 12,
+   "Special illustration rare": 101,
+   "Mega Hyper Rare": 1100,
+   "basis": "measured"
+  },
+  "en/me02": {
+   "Double rare": 5,
+   "Illustration rare": 9,
+   "Ultra Rare": 12,
+   "Special illustration rare": 80,
+   "Mega Hyper Rare": 1260,
+   "basis": "measured"
+  },
+  "en/me03": {
+   "Double rare": 5,
+   "Illustration rare": 9,
+   "Ultra Rare": 12,
+   "Special illustration rare": 81,
+   "Mega Hyper Rare": 1786,
+   "basis": "measured"
+  },
+  "en/me04": {
+   "Double rare": 5,
+   "Illustration rare": 9,
+   "Ultra Rare": 12,
+   "Special illustration rare": 83,
+   "Mega Hyper Rare": 956,
+   "basis": "measured"
+  },
+  "en/me05": {
+   "Double rare": 5,
+   "Illustration rare": 9,
+   "Ultra Rare": 12,
+   "Special illustration rare": 80,
+   "Mega Hyper Rare": 1081,
+   "basis": "measured"
+  },
+  "en/me06": {
+   "Double rare": 5,
+   "Illustration rare": 9,
+   "Ultra Rare": 12,
+   "Special illustration rare": 80,
+   "Mega Hyper Rare": 1081,
+   "basis": "measured"
+  },
+  "en/swsh11": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Holo Rare VSTAR": 23,
+   "Ultra Rare": 26,
+   "Secret Rare": 49,
+   "Radiant Rare": 20,
+   "basis": "measured"
+  },
+  "en/swsh11tg": {
+   "*": 8,
+   "basis": "measured"
+  },
+  "en/swsh7": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "measured"
+  },
+  "en/swsh9": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Holo Rare VSTAR": 23,
+   "Ultra Rare": 25,
+   "Secret Rare": 49,
+   "Radiant Rare": 20,
+   "basis": "measured"
+  },
+  "en/swsh10": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Holo Rare VSTAR": 23,
+   "Ultra Rare": 26,
+   "Secret Rare": 49,
+   "Radiant Rare": 20,
+   "basis": "era"
+  },
+  "en/swsh12": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Holo Rare VSTAR": 23,
+   "Ultra Rare": 26,
+   "Secret Rare": 49,
+   "Radiant Rare": 20,
+   "basis": "era"
+  },
+  "en/swsh9tg": {
+   "*": 8,
+   "basis": "era"
+  },
+  "en/swsh10tg": {
+   "*": 8,
+   "basis": "era"
+  },
+  "en/swsh12tg": {
+   "*": 8,
+   "basis": "era"
+  },
+  "en/swsh1": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "en/swsh2": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "en/swsh3": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "en/swsh4": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "en/swsh5": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "en/swsh6": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "en/swsh8": {
+   "Holo Rare V": 9,
+   "Holo Rare VMAX": 23,
+   "Ultra Rare": 27,
+   "Secret Rare": 49,
+   "basis": "era"
+  },
+  "ja/SV2a": {
+   "Special illustration rare": 120,
+   "basis": "measured"
+  },
+  "ja/SV8a": {
+   "Special illustration rare": 10,
+   "basis": "measured"
+  },
+  "ja/M2a": {
+   "Special illustration rare": 33,
+   "basis": "measured"
   }
+ },
+ "eras": [
+  {
+   "lang": "ja",
+   "match": "^SV(\\d+[SVDPKM]?|\\d+a|\\d+)$",
+   "note": "standard Japanese 30-pack box",
+   "rates": {
+    "Double rare": 7.5,
+    "Illustration rare": 10,
+    "Ultra Rare": 40,
+    "Special illustration rare": 150,
+    "Mega Hyper Rare": 300,
+    "ACE SPEC Rare": 30
+   }
+  },
+  {
+   "lang": "ja",
+   "match": "^M\\d+[LS]?$",
+   "note": "Japanese MEGA 30-pack box",
+   "rates": {
+    "Double rare": 7.5,
+    "Illustration rare": 10,
+    "Ultra Rare": 17,
+    "Special illustration rare": 150,
+    "Mega Hyper Rare": 2000
+   }
+  },
+  {
+   "lang": "ja",
+   "match": "^S\\d+[A-Za-z]?$",
+   "note": "Japanese Sword & Shield 30-pack box",
+   "rates": {
+    "Triple Rare": 15,
+    "Ultra Rare": 40,
+    "Mega Hyper Rare": 300,
+    "Character Rare": 10,
+    "Character Super Rare": 600
+   }
+  }
+ ],
+ "excluded": {
+  "ja": [
+   "SV2a",
+   "SV4a",
+   "SV8a",
+   "SV11B",
+   "SV11W",
+   "M2a",
+   "M6a",
+   "S4a",
+   "S8a",
+   "S8b",
+   "S12a",
+   "S10b",
+   "S6a",
+   "S5a",
+   "S1a",
+   "S2a",
+   "S3a",
+   "S7D",
+   "S7R",
+   "S10a",
+   "S11a",
+   "S9a"
+  ]
+ }
 }
