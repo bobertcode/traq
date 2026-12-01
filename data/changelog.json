@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.096",
+    "date": "2026-12-01",
+    "changes": [
+      "Scans: right after taking a photo, Retake (next to Front / Back) opens the camera again; the new photo replaces it"
+    ]
+  },
+  {
     "version": "v0.00.095",
     "date": "2026-12-01",
     "changes": [

@@ -2054,6 +2054,10 @@ async function buildSide(blob, fromCamera = false) {
 }
 
 // From the Scan page (app.js): a new report, or a new picture for one
+// The photo just taken with the camera: its report shows "Retake" on it
+// until you leave the report ({ reportId, side })
+let freshPhoto = null;
+
 async function handleScanImage(blob, target, fromCamera = false) {
   await ensureScans();
   const side = await buildSide(blob, fromCamera);
@@ -2066,8 +2070,15 @@ async function handleScanImage(blob, target, fromCamera = false) {
     report = { id: uuid(), createdAt: new Date().toISOString(), card: null, sides: { front: side, back: null } };
   }
   await saveScanReport(report);
+  freshPhoto = fromCamera ? { reportId: report.id, side: target?.side || "front" } : null;
   openScanReport(report);
   if (!target) showToast("Saved in Scans.");
+}
+
+// Retake: straight back to the camera; the new photo replaces this one
+function retakePhoto(report, sideName) {
+  scan.target = { reportId: report.id, side: sideName };
+  showView("scan");
 }
 
 // ---------- Scans page: all reports, searchable ----------
@@ -2501,6 +2512,7 @@ function shownScans() {
 async function renderScans() {
   await ensureScans();
   if (currentView !== "grades") return;
+  freshPhoto = null; // back on the list: no more "Retake" on the last photo
 
   const query = scanSearch.value.trim();
   const shown = shownScans();
@@ -2620,6 +2632,7 @@ let reportEdit = null; // { reportId, before } while a report is being edited
 
 function openScanReport(report) {
   if (reportEdit && reportEdit.reportId !== report.id) cancelReportEdit();
+  if (freshPhoto?.reportId !== report.id) freshPhoto = null;
   openScanId = report.id;
   adjusting.front = adjusting.back = false;
   scrollPositions.scanReport = 0;
@@ -2867,6 +2880,18 @@ function createReportSide(report, sideName) {
   const title = Object.assign(document.createElement("h3"), { textContent: sideName === "front" ? "Front" : "Back" });
   head.appendChild(title);
   box.appendChild(head);
+
+  // Just taken with the camera: retake it in one tap
+  if (side && freshPhoto?.reportId === report.id && freshPhoto.side === sideName) {
+    const retake = document.createElement("button");
+    retake.type = "button";
+    retake.className = "pill-button primary-pill retake-button";
+    retake.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Retake</span>';
+    retake.setAttribute("aria-label", `Retake the ${sideName} photo`);
+    retake.addEventListener("click", () => retakePhoto(report, sideName));
+    head.appendChild(retake);
+  }
 
   if (!side) {
     const empty = Object.assign(document.createElement("p"), {
