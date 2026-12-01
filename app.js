@@ -6791,8 +6791,48 @@ function renderCurrentView() {
   if (currentView === "settings") renderSettings();
 }
 
+// ---------- Logo bar ----------
+// Every page has the logo and name at the top (index.html: #appBrand); Home
+// has its own, big before a search. Changing pages slides and scales the
+// logo and name from where they were to where they are on the new page.
+
+const BRAND_PARTS = [".brand-logo", ".brand-title"];
+
+// The logo and name shown right now: Home's own, or the bar
+const shownBrand = () => (currentView === "home" ? homeView.querySelector(".brand") : $("appBrand"));
+
+function brandRects() {
+  return BRAND_PARTS.map((selector) => {
+    const rect = shownBrand()?.querySelector(selector)?.getBoundingClientRect();
+    return rect?.width ? rect : null;
+  });
+}
+
+function slideBrand(before) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  BRAND_PARTS.forEach((selector, index) => {
+    const from = before[index];
+    const part = shownBrand()?.querySelector(selector);
+    const to = part?.getBoundingClientRect();
+    if (!from || !to?.width || !part.animate) return;
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    const scale = from.width / to.width;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(scale - 1) < 0.01) return;
+    part.classList.add("brand-moving");
+    part
+      .animate(
+        [{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: "none" }],
+        { duration: 380, easing: "cubic-bezier(0.3, 0.9, 0.3, 1)" },
+      )
+      .finished.catch(() => {})
+      .finally(() => part.classList.remove("brand-moving"));
+  });
+}
+
 function showView(name) {
   if (name === currentView) return;
+  const brandBefore = brandRects();
 
   if (selection.place) setSelecting(null); // selecting is per page
   if (currentView === "scan") stopCamera(); // the camera is only on while you're on Scan
@@ -6827,6 +6867,7 @@ function showView(name) {
   if (name === "scan") startScan(); // opening Scan is what switches the camera on
 
   window.scrollTo(0, scrollPositions[name] || 0);
+  slideBrand(brandBefore);
 }
 
 // ---------- Card details ----------

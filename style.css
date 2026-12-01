@@ -285,7 +285,7 @@ input:focus {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: calc(24px + env(safe-area-inset-top)) 0 16px;
+  padding: 14px 0 16px; /* below the logo bar (.app-brand) */
 }
 
 .page-head h2 {
@@ -1186,13 +1186,6 @@ dialog::backdrop {
 body[data-view="profile"] .profile-button,
 body[data-view="settings"] .profile-button {
   display: none;
-}
-
-/* Room for the picture next to "+ New binder" / "Edit" */
-#collectionView .page-head,
-#tomodachiView .page-head,
-#binderView .page-head {
-  padding-right: 48px;
 }
 
 /* ---------- Crop dialog ---------- */
@@ -3664,10 +3657,6 @@ input.scan-search {
   margin: 28px auto 8px;
 }
 
-#scanReportView .page-head {
-  padding-right: 48px; /* room for the profile picture */
-}
-
 .report-card {
   display: flex;
   align-items: center;
@@ -4560,24 +4549,12 @@ input.switch:disabled {
   font-size: 13px;
 }
 
-#friendView .page-head,
-#friendBinderView .page-head {
-  padding-right: 48px; /* room for the profile picture */
-}
-
 /* ---------- Social tab: you on top, friends as tiles ---------- */
 #socialSettingsView > *:not(.page-head),
 #addFriendView > *:not(.page-head) {
   max-width: 640px;
   margin-left: auto;
   margin-right: auto;
-}
-
-#socialSettingsView .page-head,
-#addFriendView .page-head,
-#socialView .page-head,
-#storesView .page-head {
-  padding-right: 48px; /* room for the profile picture */
 }
 
 .social-profile {
@@ -5717,4 +5694,38 @@ body.locked > .tab-bar {
 .home:not(.idle) .home-switch {
   margin-top: 14px;
   margin-bottom: 0;
+}
+
+/* ---------- Logo bar: logo + name at the top of every page ----------
+   Same place and size as Home's small logo after a search, centred and lined
+   up with the profile picture. Home shows its own (big before a search), and
+   app.js slides the logo between the two when you change pages. */
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-top: calc(30px + env(safe-area-inset-top));
+}
+
+body[data-view="home"] .app-brand {
+  display: none;
+}
+
+.app-brand .brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+.app-brand .brand-title {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+/* While the logo slides from one page's spot to the other's */
+.brand-moving {
+  transform-origin: 0 0;
+  will-change: transform;
 }

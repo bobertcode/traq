@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.093",
+    "date": "2026-12-01",
+    "changes": [
+      "New app icon: your card and a friend's at the end of a trail (on the home screen, re-add traq to see it there)",
+      "The traq logo and name are now at the top of every page; changing pages slides them up from Home's big logo"
+    ]
+  },
+  {
     "version": "v0.00.092",
     "date": "2026-12-01",
     "changes": [
