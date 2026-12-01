@@ -533,7 +533,28 @@ function normalizePages(binder) {
   });
 }
 
-const ownedCount = (binder) => cardList(binder).filter((card) => card.owned).length;
+const ownedCount = (binder) => tally(binder).owned;
+
+// Progress: { owned, total }. Usually the cards in it; a Pokédex binder counts
+// its pockets instead (every Pokémon it is for, e.g. 0 / 151), and a pocket
+// only counts as done once the card in it is collected.
+const isDexBinder = (binder) => isSlotBinder(binder) && binder.pages?.some((page) => page.wants?.some(Boolean));
+function tally(binder) {
+  if (!isDexBinder(binder)) {
+    const cards = cardList(binder);
+    return { owned: cards.filter((card) => card.owned).length, total: cards.length };
+  }
+  let owned = 0;
+  let total = 0;
+  binder.pages.forEach((page) =>
+    page.slots.forEach((entry, index) => {
+      if (!page.wants?.[index] && !entry) return; // a free pocket with nothing in it
+      total += 1;
+      if (entry && binder.cards[entry]?.owned) owned += 1;
+    }),
+  );
+  return { owned, total };
+}
 
 function loadLocalBinders() {
   try {
@@ -3330,9 +3351,9 @@ const countLabel = (count) =>
 
 // e.g. "3 / 10 collected", or "No cards yet"
 function collectedLabel(binder) {
-  const total = cardList(binder).length;
+  const { owned, total } = tally(binder);
   return total
-    ? `${isBinderComplete(binder) ? "★ " : ""}${ownedCount(binder).toLocaleString()} / ${total.toLocaleString()} collected`
+    ? `${isBinderComplete(binder) ? "★ " : ""}${owned.toLocaleString()} / ${total.toLocaleString()} collected`
     : "No cards yet";
 }
 
@@ -3340,8 +3361,8 @@ function collectedLabel(binder) {
 
 const COLLECTION_SORT_KEY = "collectionSortV1";
 const progress = (binder) => {
-  const total = cardList(binder).length;
-  return total ? ownedCount(binder) / total : -1;
+  const { owned, total } = tally(binder);
+  return total ? owned / total : -1;
 };
 
 const COLLECTION_SORTS = {
@@ -4675,8 +4696,8 @@ function binderSetStats(binder) {
 }
 
 const isBinderComplete = (binder) => {
-  const cards = cardList(binder);
-  return cards.length > 0 && cards.every((card) => card.owned);
+  const { owned, total } = tally(binder);
+  return total > 0 && owned === total;
 };
 
 // "Sets" panel: shown when the binder has cards from 2 or more sets.

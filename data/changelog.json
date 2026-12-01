@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.098",
+    "date": "2026-12-01",
+    "changes": [
+      "Pokédex binders: progress counts every Pokémon pocket (e.g. 0 / 151) and a pocket only counts once its card is collected"
+    ]
+  },
+  {
     "version": "v0.00.097",
     "date": "2026-12-01",
     "changes": [
