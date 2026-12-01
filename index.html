@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.096" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.097" />
   </head>
 
   <body class="locked">
@@ -193,6 +193,18 @@
               <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />
             </svg>
           </button>
+          <button id="collectionSelect" class="pill-button" type="button">Select</button>
+        </div>
+
+        <!-- Archived collections are hidden from the list: this shows them instead -->
+        <button id="collectionArchived" class="toggle-pill archived-toggle" type="button" aria-pressed="false" hidden>Archived</button>
+
+        <!-- Selecting collections to archive or delete them together -->
+        <div id="collectionSelectBar" class="scan-select-bar collection-select-bar" hidden>
+          <button id="collectionSelectAll" class="pill-button" type="button">Select all</button>
+          <button id="collectionArchiveSelected" class="pill-button" type="button" disabled>Archive</button>
+          <button id="collectionDeleteSelected" class="pill-button danger-pill" type="button" disabled>Delete</button>
+          <button id="collectionSelectDone" class="pill-button" type="button">Cancel</button>
         </div>
 
         <div id="binderGrid" class="binder-grid"></div>
@@ -1101,9 +1113,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.096" defer></script>
-    <script src="./scans.js?v=0.00.096" defer></script>
-    <script src="./social.js?v=0.00.096" defer></script>
-    <script src="./stores.js?v=0.00.096" defer></script>
+    <script src="./app.js?v=0.00.097" defer></script>
+    <script src="./scans.js?v=0.00.097" defer></script>
+    <script src="./social.js?v=0.00.097" defer></script>
+    <script src="./stores.js?v=0.00.097" defer></script>
   </body>
 </html>

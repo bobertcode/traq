@@ -825,6 +825,7 @@ dialog::backdrop {
 }
 
 .binder-tile {
+  position: relative; /* for the tick while selecting */
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -5752,4 +5753,38 @@ body[data-view="home"] .app-brand {
 .brand-moving {
   transform-origin: 0 0;
   will-change: transform;
+}
+
+/* ---------- Collection: selecting, Archived ---------- */
+
+.collection-select-bar {
+  margin: 0 0 12px;
+}
+
+.archived-toggle {
+  margin: 0 0 12px;
+}
+
+/* While selecting: a round tick in the corner of each tile */
+.binder-grid.selecting .binder-tile::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  border: 2px solid #6b7280;
+  border-radius: 50%;
+  background: #111827;
+}
+
+.binder-grid.selecting .binder-tile.selected {
+  border-color: #ef5350;
+  box-shadow: 0 0 0 1px #ef5350;
+}
+
+.binder-grid.selecting .binder-tile.selected::after {
+  border-color: #ef5350;
+  background: #ef5350 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m7 12.5 3.2 3.2L17 9' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
 }

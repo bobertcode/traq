@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.097",
+    "date": "2026-12-01",
+    "changes": [
+      "Collection: Select several collections, binders or Tomobako to delete or archive them together",
+      "Collection: Archive hides them without deleting (also from Add to); Archived shows them again, Unarchive brings them back"
+    ]
+  },
+  {
     "version": "v0.00.096",
     "date": "2026-12-01",
     "changes": [

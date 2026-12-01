@@ -289,6 +289,7 @@ const SYNCED_SETTINGS = [
   "collectionGroupV1",
   "peopleSortV1",
   "binderModesV1", // Binder view / Collection view per binder
+  "archivedBindersV1", // collections hidden from the list (Archive)
   "layoutV2", // cards per row, card only
   "handV1",
   "linkBrowserV1",
@@ -782,8 +783,13 @@ async function updatePerson(person, { name, photo }) {
 }
 
 async function deleteBinder(binder) {
+  await deleteBinders([binder]);
+}
+
+// Several at once (one database request)
+async function deleteBinders(list) {
   // A Tomodachi collection goes with its people
-  const gone = [binder, ...(isTomodachi(binder) ? peopleOf(binder) : [])];
+  const gone = list.flatMap((binder) => [binder, ...(isTomodachi(binder) ? peopleOf(binder) : [])]);
 
   // binder_cards rows go with it (on delete cascade)
   if (cloud()) {
@@ -792,7 +798,27 @@ async function deleteBinder(binder) {
 
   binders = binders.filter((item) => !gone.includes(item));
   saveLocal();
+  // Gone for good: not archived any more either
+  if (gone.some((item) => archivedIds.has(item.id))) {
+    gone.forEach((item) => archivedIds.delete(item.id));
+    saveArchived();
+  }
 }
+
+// ---------- Archive ----------
+// Archived collections, binders and Tomobako are hidden from Collection (and
+// from "Add to"), not deleted: Collection → Archived shows them again. The
+// list is saved with the other settings (also in the account).
+const ARCHIVED_KEY = "archivedBindersV1";
+const archivedIds = (() => {
+  try {
+    return new Set(JSON.parse(storageGet(ARCHIVED_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+})();
+const saveArchived = () => storageSet(ARCHIVED_KEY, JSON.stringify([...archivedIds]));
+const isArchived = (binder) => archivedIds.has(binder.id);
 
 // ---------- Binder pockets ----------
 // binder.pages = [{ id, slots: [entry id or null, ...] }] in page order.
@@ -3376,12 +3402,23 @@ $("collectionSort").addEventListener("click", () => {
   ]);
 });
 
+// Collection: the shown list (archived ones or the others), selecting
+let showArchived = false;
+let binderSelection = null; // Set of binder ids while selecting, else null
+
 function renderCollection() {
   binderGrid.replaceChildren();
   $("collectionSort").classList.toggle("active", collectionSort !== "oldest");
 
+  const archivedCount = topLevelBinders().filter(isArchived).length;
+  if (!archivedCount) showArchived = false;
+  const archivedButton = $("collectionArchived");
+  archivedButton.hidden = !archivedCount;
+  archivedButton.setAttribute("aria-pressed", String(showArchived));
+  archivedButton.textContent = showArchived ? `‹ Back to collections` : `Archived · ${archivedCount.toLocaleString()}`;
+
   // Grouped by type first (when on), then the sort; ties keep the order they were made in
-  const sorted = topLevelBinders().sort(
+  const sorted = topLevelBinders().filter((binder) => isArchived(binder) === showArchived).sort(
     (a, b) =>
       (collectionGroup ? kindNameCompare(a, b) * (collectionGroup === "desc" ? -1 : 1) : 0) ||
       COLLECTION_SORTS[collectionSort].compare(a, b) ||
@@ -3389,8 +3426,23 @@ function renderCollection() {
   );
   showGrouping($("collectionGroup"), "By type", collectionGroup);
   $("collectionInfo").textContent = sorted.length
-    ? `${sorted.length.toLocaleString()} ${sorted.length === 1 ? "collection" : "collections"}`
+    ? `${sorted.length.toLocaleString()} ${showArchived ? "archived" : sorted.length === 1 ? "collection" : "collections"}`
     : "";
+
+  // Selecting: the bar instead of the Select button
+  if (binderSelection) binderSelection.forEach((id) => sorted.some((binder) => binder.id === id) || binderSelection.delete(id));
+  const selecting = Boolean(binderSelection);
+  $("collectionSelect").hidden = selecting || !sorted.length;
+  $("collectionSelectBar").hidden = !selecting;
+  $("binderGrid").classList.toggle("selecting", selecting);
+  if (selecting) {
+    const count = binderSelection.size;
+    $("collectionSelectAll").textContent = sorted.length && count === sorted.length ? "Select none" : "Select all";
+    $("collectionArchiveSelected").textContent = `${showArchived ? "Unarchive" : "Archive"}${count ? ` ${count}` : ""}`;
+    $("collectionDeleteSelected").textContent = `Delete${count ? ` ${count}` : ""}`;
+    $("collectionArchiveSelected").disabled = !count;
+    $("collectionDeleteSelected").disabled = !count;
+  }
 
   // Grouped by type: a divider before each type, like the set dividers
   const byType = Boolean(collectionGroup);
@@ -3428,14 +3480,79 @@ function renderCollection() {
 
     tile.classList.toggle("complete", isBinderComplete(binder)); // gold outline when all collected
     tile.append(createCover(binder), name, kind, count);
-    tile.addEventListener("click", () => openBinder(binder));
+    if (selecting) {
+      const selected = binderSelection.has(binder.id);
+      tile.classList.toggle("selected", selected);
+      tile.setAttribute("aria-pressed", String(selected));
+    }
+    tile.addEventListener("click", () => {
+      if (!binderSelection) {
+        openBinder(binder);
+        return;
+      }
+      if (binderSelection.has(binder.id)) binderSelection.delete(binder.id);
+      else binderSelection.add(binder.id);
+      renderCollection();
+    });
     binderGrid.appendChild(tile);
   });
 
   collectionMessage.textContent = sorted.length
     ? ""
-    : "Nothing here yet. Make a collection (a list), a binder (pages with pockets) or a Tomobako (cards for your friends).";
+    : showArchived
+      ? "Nothing archived."
+      : archivedCount
+        ? "Everything is archived. Tap Archived to see it."
+        : "Nothing here yet. Make a collection (a list), a binder (pages with pockets) or a Tomobako (cards for your friends).";
 }
+
+// The collections shown right now (for Select all)
+const shownCollections = () => topLevelBinders().filter((binder) => isArchived(binder) === showArchived);
+
+function setBinderSelecting(on) {
+  binderSelection = on ? new Set() : null;
+  renderCollection();
+}
+
+$("collectionSelect").addEventListener("click", () => setBinderSelecting(true));
+$("collectionSelectDone").addEventListener("click", () => setBinderSelecting(false));
+$("collectionSelectAll").addEventListener("click", () => {
+  if (!binderSelection) return;
+  const shown = shownCollections();
+  const all = shown.length && shown.every((binder) => binderSelection.has(binder.id));
+  binderSelection = new Set(all ? [] : shown.map((binder) => binder.id));
+  renderCollection();
+});
+$("collectionArchived").addEventListener("click", () => {
+  showArchived = !showArchived;
+  binderSelection = null;
+  renderCollection();
+});
+
+$("collectionArchiveSelected").addEventListener("click", () => {
+  if (!binderSelection?.size) return;
+  const count = binderSelection.size;
+  binderSelection.forEach((id) => (showArchived ? archivedIds.delete(id) : archivedIds.add(id)));
+  saveArchived();
+  const label = `${count} ${count === 1 ? "collection" : "collections"}`;
+  showToast(showArchived ? `${label} back in Collection.` : `${label} archived. Collection → Archived shows them.`);
+  binderSelection = null;
+  renderCollection();
+});
+
+$("collectionDeleteSelected").addEventListener("click", async () => {
+  if (!binderSelection?.size) return;
+  const chosen = binders.filter((binder) => binderSelection.has(binder.id));
+  const count = chosen.length;
+  const cards = chosen.reduce((sum, binder) => sum + cardList(binder).length, 0);
+  const what = count === 1 ? `"${chosen[0].name}"` : `these ${count} collections`;
+  if (!confirm(`Delete ${what} and the ${cards.toLocaleString()} ${cards === 1 ? "card" : "cards"} in ${count === 1 ? "it" : "them"}? This can't be undone. (Archive hides them instead.)`)) return;
+  const ok = await attempt(() => deleteBinders(chosen), "Could not delete. Try again.");
+  if (!ok) return;
+  showToast(`Deleted ${count === 1 ? chosen[0].name : `${count} collections`}.`);
+  binderSelection = null;
+  renderCollection();
+});
 
 const peopleLabel = (count) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
 
@@ -5005,7 +5122,7 @@ async function addSelectionTo(binder) {
 // Search adds cards to collections only. Binders are filled from their own
 // page (tap an empty pocket), so they aren't offered here. Tomodachi
 // collections show their people underneath their name.
-const pickerTargets = () => binders.filter((binder) => !isSlotBinder(binder) && !isTomodachi(binder));
+const pickerTargets = () => binders.filter((binder) => !isSlotBinder(binder) && !isTomodachi(binder) && !isArchived(binder));
 
 // Before each Tomodachi collection's people: its name as a small heading
 function pickerHeading(binder, index, targets) {
@@ -6924,6 +7041,7 @@ function showView(name) {
   const brandBefore = brandRects();
 
   if (selection.place) setSelecting(null); // selecting is per page
+  binderSelection = null; // so is selecting collections
   if (currentView === "scan") stopCamera(); // the camera is only on while you're on Scan
 
   scrollPositions[currentView] = window.scrollY;
