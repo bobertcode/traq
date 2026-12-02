@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.107",
+    "date": "2026-12-02",
+    "changes": [
+      "Stores map: the distance slider sits under the map"
+    ]
+  },
+  {
     "version": "v0.00.106",
     "date": "2026-12-02",
     "changes": [

@@ -5508,6 +5508,11 @@ input.switch:disabled {
   font-size: 14px;
 }
 
+/* In the map window: right under the map */
+.map-radius-below {
+  margin: 12px 0 0;
+}
+
 .map-radius input.size-slider {
   flex: 1;
   min-width: 0;

@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.106" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.107" />
   </head>
 
   <body class="locked">
@@ -1025,12 +1025,12 @@
     <dialog id="storeMapDialog" class="map-dialog">
       <h2 class="dialog-title">Near me</h2>
       <p id="storeMapInfo" class="muted social-note"></p>
-      <label class="map-radius">
+      <div id="storeMap" class="store-map"></div>
+      <label class="map-radius map-radius-below">
         <span>Distance</span>
         <input id="storeMapRadius" class="size-slider" type="range" min="1" max="40" step="1" value="10" aria-label="Distance" />
         <span id="storeMapRadiusValue" class="map-radius-value">10 km</span>
       </label>
-      <div id="storeMap" class="store-map"></div>
       <div class="detail-actions">
         <button id="storeMapClose" class="primary-button" type="button">Close</button>
       </div>
@@ -1152,9 +1152,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.106" defer></script>
-    <script src="./scans.js?v=0.00.106" defer></script>
-    <script src="./social.js?v=0.00.106" defer></script>
-    <script src="./stores.js?v=0.00.106" defer></script>
+    <script src="./app.js?v=0.00.107" defer></script>
+    <script src="./scans.js?v=0.00.107" defer></script>
+    <script src="./social.js?v=0.00.107" defer></script>
+    <script src="./stores.js?v=0.00.107" defer></script>
   </body>
 </html>
