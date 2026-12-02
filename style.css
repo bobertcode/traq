@@ -642,6 +642,11 @@ dialog::backdrop {
   animation: backdrop-out 200ms ease-in forwards;
 }
 
+/* Pulled down far enough: the sheet slides on down (app.js), the dark fades */
+#cardDialog.pull-closing::backdrop {
+  animation: backdrop-out 220ms ease-in forwards;
+}
+
 @keyframes sheet-in {
   from {
     transform: var(--sheet-from);
@@ -5492,6 +5497,11 @@ input.switch:disabled {
   min-height: 0;
   border-radius: 10px;
   background: #111827;
+}
+
+/* OpenStreetMap's light map, turned dark to match traq (pins stay as they are) */
+.store-map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
 }
 
 .store-pin span {

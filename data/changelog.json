@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.103",
+    "date": "2026-12-02",
+    "changes": [
+      "Card details: smoother pull down to close (the sheet follows your finger, then slides away or springs back)",
+      "Stores map: OpenStreetMap background (no more API key message)"
+    ]
+  },
+  {
     "version": "v0.00.102",
     "date": "2026-12-02",
     "changes": [

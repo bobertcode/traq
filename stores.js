@@ -678,7 +678,7 @@ $("cityDone").addEventListener("click", () => cityDialog.close());
 $("storeNear").addEventListener("click", toggleNearMe);
 
 // ---------- Map: shops to visit near you ----------
-// A map (Leaflet + OpenStreetMap/CARTO tiles, loaded the first time it opens)
+// A map (Leaflet + OpenStreetMap tiles, loaded the first time it opens)
 // with where you are, a 10 km circle and a pin for each shop inside it.
 
 const STORE_MAP_RADIUS_KM = 10;
@@ -756,10 +756,10 @@ async function openStoreMap() {
 
   if (!storeMap) {
     const map = L.map($("storeMap"), { zoomControl: true, attributionControl: true });
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      subdomains: "abcd",
+    // OpenStreetMap's own map (free, no key); style.css turns it dark
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
     storeMap = { map, layer: L.layerGroup().addTo(map) };
   }

@@ -7399,50 +7399,89 @@ function closeCardDialog() {
 $("closeDialog").addEventListener("click", closeCardDialog);
 
 // Pulling the card details down from the top closes them, like Close: a
-// finger that keeps pulling down while they're scrolled to the top (the sheet
-// follows it), or a mouse wheel / trackpad scrolling up after a pause there.
+// finger that pulls down while they're scrolled to the top drags the sheet
+// along (the page doesn't scroll or bounce meanwhile); let go far enough down
+// and it slides away, otherwise it springs back. A mouse wheel / trackpad
+// scrolling up after a pause at the top closes them too.
 {
-  const PULL_TO_CLOSE = 100; // px pulled down from the top
-  const atTop = () => cardDialog.scrollTop <= 1;
-  let pullFrom = null; // finger position when it started pulling at the top
+  const PULL_TO_CLOSE = 110; // px dragged down
+  const atTop = () => cardDialog.scrollTop <= 0;
+  let startY = 0;
+  let pullFrom = null; // finger position where the drag began (at the top)
   let pulled = 0;
+  let frame = 0;
 
-  const resetPull = () => {
-    pullFrom = null;
-    pulled = 0;
-    cardDialog.style.transform = "";
-    cardDialog.style.opacity = "";
-    cardDialog.style.transition = "";
+  const setStyles = (styles) => Object.assign(cardDialog.style, styles);
+  const clearStyles = () => setStyles({ transform: "", opacity: "", transition: "" });
+  const draw = () => {
+    frame = 0;
+    // 1:1 up to the threshold, then a little resistance
+    const shown = pulled <= PULL_TO_CLOSE ? pulled : PULL_TO_CLOSE + (pulled - PULL_TO_CLOSE) * 0.4;
+    setStyles({ transition: "none", transform: `translateY(${shown}px)`, opacity: String(1 - Math.min(shown / 600, 0.35)) });
   };
 
-  cardDialog.addEventListener("touchstart", resetPull, { passive: true });
+  cardDialog.addEventListener(
+    "touchstart",
+    (event) => {
+      if (cardDialog.classList.contains("closing")) return;
+      startY = event.touches[0].clientY;
+      pullFrom = null;
+      pulled = 0;
+    },
+    { passive: true },
+  );
+  // Not passive: while dragging the sheet, the page itself must not scroll
   cardDialog.addEventListener(
     "touchmove",
     (event) => {
       if (event.touches.length !== 1 || cardDialog.classList.contains("closing")) return;
       const y = event.touches[0].clientY;
       if (pullFrom === null) {
-        if (atTop()) pullFrom = y;
-        return;
+        if (!atTop() || y <= startY) return; // scrolling the card text
+        pullFrom = y;
       }
       pulled = Math.max(0, y - pullFrom);
-      if (!pulled && !atTop()) {
-        resetPull(); // scrolled down into the card instead
-        return;
-      }
-      cardDialog.style.transition = "none";
-      cardDialog.style.transform = `translateY(${pulled * 0.6}px)`;
-      cardDialog.style.opacity = String(pulled >= PULL_TO_CLOSE ? 0.7 : 1);
+      if (event.cancelable) event.preventDefault();
+      if (!frame) frame = requestAnimationFrame(draw);
     },
-    { passive: true },
+    { passive: false },
   );
+
+  const springBack = () => {
+    setStyles({ transition: "transform 0.28s cubic-bezier(0.2, 1.1, 0.4, 1), opacity 0.28s", transform: "", opacity: "" });
+    setTimeout(() => {
+      if (!pullFrom) cardDialog.style.transition = "";
+    }, 300);
+  };
+
   const endPull = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (pullFrom === null) return;
     const close = pulled >= PULL_TO_CLOSE;
-    resetPull();
-    if (close) closeCardDialog();
+    pullFrom = null;
+    pulled = 0;
+    if (!close) {
+      springBack();
+      return;
+    }
+    // Slide on down from where the finger left it, then close
+    cardDialog.classList.add("pull-closing");
+    setStyles({ transition: "transform 0.22s ease-in, opacity 0.22s ease-in", transform: "translateY(100vh)", opacity: "0" });
+    let done = false;
+    const finish = (event) => {
+      if (done || (event && event.target !== cardDialog)) return;
+      done = true;
+      cardDialog.removeEventListener("transitionend", finish);
+      cardDialog.close();
+      cardDialog.classList.remove("pull-closing");
+      clearStyles();
+    };
+    cardDialog.addEventListener("transitionend", finish);
+    setTimeout(finish, 280);
   };
   cardDialog.addEventListener("touchend", endPull);
-  cardDialog.addEventListener("touchcancel", resetPull);
+  cardDialog.addEventListener("touchcancel", endPull);
 
   // Wheel: only a new scroll that starts at the top counts, so scrolling
   // back up through the card text doesn't close it on arrival
@@ -7470,7 +7509,11 @@ $("closeDialog").addEventListener("click", closeCardDialog);
     },
     { passive: true },
   );
-  cardDialog.addEventListener("close", resetPull);
+  cardDialog.addEventListener("close", () => {
+    pullFrom = null;
+    pulled = 0;
+    if (!cardDialog.classList.contains("pull-closing")) clearStyles();
+  });
 }
 // Esc / the phone's back gesture: the same slide down
 cardDialog.addEventListener("cancel", (event) => {
