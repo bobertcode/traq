@@ -975,7 +975,10 @@ function readMapsLink(link) {
     if (cityAt === -1 && parts.length >= 3) cityAt = parts.length - 1;
     if (cityAt > 0) {
       const postcode = parts[cityAt].match(/\d{4,5}/)?.[0] || "";
-      info.city = parts[cityAt].replace(/\d{4,5}/, "").trim();
+      info.city = parts[cityAt]
+        .replace(/\d{4,5}/, "")
+        .trim()
+        .replace(/^(Bezirk|Stadtbezirk|Ortsteil|Stadtteil)\s+/i, ""); // Google: "10318 Bezirk Lichtenberg"
       info.postcode = postcode;
       info.street = cityAt >= 2 ? parts[cityAt - 1] : "";
       info.name = parts.slice(0, Math.max(1, cityAt - 1)).join(", ");
@@ -1078,6 +1081,7 @@ function websiteInName(name) {
 
 // { lat, lng, source: "link" | "osm", street, city, name?, website? } or null
 async function findStorePosition({ name, address, postcode, city, position }) {
+  city = districtless(city);
   if (position) {
     let found = {};
     try {
@@ -1134,9 +1138,9 @@ async function findStorePosition({ name, address, postcode, city, position }) {
   // Last try: Photon (also OpenStreetMap, free, no key), which forgives
   // typos and odd spellings; only a hit in the right city counts
   for (const q of [[tidy.street || address, zip, city], [name, city]].map((parts) => parts.filter(Boolean).join(", "))) {
-    if (!q || !city) continue;
+    if (!q || !(city || zip)) continue;
     try {
-      const hit = await photon(q, city);
+      const hit = await photon(q, city, zip);
       if (hit) return hit;
     } catch (error) {
       console.error(error);
@@ -1144,6 +1148,9 @@ async function findStorePosition({ name, address, postcode, city, position }) {
   }
   return null;
 }
+
+// "Bezirk Lichtenberg" → "Lichtenberg" (how Google names Berlin's districts)
+const districtless = (city = "") => city.trim().replace(/^(Bezirk|Stadtbezirk|Ortsteil|Stadtteil)\s+/i, "");
 
 // "Hauptstr. 12a-14, 2. OG, 10115 Berlin" → { street: "Hauptstraße 12", postcode: "10115" }
 function tidyAddress(text = "") {
@@ -1159,14 +1166,16 @@ function tidyAddress(text = "") {
   return { street: /\d/.test(street) ? street : "", postcode };
 }
 
-// Photon geocoder (photon.komoot.io): { lat, lng, source: "osm", street, city } or null
-async function photon(q, city) {
+// Photon geocoder (photon.komoot.io): { lat, lng, source: "osm", street, city } or null.
+// Only a hit in the city (or with the postcode) counts.
+async function photon(q, city, postcode = "") {
   const response = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: "3" })}`);
   if (!response.ok) throw new Error(`Photon answered ${response.status}`);
   const data = await response.json();
   const want = foldText(city);
   const hit = (data?.features || []).find((feature) => {
     const p = feature.properties || {};
+    if (postcode && p.postcode === postcode) return true;
     return [p.city, p.town, p.village, p.locality, p.district, p.county, p.state]
       .filter(Boolean)
       .some((place) => foldText(place).includes(want) || want.includes(foldText(place)));
@@ -1282,10 +1291,24 @@ function setStoreKind(kind) {
   $("storeSiteInfo").hidden = kind !== "online" || !$("storeSiteInfo").textContent;
 }
 
+// The Coordinates field: "52.4802, 13.5212", "52.4802 13.5212" or a link with them.
+// null when empty, false when it can't be read.
+function readCoords(text) {
+  const value = (text || "").trim();
+  if (!value) return null;
+  const pair = value.match(/^(-?\d+(?:[.,]\d+)?)\s*[,; ]\s*(-?\d+(?:[.,]\d+)?)$/);
+  const position = pair
+    ? { lat: Number(pair[1].replace(",", ".")), lng: Number(pair[2].replace(",", ".")) }
+    : positionFromLink(value);
+  if (!position || Math.abs(position.lat) > 90 || Math.abs(position.lng) > 180) return false;
+  return position;
+}
+const coordsText = (place) => `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
+
 // Under the Find location button: whether the shop's position is known
 function showPlaceInfo(text) {
   const place = stores.place;
-  const from = { saved: "", link: " (from the Maps link)", osm: " (OpenStreetMap)" };
+  const from = { saved: "", link: " (from the Maps link)", osm: " (OpenStreetMap)", typed: " (your coordinates)" };
   $("storePlaceInfo").textContent =
     text ??
     (place
@@ -1315,6 +1338,7 @@ function openStoreEditor(store = null) {
   showSiteInfo(store ? "" : "Paste the shop's website and tap Fill in: the name and a note are filled in.");
   $("storeLookup").disabled = false;
   stores.place = store && hasPosition(store) ? { lat: store.lat, lng: store.lng, source: "saved" } : null;
+  $("storeCoords").value = stores.place ? coordsText(stores.place) : "";
   showPlaceInfo();
   $("deleteStore").hidden = !store;
   $("storeError").hidden = true;
@@ -1330,6 +1354,12 @@ const AUTO_FIELDS = ["storeName", "storeUrl", "storeCity", "storeAddress", "stor
 // and finds the position. Returns false when no position was found.
 async function lookUpPlace() {
   const id = ++lookupId;
+  // Coordinates typed in are the position: nothing to look up
+  const typed = readCoords($("storeCoords").value);
+  if (typed && stores.place?.source === "typed") {
+    showPlaceInfo();
+    return true;
+  }
   const mapsUrl = cleanUrl($("storeMaps").value) || "";
   // Fills a field that's empty or still holds what the last lookup put there
   const fill = (field, value) => {
@@ -1376,17 +1406,20 @@ async function lookUpPlace() {
     const found = await findStorePosition({
       name,
       address: $("storeAddress").value.trim(),
-      postcode: info.city && cityKey(info.city) === cityKey(city) ? info.postcode : "",
+      postcode: info.city && cityKey(districtless(info.city)) === cityKey(districtless(city)) ? info.postcode : "",
       city,
       position: info.position,
     });
     if (id !== lookupId) return false;
     if (!found) {
       stores.place = null;
-      showPlaceInfo(`${linkProblem}Couldn't find it on the map. Check the address and tap Find location again.`);
+      showPlaceInfo(
+        `${linkProblem}Couldn't find it on the map. Check the address and tap Find location again, or paste the shop's coordinates below (Google Maps: press and hold its spot, then tap the numbers to copy them).`,
+      );
       return false;
     }
     stores.place = { lat: found.lat, lng: found.lng, source: found.source };
+    $("storeCoords").value = coordsText(stores.place);
     fill("storeName", found.name);
     fill("storeAddress", found.street);
     fill("storeCity", found.city);
@@ -1432,6 +1465,8 @@ $("storeForm").addEventListener("submit", async (event) => {
   if (kind === "online" && !url) return storeFormError("An online shop needs its website.", "storeUrl");
   if (kind === "local" && !city) return storeFormError("Which city is the shop in?", "storeCity");
   if (kind === "local" && mapsUrl === null) return storeFormError("That Google Maps link doesn't look like a web address.", "storeMaps");
+  if (kind === "local" && readCoords($("storeCoords").value) === false)
+    return storeFormError("Those coordinates can't be read. Use the form 52.4802, 13.5212.", "storeCoords");
   $("storeError").hidden = true;
 
   $("saveStore").disabled = true;
@@ -1515,10 +1550,20 @@ AUTO_FIELDS.forEach((id) => $(id).addEventListener("input", () => delete $(id).d
   $(id).addEventListener("input", () => {
     lookupId += 1;
     $("storeLookup").disabled = false;
+    if (stores.place?.source === "typed") return; // your own coordinates stay
     stores.place = null;
+    $("storeCoords").value = "";
     showPlaceInfo();
   }),
 );
+// Coordinates typed or pasted: that's where the shop is
+$("storeCoords").addEventListener("input", () => {
+  lookupId += 1;
+  $("storeLookup").disabled = false;
+  const position = readCoords($("storeCoords").value);
+  stores.place = position ? { ...position, source: "typed" } : null;
+  showPlaceInfo(position === false ? "Those coordinates can't be read. Use the form 52.4802, 13.5212." : undefined);
+});
 // A pasted Maps link fills in the rest right away
 $("storeMaps").addEventListener("change", () => {
   if (cleanUrl($("storeMaps").value)) lookUpPlace();

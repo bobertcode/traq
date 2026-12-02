@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.105" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.106" />
   </head>
 
   <body class="locked">
@@ -1083,6 +1083,12 @@
             <span>Address (optional)</span>
             <input id="storeAddress" type="text" maxlength="160" autocomplete="off" />
           </label>
+          <!-- Filled in by Find location; or paste them (Google Maps: press and hold the
+               shop's spot, tap the numbers) when the address can't be found -->
+          <label class="field">
+            <span>Coordinates (optional)</span>
+            <input id="storeCoords" type="text" inputmode="decimal" placeholder="52.4802, 13.5212" autocomplete="off" autocapitalize="none" />
+          </label>
         </div>
 
         <label class="field">
@@ -1146,9 +1152,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.105" defer></script>
-    <script src="./scans.js?v=0.00.105" defer></script>
-    <script src="./social.js?v=0.00.105" defer></script>
-    <script src="./stores.js?v=0.00.105" defer></script>
+    <script src="./app.js?v=0.00.106" defer></script>
+    <script src="./scans.js?v=0.00.106" defer></script>
+    <script src="./social.js?v=0.00.106" defer></script>
+    <script src="./stores.js?v=0.00.106" defer></script>
   </body>
 </html>

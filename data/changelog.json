@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.106",
+    "date": "2026-12-02",
+    "changes": [
+      "Shops: a Coordinates field (filled in by Find location, or paste them from Google Maps)",
+      "Find location understands Google\u0027s district names (Bezirk Lichtenberg) and trusts a matching postcode"
+    ]
+  },
+  {
     "version": "v0.00.105",
     "date": "2026-12-02",
     "changes": [
