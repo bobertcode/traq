@@ -696,13 +696,22 @@ function loadLeaflet() {
     const script = Object.assign(document.createElement("script"), {
       src: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
     });
-    script.onload = () => resolve();
-    script.onerror = () => {
-      leafletLoading = null;
-      script.remove();
-      reject(new Error("Couldn't load the map. Check your connection and try again."));
-    };
+    // Both the script and its styles (tiles are placed by the styles)
+    const loaded = (node) =>
+      new Promise((done, fail) => {
+        node.onload = done;
+        node.onerror = fail;
+      });
     document.head.append(css, script);
+    Promise.all([loaded(css), loaded(script)]).then(
+      () => resolve(),
+      () => {
+        leafletLoading = null;
+        css.remove();
+        script.remove();
+        reject(new Error("Couldn't load the map. Check your connection and try again."));
+      },
+    );
   });
   return leafletLoading;
 }
@@ -757,8 +766,11 @@ async function openStoreMap() {
   const { map, layer } = storeMap;
   layer.clearLayers();
 
+  // The map needs a view before anything can be drawn on it
   const here = [position.lat, position.lng];
-  const circle = L.circle(here, {
+  const area = L.latLng(here).toBounds(STORE_MAP_RADIUS_KM * 2000); // the 10 km circle's box
+  map.fitBounds(area, { padding: [8, 8] });
+  L.circle(here, {
     radius: STORE_MAP_RADIUS_KM * 1000,
     color: "#f87171",
     weight: 1.5,
@@ -782,7 +794,7 @@ async function openStoreMap() {
   // The dialog has its size now: let the map measure itself, then show the circle
   requestAnimationFrame(() => {
     map.invalidateSize();
-    map.fitBounds(circle.getBounds(), { padding: [8, 8] });
+    map.fitBounds(area, { padding: [8, 8] });
   });
 }
 

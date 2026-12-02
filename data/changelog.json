@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.102",
+    "date": "2026-12-02",
+    "changes": [
+      "Card details: pull down from the top to close (instead of past the bottom)",
+      "Stores map: fixed the map staying gray",
+      "Near me and Map on the left, Filter on the right"
+    ]
+  },
+  {
     "version": "v0.00.101",
     "date": "2026-12-02",
     "changes": [

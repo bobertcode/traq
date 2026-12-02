@@ -7398,13 +7398,13 @@ function closeCardDialog() {
 
 $("closeDialog").addEventListener("click", closeCardDialog);
 
-// Scrolling on past the bottom of the card details closes them, like Close:
-// a finger that keeps pulling up once the end is reached (the sheet follows it
-// a little), or a mouse wheel / trackpad that keeps going after a pause there.
+// Pulling the card details down from the top closes them, like Close: a
+// finger that keeps pulling down while they're scrolled to the top (the sheet
+// follows it), or a mouse wheel / trackpad scrolling up after a pause there.
 {
-  const PULL_TO_CLOSE = 90; // px past the bottom
-  const atBottom = () => cardDialog.scrollTop + cardDialog.clientHeight >= cardDialog.scrollHeight - 2;
-  let pullFrom = null; // finger position when the bottom was reached
+  const PULL_TO_CLOSE = 100; // px pulled down from the top
+  const atTop = () => cardDialog.scrollTop <= 1;
+  let pullFrom = null; // finger position when it started pulling at the top
   let pulled = 0;
 
   const resetPull = () => {
@@ -7412,6 +7412,7 @@ $("closeDialog").addEventListener("click", closeCardDialog);
     pulled = 0;
     cardDialog.style.transform = "";
     cardDialog.style.opacity = "";
+    cardDialog.style.transition = "";
   };
 
   cardDialog.addEventListener("touchstart", resetPull, { passive: true });
@@ -7421,17 +7422,17 @@ $("closeDialog").addEventListener("click", closeCardDialog);
       if (event.touches.length !== 1 || cardDialog.classList.contains("closing")) return;
       const y = event.touches[0].clientY;
       if (pullFrom === null) {
-        if (atBottom()) pullFrom = y;
+        if (atTop()) pullFrom = y;
         return;
       }
-      pulled = Math.max(0, pullFrom - y);
-      if (!pulled && !atBottom()) {
-        resetPull(); // scrolled back up
+      pulled = Math.max(0, y - pullFrom);
+      if (!pulled && !atTop()) {
+        resetPull(); // scrolled down into the card instead
         return;
       }
-      const shown = Math.min(pulled, PULL_TO_CLOSE * 1.5) * 0.35;
-      cardDialog.style.transform = `translateY(${-shown}px)`;
-      cardDialog.style.opacity = String(pulled >= PULL_TO_CLOSE ? 0.75 : 1);
+      cardDialog.style.transition = "none";
+      cardDialog.style.transform = `translateY(${pulled * 0.6}px)`;
+      cardDialog.style.opacity = String(pulled >= PULL_TO_CLOSE ? 0.7 : 1);
     },
     { passive: true },
   );
@@ -7443,8 +7444,8 @@ $("closeDialog").addEventListener("click", closeCardDialog);
   cardDialog.addEventListener("touchend", endPull);
   cardDialog.addEventListener("touchcancel", resetPull);
 
-  // Wheel: only a new scroll that starts at the bottom counts, so a fast
-  // scroll down that just reaches the end doesn't close the card
+  // Wheel: only a new scroll that starts at the top counts, so scrolling
+  // back up through the card text doesn't close it on arrival
   let wheelTotal = 0;
   let lastWheel = 0;
   let wheelArmed = false;
@@ -7453,15 +7454,15 @@ $("closeDialog").addEventListener("click", closeCardDialog);
     (event) => {
       const now = Date.now();
       if (now - lastWheel > 250) {
-        wheelArmed = atBottom();
+        wheelArmed = atTop();
         wheelTotal = 0;
       }
       lastWheel = now;
-      if (!wheelArmed || event.deltaY <= 0) {
+      if (!wheelArmed || event.deltaY >= 0) {
         wheelTotal = 0;
         return;
       }
-      wheelTotal += event.deltaY;
+      wheelTotal -= event.deltaY;
       if (wheelTotal > 220) {
         wheelArmed = false;
         closeCardDialog();

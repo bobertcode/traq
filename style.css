@@ -5441,6 +5441,11 @@ input.switch:disabled {
   margin: 4px 0 14px;
 }
 
+/* Filter sits on the right, Near me and Map on the left */
+.store-filter-chip {
+  margin-left: auto;
+}
+
 .tool-chip {
   display: inline-flex;
   align-items: center;
