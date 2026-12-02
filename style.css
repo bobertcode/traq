@@ -5499,6 +5499,46 @@ input.switch:disabled {
   background: #111827;
 }
 
+/* Distance slider: in the map and in Settings */
+.map-radius {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.map-radius input.size-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-radius-value {
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* New pins pop in as the circle grows */
+.store-pin span {
+  animation: pin-in 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+@keyframes pin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-pin span {
+    animation: none;
+  }
+}
+
 /* OpenStreetMap's light map, turned dark to match traq (pins stay as they are) */
 .store-map .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);

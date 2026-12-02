@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.104",
+    "date": "2026-12-02",
+    "changes": [
+      "Settings: Map distance (10 km to start) for the shops map",
+      "Stores map: a distance slider, pins appear and disappear as it moves"
+    ]
+  },
+  {
     "version": "v0.00.103",
     "date": "2026-12-02",
     "changes": [

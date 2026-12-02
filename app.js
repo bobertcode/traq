@@ -301,6 +301,7 @@ const SYNCED_SETTINGS = [
   "storeCitiesV2",
   "storeShowV1",
   "storeSortV1",
+  "storeMapRadiusV1", // Settings → Map distance (km)
 ];
 
 let settingsSynced = false; // loaded from the account: changes are saved there from now on
@@ -6000,6 +6001,7 @@ async function recheckAdmin() {
 
 function renderSettings() {
   renderBrowserChoices();
+  if (typeof renderMapRadiusSetting === "function") renderMapRadiusSetting(); // stores.js
   usernameForm.hidden = !user;
   $("passwordForm").hidden = !user;
   $("settingsMessage").hidden = Boolean(user);

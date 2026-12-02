@@ -678,13 +678,24 @@ $("cityDone").addEventListener("click", () => cityDialog.close());
 $("storeNear").addEventListener("click", toggleNearMe);
 
 // ---------- Map: shops to visit near you ----------
-// A map (Leaflet + OpenStreetMap tiles, loaded the first time it opens)
-// with where you are, a 10 km circle and a pin for each shop inside it.
+// A map (Leaflet + OpenStreetMap tiles, loaded the first time it opens) with
+// where you are, a circle and a pin for each shop inside it. How far the
+// circle reaches starts at Settings → Map distance (10 km unless changed);
+// the slider in the map changes it for that look only, pins coming and going.
 
-const STORE_MAP_RADIUS_KM = 10;
+const STORE_MAP_RADIUS_KEY = "storeMapRadiusV1"; // km (app.js: SYNCED_SETTINGS)
+const STORE_MAP_RADIUS_MIN = 1;
+const STORE_MAP_RADIUS_MAX = 100;
+const STORE_MAP_RADIUS_DEFAULT = 10;
+const clampRadius = (km) => Math.min(STORE_MAP_RADIUS_MAX, Math.max(STORE_MAP_RADIUS_MIN, Math.round(km) || STORE_MAP_RADIUS_DEFAULT));
+const defaultMapRadius = () => {
+  const saved = Number(storageGet(STORE_MAP_RADIUS_KEY));
+  return saved ? clampRadius(saved) : STORE_MAP_RADIUS_DEFAULT;
+};
 const storeMapDialog = $("storeMapDialog");
 let leafletLoading = null;
-let storeMap = null; // { map, layer }
+let storeMap = null; // { map, layer, circle, markers: Map(store id → marker) }
+let storeMapRadius = STORE_MAP_RADIUS_DEFAULT; // km, while the map is open
 
 function loadLeaflet() {
   if (window.L) return Promise.resolve();
@@ -734,9 +745,46 @@ function storePopup(store, km) {
   return box;
 }
 
+// Pins for the shops inside the circle: new ones pop in, ones outside go
+function drawStoreMap({ fit = true } = {}) {
+  const position = stores.position;
+  if (!storeMap || !position) return;
+  const { map, layer, circle, markers } = storeMap;
+  const km = storeMapRadius;
+  $("storeMapRadius").value = String(km);
+  $("storeMapRadiusValue").textContent = `${km} km`;
+  circle.setRadius(km * 1000);
+
+  const nearby = stores.list
+    .filter((store) => store.kind === "local" && hasPosition(store))
+    .map((store) => ({ store, km: distanceKm(position, store) }))
+    .filter((item) => item.km <= km);
+  const inside = new Set(nearby.map((item) => item.store.id));
+  markers.forEach((marker, id) => {
+    if (inside.has(id)) return;
+    layer.removeLayer(marker);
+    markers.delete(id);
+  });
+  nearby.forEach(({ store, km: away }) => {
+    if (markers.has(store.id)) return;
+    const marker = L.marker([store.lat, store.lng], { icon: storePin(), title: store.name })
+      .bindPopup(() => storePopup(store, away))
+      .addTo(layer);
+    markers.set(store.id, marker);
+  });
+
+  $("storeMapInfo").textContent = nearby.length
+    ? `${nearby.length} ${nearby.length === 1 ? "shop" : "shops"} within ${km} km`
+    : `No shops within ${km} km of you yet.`;
+  if (fit) map.fitBounds(L.latLng(position.lat, position.lng).toBounds(km * 2000), { padding: [8, 8] });
+}
+
 async function openStoreMap() {
   const info = $("storeMapInfo");
   info.textContent = stores.position ? "Loading the map…" : "Finding you…";
+  storeMapRadius = defaultMapRadius();
+  $("storeMapRadius").value = String(storeMapRadius);
+  $("storeMapRadiusValue").textContent = `${storeMapRadius} km`;
   storeMapDialog.showModal();
   let position;
   try {
@@ -748,12 +796,6 @@ async function openStoreMap() {
   stores.position = position;
   if (!storeMapDialog.open) return;
 
-  const nearby = stores.list
-    .filter((store) => store.kind === "local" && hasPosition(store))
-    .map((store) => ({ store, km: distanceKm(position, store) }))
-    .filter((item) => item.km <= STORE_MAP_RADIUS_KM)
-    .sort((a, b) => a.km - b.km);
-
   if (!storeMap) {
     const map = L.map($("storeMap"), { zoomControl: true, attributionControl: true });
     // OpenStreetMap's own map (free, no key); style.css turns it dark
@@ -761,17 +803,17 @@ async function openStoreMap() {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
-    storeMap = { map, layer: L.layerGroup().addTo(map) };
+    storeMap = { map, layer: L.layerGroup().addTo(map), circle: null, markers: new Map() };
   }
   const { map, layer } = storeMap;
   layer.clearLayers();
+  storeMap.markers.clear();
 
   // The map needs a view before anything can be drawn on it
   const here = [position.lat, position.lng];
-  const area = L.latLng(here).toBounds(STORE_MAP_RADIUS_KM * 2000); // the 10 km circle's box
-  map.fitBounds(area, { padding: [8, 8] });
-  L.circle(here, {
-    radius: STORE_MAP_RADIUS_KM * 1000,
+  map.fitBounds(L.latLng(here).toBounds(storeMapRadius * 2000), { padding: [8, 8] });
+  storeMap.circle = L.circle(here, {
+    radius: storeMapRadius * 1000,
     color: "#f87171",
     weight: 1.5,
     fillColor: "#f87171",
@@ -781,22 +823,34 @@ async function openStoreMap() {
   L.circleMarker(here, { radius: 8, color: "white", weight: 3, fillColor: "#3b82f6", fillOpacity: 1 })
     .bindTooltip("You are here")
     .addTo(layer);
-  nearby.forEach(({ store, km }) => {
-    L.marker([store.lat, store.lng], { icon: storePin(), title: store.name })
-      .bindPopup(() => storePopup(store, km))
-      .addTo(layer);
-  });
-
-  info.textContent = nearby.length
-    ? `${nearby.length} ${nearby.length === 1 ? "shop" : "shops"} within ${STORE_MAP_RADIUS_KM} km`
-    : `No shops within ${STORE_MAP_RADIUS_KM} km of you yet.`;
+  drawStoreMap({ fit: false });
 
   // The dialog has its size now: let the map measure itself, then show the circle
   requestAnimationFrame(() => {
     map.invalidateSize();
-    map.fitBounds(area, { padding: [8, 8] });
+    drawStoreMap();
   });
 }
+
+// The slider in the map: pins follow as it moves, the view settles when let go
+$("storeMapRadius").addEventListener("input", (event) => {
+  storeMapRadius = clampRadius(Number(event.target.value));
+  drawStoreMap({ fit: false });
+});
+$("storeMapRadius").addEventListener("change", () => drawStoreMap());
+
+// Settings → Map distance: where the map's circle starts
+function renderMapRadiusSetting() {
+  const km = defaultMapRadius();
+  $("mapRadiusSetting").value = String(km);
+  $("mapRadiusSettingValue").textContent = `${km} km`;
+}
+$("mapRadiusSetting").addEventListener("input", (event) => {
+  const km = clampRadius(Number(event.target.value));
+  storageSet(STORE_MAP_RADIUS_KEY, String(km));
+  $("mapRadiusSettingValue").textContent = `${km} km`;
+});
+renderMapRadiusSetting();
 
 $("storeMapOpen").addEventListener("click", openStoreMap);
 $("storeMapClose").addEventListener("click", () => storeMapDialog.close());
