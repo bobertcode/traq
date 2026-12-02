@@ -685,7 +685,7 @@ $("storeNear").addEventListener("click", toggleNearMe);
 
 const STORE_MAP_RADIUS_KEY = "storeMapRadiusV1"; // km (app.js: SYNCED_SETTINGS)
 const STORE_MAP_RADIUS_MIN = 1;
-const STORE_MAP_RADIUS_MAX = 100;
+const STORE_MAP_RADIUS_MAX = 40;
 const STORE_MAP_RADIUS_DEFAULT = 10;
 const clampRadius = (km) => Math.min(STORE_MAP_RADIUS_MAX, Math.max(STORE_MAP_RADIUS_MIN, Math.round(km) || STORE_MAP_RADIUS_DEFAULT));
 const defaultMapRadius = () => {
@@ -1103,15 +1103,85 @@ async function findStorePosition({ name, address, postcode, city, position }) {
   ]
     .filter((parts) => parts[0] && parts[parts.length - 1])
     .map((parts) => parts.filter(Boolean).join(", "));
+  const fromNominatim = (hit) => {
+    const website = namesMatch(hit.name, name) ? osmWebsite(hit.extratags) : "";
+    return { lat: Number(hit.lat), lng: Number(hit.lon), source: "osm", ...readOsmAddress(hit.address), website };
+  };
   for (const q of [...new Set(queries)]) {
-    const results = await nominatim("search", { q, limit: "1" });
-    const hit = results?.[0];
-    if (hit) {
-      const website = namesMatch(hit.name, name) ? osmWebsite(hit.extratags) : "";
-      return { lat: Number(hit.lat), lng: Number(hit.lon), source: "osm", ...readOsmAddress(hit.address), website };
+    const hit = (await nominatim("search", { q, limit: "1" }))?.[0];
+    if (hit) return fromNominatim(hit);
+  }
+
+  // OpenStreetMap is strict about how an address is written: try it tidied up
+  // ("Hauptstr. 12a, 2. OG" → "Hauptstraße 12"), then field by field
+  const tidy = tidyAddress(address);
+  const zip = postcode || tidy.postcode;
+  if (tidy.street) {
+    const tidied = [tidy.street, [zip, city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    if (city && !queries.includes(tidied)) {
+      const hit = (await nominatim("search", { q: tidied, limit: "1" }))?.[0];
+      if (hit) return fromNominatim(hit);
+    }
+    if (city || zip) {
+      const params = { street: tidy.street, limit: "1" };
+      if (city) params.city = city;
+      if (zip) params.postalcode = zip;
+      const hit = (await nominatim("search", params))?.[0];
+      if (hit) return fromNominatim(hit);
+    }
+  }
+
+  // Last try: Photon (also OpenStreetMap, free, no key), which forgives
+  // typos and odd spellings; only a hit in the right city counts
+  for (const q of [[tidy.street || address, zip, city], [name, city]].map((parts) => parts.filter(Boolean).join(", "))) {
+    if (!q || !city) continue;
+    try {
+      const hit = await photon(q, city);
+      if (hit) return hit;
+    } catch (error) {
+      console.error(error);
     }
   }
   return null;
+}
+
+// "Hauptstr. 12a-14, 2. OG, 10115 Berlin" → { street: "Hauptstraße 12", postcode: "10115" }
+function tidyAddress(text = "") {
+  const parts = text.split(",").map((part) => part.trim()).filter(Boolean);
+  const postcode = (text.match(/\b\d{4,5}\b(?=\s+\p{L})/u) || [""])[0];
+  // The part with the street: a word and a house number
+  const streetPart = parts.find((part) => /\p{L}.*\d/u.test(part) && !/^\d{4,5}\s/.test(part)) || parts[0] || "";
+  const street = streetPart
+    .replace(/(str)\.(?=\s|\d|$)/i, "$1aße")
+    .replace(/(\d+)\s*[a-z]?(\s*[-–/]\s*\d+\s*[a-z]?)?\s*$/i, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { street: /\d/.test(street) ? street : "", postcode };
+}
+
+// Photon geocoder (photon.komoot.io): { lat, lng, source: "osm", street, city } or null
+async function photon(q, city) {
+  const response = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: "3" })}`);
+  if (!response.ok) throw new Error(`Photon answered ${response.status}`);
+  const data = await response.json();
+  const want = foldText(city);
+  const hit = (data?.features || []).find((feature) => {
+    const p = feature.properties || {};
+    return [p.city, p.town, p.village, p.locality, p.district, p.county, p.state]
+      .filter(Boolean)
+      .some((place) => foldText(place).includes(want) || want.includes(foldText(place)));
+  });
+  if (!hit) return null;
+  const p = hit.properties || {};
+  const [lng, lat] = hit.geometry.coordinates;
+  return {
+    lat,
+    lng,
+    source: "osm",
+    street: [p.street, p.housenumber].filter(Boolean).join(" "),
+    city: p.city || p.town || p.village || "",
+    website: "",
+  };
 }
 
 // ---------- Online shops: name from the website ----------

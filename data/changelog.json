@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.105",
+    "date": "2026-12-02",
+    "changes": [
+      "Map distance goes up to 40 km (easier to set)",
+      "Find location tries harder: tidied addresses (Str., 12a, floors), street and postcode separately, then Photon"
+    ]
+  },
+  {
     "version": "v0.00.104",
     "date": "2026-12-02",
     "changes": [

@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.104" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.105" />
   </head>
 
   <body class="locked">
@@ -720,7 +720,7 @@
             The slider in the map changes it while the map is open.
           </p>
           <label class="map-radius">
-            <input id="mapRadiusSetting" class="size-slider" type="range" min="1" max="100" step="1" value="10" aria-label="Map distance" />
+            <input id="mapRadiusSetting" class="size-slider" type="range" min="1" max="40" step="1" value="10" aria-label="Map distance" />
             <span id="mapRadiusSettingValue" class="map-radius-value">10 km</span>
           </label>
         </div>
@@ -1027,7 +1027,7 @@
       <p id="storeMapInfo" class="muted social-note"></p>
       <label class="map-radius">
         <span>Distance</span>
-        <input id="storeMapRadius" class="size-slider" type="range" min="1" max="100" step="1" value="10" aria-label="Distance" />
+        <input id="storeMapRadius" class="size-slider" type="range" min="1" max="40" step="1" value="10" aria-label="Distance" />
         <span id="storeMapRadiusValue" class="map-radius-value">10 km</span>
       </label>
       <div id="storeMap" class="store-map"></div>
@@ -1146,9 +1146,9 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.104" defer></script>
-    <script src="./scans.js?v=0.00.104" defer></script>
-    <script src="./social.js?v=0.00.104" defer></script>
-    <script src="./stores.js?v=0.00.104" defer></script>
+    <script src="./app.js?v=0.00.105" defer></script>
+    <script src="./scans.js?v=0.00.105" defer></script>
+    <script src="./social.js?v=0.00.105" defer></script>
+    <script src="./stores.js?v=0.00.105" defer></script>
   </body>
 </html>
