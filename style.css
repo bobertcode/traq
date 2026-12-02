@@ -5465,6 +5465,77 @@ input.switch:disabled {
   stroke-linejoin: round;
 }
 
+/* Stores → Map: the map fills the dialog between the title and Close */
+.map-dialog {
+  width: min(900px, calc(100% - 24px));
+  height: 85vh;
+  height: 85dvh;
+  overflow: hidden;
+}
+
+.map-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-dialog .social-note {
+  margin: 0 0 10px;
+}
+
+.store-map {
+  flex: 1;
+  min-height: 0;
+  border-radius: 10px;
+  background: #111827;
+}
+
+.store-pin span {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 0 2px;
+  border: 3px solid white;
+  border-radius: 50% 50% 50% 0;
+  background: #ef4444;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 50%);
+}
+
+.store-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 14px;
+}
+
+.store-popup-distance {
+  color: #6b7280;
+}
+
+.store-popup-link {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+@media (max-width: 650px) {
+  .map-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: calc(20px + env(safe-area-inset-top)) 16px 0;
+  }
+
+  .map-dialog .detail-actions {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
 /* Cities: search, then the list (scrolls inside when long) */
 .city-list {
   max-height: min(50vh, 380px);

@@ -7397,6 +7397,80 @@ function closeCardDialog() {
 }
 
 $("closeDialog").addEventListener("click", closeCardDialog);
+
+// Scrolling on past the bottom of the card details closes them, like Close:
+// a finger that keeps pulling up once the end is reached (the sheet follows it
+// a little), or a mouse wheel / trackpad that keeps going after a pause there.
+{
+  const PULL_TO_CLOSE = 90; // px past the bottom
+  const atBottom = () => cardDialog.scrollTop + cardDialog.clientHeight >= cardDialog.scrollHeight - 2;
+  let pullFrom = null; // finger position when the bottom was reached
+  let pulled = 0;
+
+  const resetPull = () => {
+    pullFrom = null;
+    pulled = 0;
+    cardDialog.style.transform = "";
+    cardDialog.style.opacity = "";
+  };
+
+  cardDialog.addEventListener("touchstart", resetPull, { passive: true });
+  cardDialog.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.touches.length !== 1 || cardDialog.classList.contains("closing")) return;
+      const y = event.touches[0].clientY;
+      if (pullFrom === null) {
+        if (atBottom()) pullFrom = y;
+        return;
+      }
+      pulled = Math.max(0, pullFrom - y);
+      if (!pulled && !atBottom()) {
+        resetPull(); // scrolled back up
+        return;
+      }
+      const shown = Math.min(pulled, PULL_TO_CLOSE * 1.5) * 0.35;
+      cardDialog.style.transform = `translateY(${-shown}px)`;
+      cardDialog.style.opacity = String(pulled >= PULL_TO_CLOSE ? 0.75 : 1);
+    },
+    { passive: true },
+  );
+  const endPull = () => {
+    const close = pulled >= PULL_TO_CLOSE;
+    resetPull();
+    if (close) closeCardDialog();
+  };
+  cardDialog.addEventListener("touchend", endPull);
+  cardDialog.addEventListener("touchcancel", resetPull);
+
+  // Wheel: only a new scroll that starts at the bottom counts, so a fast
+  // scroll down that just reaches the end doesn't close the card
+  let wheelTotal = 0;
+  let lastWheel = 0;
+  let wheelArmed = false;
+  cardDialog.addEventListener(
+    "wheel",
+    (event) => {
+      const now = Date.now();
+      if (now - lastWheel > 250) {
+        wheelArmed = atBottom();
+        wheelTotal = 0;
+      }
+      lastWheel = now;
+      if (!wheelArmed || event.deltaY <= 0) {
+        wheelTotal = 0;
+        return;
+      }
+      wheelTotal += event.deltaY;
+      if (wheelTotal > 220) {
+        wheelArmed = false;
+        closeCardDialog();
+      }
+    },
+    { passive: true },
+  );
+  cardDialog.addEventListener("close", resetPull);
+}
 // Esc / the phone's back gesture: the same slide down
 cardDialog.addEventListener("cancel", (event) => {
   event.preventDefault();

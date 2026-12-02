@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.101",
+    "date": "2026-12-02",
+    "changes": [
+      "Card details: scrolling on past the bottom closes them",
+      "Stores: new Map button shows the shops to visit within 10 km of you"
+    ]
+  },
+  {
     "version": "v0.00.100",
     "date": "2026-12-02",
     "changes": [

@@ -614,6 +614,7 @@ async function renderStores() {
   const anyPosition = local.some(hasPosition);
   if (!anyPosition) stores.near = false;
   $("storeNear").hidden = !anyPosition;
+  $("storeMapOpen").hidden = !stores.list.some((store) => store.kind === "local" && hasPosition(store));
   $("storeNear").setAttribute("aria-pressed", String(stores.near));
   $("storeNearLabel").textContent = stores.locating ? "Finding you…" : "Near me";
 
@@ -675,6 +676,118 @@ $("cityClear").addEventListener("click", () => {
 });
 $("cityDone").addEventListener("click", () => cityDialog.close());
 $("storeNear").addEventListener("click", toggleNearMe);
+
+// ---------- Map: shops to visit near you ----------
+// A map (Leaflet + OpenStreetMap/CARTO tiles, loaded the first time it opens)
+// with where you are, a 10 km circle and a pin for each shop inside it.
+
+const STORE_MAP_RADIUS_KM = 10;
+const storeMapDialog = $("storeMapDialog");
+let leafletLoading = null;
+let storeMap = null; // { map, layer }
+
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  leafletLoading ||= new Promise((resolve, reject) => {
+    const css = Object.assign(document.createElement("link"), {
+      rel: "stylesheet",
+      href: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+    });
+    const script = Object.assign(document.createElement("script"), {
+      src: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+    });
+    script.onload = () => resolve();
+    script.onerror = () => {
+      leafletLoading = null;
+      script.remove();
+      reject(new Error("Couldn't load the map. Check your connection and try again."));
+    };
+    document.head.append(css, script);
+  });
+  return leafletLoading;
+}
+
+const storePin = () =>
+  L.divIcon({ className: "store-pin", html: "<span></span>", iconSize: [28, 28], iconAnchor: [14, 28], popupAnchor: [0, -26] });
+
+function storePopup(store, km) {
+  const box = el("div", "store-popup");
+  box.append(el("strong", "", store.name));
+  const where = [store.address, store.city].filter(Boolean).join(", ");
+  if (where) box.append(el("div", "", where));
+  box.append(el("div", "store-popup-distance", `${distanceText(km)} away`));
+  const link = el("a", "store-popup-link", "Open in maps ↗");
+  link.href = mapsLink(store);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.addEventListener("click", (event) => openInMapsApp(event, store));
+  box.append(link);
+  return box;
+}
+
+async function openStoreMap() {
+  const info = $("storeMapInfo");
+  info.textContent = stores.position ? "Loading the map…" : "Finding you…";
+  storeMapDialog.showModal();
+  let position;
+  try {
+    [position] = await Promise.all([stores.position ? stores.position : locateMe(), loadLeaflet()]);
+  } catch (error) {
+    info.textContent = error.message;
+    return;
+  }
+  stores.position = position;
+  if (!storeMapDialog.open) return;
+
+  const nearby = stores.list
+    .filter((store) => store.kind === "local" && hasPosition(store))
+    .map((store) => ({ store, km: distanceKm(position, store) }))
+    .filter((item) => item.km <= STORE_MAP_RADIUS_KM)
+    .sort((a, b) => a.km - b.km);
+
+  if (!storeMap) {
+    const map = L.map($("storeMap"), { zoomControl: true, attributionControl: true });
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      subdomains: "abcd",
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    }).addTo(map);
+    storeMap = { map, layer: L.layerGroup().addTo(map) };
+  }
+  const { map, layer } = storeMap;
+  layer.clearLayers();
+
+  const here = [position.lat, position.lng];
+  const circle = L.circle(here, {
+    radius: STORE_MAP_RADIUS_KM * 1000,
+    color: "#f87171",
+    weight: 1.5,
+    fillColor: "#f87171",
+    fillOpacity: 0.06,
+    interactive: false,
+  }).addTo(layer);
+  L.circleMarker(here, { radius: 8, color: "white", weight: 3, fillColor: "#3b82f6", fillOpacity: 1 })
+    .bindTooltip("You are here")
+    .addTo(layer);
+  nearby.forEach(({ store, km }) => {
+    L.marker([store.lat, store.lng], { icon: storePin(), title: store.name })
+      .bindPopup(() => storePopup(store, km))
+      .addTo(layer);
+  });
+
+  info.textContent = nearby.length
+    ? `${nearby.length} ${nearby.length === 1 ? "shop" : "shops"} within ${STORE_MAP_RADIUS_KM} km`
+    : `No shops within ${STORE_MAP_RADIUS_KM} km of you yet.`;
+
+  // The dialog has its size now: let the map measure itself, then show the circle
+  requestAnimationFrame(() => {
+    map.invalidateSize();
+    map.fitBounds(circle.getBounds(), { padding: [8, 8] });
+  });
+}
+
+$("storeMapOpen").addEventListener("click", openStoreMap);
+$("storeMapClose").addEventListener("click", () => storeMapDialog.close());
 
 // ---------- Swiping between the two pages ----------
 
