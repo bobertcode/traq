@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.109",
+    "date": "2026-12-07",
+    "changes": [
+      "Subsets shown inside their main set: Hidden Fates Shiny Vault, Shining Fates Shiny Vault, Celebrations and 30th Celebration Classic Collection, Trainer Galleries, Crown Zenith Galarian Gallery"
+    ]
+  },
+  {
     "version": "v0.00.108",
     "date": "2026-12-07",
     "changes": [

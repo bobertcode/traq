@@ -1985,6 +1985,8 @@ async function fillMissingDates(sets) {
 }
 
 const setInfoOf = (card) => setMaps[card.lang]?.get(setIdOf(card));
+// The set a card is grouped and filtered by: "en/sm115" (also for Shiny Vault cards)
+const setKeyOf = (card) => `${card.lang}/${mainSetId(setIdOf(card))}`;
 
 // Finds a set by what's typed:
 //   "PAF"                      -> the whole set (number: null)
@@ -2125,6 +2127,33 @@ function compareSets(a, b) {
   return (a?.order ?? Infinity) - (b?.order ?? Infinity) || 0;
 }
 
+// Subsets: cards from the same packs as a main set that the card database
+// keeps as a set of their own (Hidden Fates' Shiny Vault, the Classic
+// Collection of Celebrations and of 30th Celebration, the Trainer Galleries,
+// Crown Zenith's Galarian Gallery). traq shows them inside their main set:
+// picking the main set finds them too, and collections group them under it.
+// Same ids in every language that has them.
+const SUBSET_OF = {
+  sma: "sm115",
+  "swsh4.5sv": "swsh4.5",
+  cel25cc: "cel25",
+  swsh9tg: "swsh9",
+  swsh10tg: "swsh10",
+  swsh11tg: "swsh11",
+  swsh12tg: "swsh12",
+  "swsh12.5gg": "swsh12.5",
+  "30th-c": "30th",
+};
+const isSubset = (setId) => Boolean(SUBSET_OF[setId]);
+const mainSetId = (setId) => SUBSET_OF[setId] || setId;
+// A main set and its subsets in this language: ["sm115", "sma"]
+const withSubsets = (language, setId) => [
+  setId,
+  ...Object.keys(SUBSET_OF).filter((subset) => SUBSET_OF[subset] === setId && setMaps[language]?.has(subset)),
+];
+// The main set a card is shown in (its own set when it isn't in a subset)
+const mainSetInfoOf = (card) => setMaps[card.lang]?.get(mainSetId(setIdOf(card))) || setInfoOf(card);
+
 function setIdOf(card) {
   const id = card.id || "";
   const suffix = card.localId ? `-${card.localId}` : "";
@@ -2140,6 +2169,9 @@ function setLabel(set) {
   return english && english !== set.name ? `${set.name} · ${english}` : set.name;
 }
 const setLabelOf = (card) => setLabel(setInfoOf(card)) || setNameOf(card);
+// The main set's name for a subset card ("Hidden Fates" for a Shiny Vault card)
+const mainSetLabelOf = (card) =>
+  (isSubset(setIdOf(card)) && setLabel(mainSetInfoOf(card))) || setLabelOf(card) || setIdOf(card);
 
 const setNameOf = (card) =>
   card.setName || setMaps[card.lang]?.get(setIdOf(card))?.name || "";
@@ -2263,8 +2295,12 @@ const SORT_FIELDS = {
   name: { label: "Name", compare: (a, b) => collator.compare(a.name || "", b.name || "") },
   set: {
     label: "Set (release date)",
+    // Subset cards right after their main set's cards
     compare: (a, b) =>
-      compareSets(setInfoOf(a), setInfoOf(b)) || collator.compare(setNameOf(a), setNameOf(b)),
+      compareSets(mainSetInfoOf(a), mainSetInfoOf(b)) ||
+      collator.compare(setKeyOf(a), setKeyOf(b)) ||
+      isSubset(setIdOf(a)) - isSubset(setIdOf(b)) ||
+      collator.compare(setNameOf(a), setNameOf(b)),
   },
   number: { label: "Card number", compare: (a, b) => collator.compare(a.localId || "", b.localId || "") },
   type: { label: "Type", compare: (a, b) => typeRank(a) - typeRank(b) },
@@ -2310,7 +2346,7 @@ const activeFilterCount = (filters) =>
 function applyFilters(cards, filters) {
   const shown = cards.filter((card) => {
     if (filters.langs.length && !filters.langs.includes(card.lang)) return false;
-    if (filters.sets.length && !filters.sets.includes(`${card.lang}/${setIdOf(card)}`)) {
+    if (filters.sets.length && !filters.sets.includes(setKeyOf(card))) {
       return false;
     }
 
@@ -2360,16 +2396,17 @@ const isSearchPlace = (place) => place === "search" || place === "slot";
 // a set without typing), in a collection only the sets of its cards
 function filterSets() {
   if (isSearchPlace(filterPlace)) {
-    return CONFIG.languages.flatMap((language) => [...(setMaps[language]?.values() || [])]);
+    // Subsets come with their main set
+    return CONFIG.languages.flatMap((language) => [...(setMaps[language]?.values() || [])].filter((set) => !isSubset(set.id)));
   }
 
   const binder = binders.find((item) => item.id === filterPlace);
   const sets = new Map();
   Object.values(binder?.cards || {}).forEach((card) => {
-    const value = `${card.lang}/${setIdOf(card)}`;
+    const value = setKeyOf(card);
     if (sets.has(value)) return;
-    sets.set(value, setInfoOf(card) || {
-      id: setIdOf(card),
+    sets.set(value, mainSetInfoOf(card) || {
+      id: mainSetId(setIdOf(card)),
       lang: card.lang,
       name: setNameOf(card) || setIdOf(card),
       date: "",
@@ -2797,7 +2834,16 @@ function buildRequests(source, extra = "") {
 
   // Where to look: each chosen set, or each chosen language
   const places = sets.length
-    ? sets.map((value) => {
+    ? [
+        // A main set: its subsets too (Hidden Fates + its Shiny Vault); each
+        // set once (a code like "30C" can name a main set and its subset)
+        ...new Set(
+          sets.flatMap((value) => {
+            const [language, ...rest] = value.split("/");
+            return withSubsets(language, rest.join("/")).map((setId) => `${language}/${setId}`);
+          }),
+        ),
+      ].map((value) => {
         const [language, ...rest] = value.split("/");
         return { language, params: [`set.id=eq:${encodeURIComponent(rest.join("/"))}`] };
       })
@@ -4688,7 +4734,6 @@ $("slotMore").addEventListener("click", showMoreSlotResults);
 $("slotClose").addEventListener("click", () => slotDialog.close());
 
 
-const setKeyOf = (card) => `${card.lang}/${setIdOf(card)}`;
 
 // Progress per set in a binder (all its cards, not only the filtered ones):
 // Map("<language>/<set id>" -> { key, card, total, owned, complete })
@@ -4717,7 +4762,7 @@ function renderSetStats(binder, stats) {
   panel.hidden = stats.size < 2;
   if (stats.size < 2) return;
 
-  const list = [...stats.values()].sort((a, b) => compareSets(setInfoOf(b.card), setInfoOf(a.card)));
+  const list = [...stats.values()].sort((a, b) => compareSets(mainSetInfoOf(b.card), mainSetInfoOf(a.card)));
   const complete = list.filter((stat) => stat.complete).length;
 
   $("binderSetsSummary").textContent =
@@ -4735,11 +4780,11 @@ function renderSetStats(binder, stats) {
 
       const name = document.createElement("span");
       name.className = "set-stat-name";
-      name.textContent = setLabelOf(stat.card) || setIdOf(stat.card);
+      name.textContent = mainSetLabelOf(stat.card);
 
       const date = document.createElement("span");
       date.className = "set-stat-date";
-      date.textContent = [setInfoOf(stat.card)?.date, stat.card.lang?.toUpperCase()]
+      date.textContent = [mainSetInfoOf(stat.card)?.date, stat.card.lang?.toUpperCase()]
         .filter(Boolean)
         .join(" · ");
 
@@ -4823,7 +4868,7 @@ function setColor(key) {
 
 // ● 151 ─────────── 2023-09-22 · EN · 2/3  (gold with ★ when all collected)
 function createSetDivider(card, stat) {
-  const info = setInfoOf(card);
+  const info = mainSetInfoOf(card);
   const divider = document.createElement("div");
   divider.className = "set-divider" + (stat?.complete ? " complete" : "");
   divider.dataset.set = setKeyOf(card);
@@ -4835,7 +4880,7 @@ function createSetDivider(card, stat) {
   name.className = "set-divider-name";
   const text = document.createElement("span");
   text.className = "set-divider-text";
-  text.textContent = setLabelOf(card) || setIdOf(card);
+  text.textContent = mainSetLabelOf(card);
   name.appendChild(text);
 
   const meta = document.createElement("span");
@@ -5449,7 +5494,7 @@ async function openTemplate(type) {
       const langs = new Set(templateLanguages());
       template.items = Object.values(setMaps)
         .flatMap((map) => [...map.values()])
-        .filter((set) => langs.has(set.lang))
+        .filter((set) => langs.has(set.lang) && !isSubset(set.id)) // subsets come with their main set
         .sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.name.localeCompare(b.name));
     } else if (type === "illustrator") {
       template.items = await loadIllustrators();
@@ -5665,9 +5710,17 @@ const newColor = () => DEFAULT_COLORS[binders.length % DEFAULT_COLORS.length];
 async function makeSetMasterBinder(set) {
   templateStatus(`Loading the cards of ${set.name}…`);
   const full = await fetchJson(`${CONFIG.apiBase}/${set.lang}/sets/${encodeURIComponent(set.id)}`);
-  const cards = (full.cards || [])
-    .map((card) => ({ id: card.id, localId: card.localId, name: card.name, image: card.image, lang: set.lang, setName: full.name || set.name }))
-    .sort((a, b) => collator.compare(String(a.localId), String(b.localId)));
+  const ofSet = (data) =>
+    (data.cards || [])
+      .map((card) => ({ id: card.id, localId: card.localId, name: card.name, image: card.image, lang: set.lang, setName: data.name || set.name }))
+      .sort((a, b) => collator.compare(String(a.localId), String(b.localId)));
+  // Its subsets after it (Hidden Fates, then its Shiny Vault)
+  const subsets = await Promise.all(
+    withSubsets(set.lang, set.id)
+      .slice(1)
+      .map((id) => fetchJson(`${CONFIG.apiBase}/${set.lang}/sets/${encodeURIComponent(id)}`)),
+  );
+  const cards = [full, ...subsets].flatMap(ofSet);
   if (!cards.length) throw new Error("This set has no cards yet");
   templateStatus(`Putting ${cards.length} cards into the binder…`);
   const binder = await createBinder({ name: `${full.name || set.name} · ${set.lang.toUpperCase()}`, color: newColor(), icon: "menu_book", kind: "binder", layout: "3x3" });
