@@ -1478,6 +1478,31 @@ input.set-search {
   text-transform: uppercase;
 }
 
+.card-menu button.menu-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.menu-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: #9ca3af;
+}
+
+.menu-icon .material-symbols-rounded {
+  font-size: 20px;
+}
+
+.menu-icon .traq-icon {
+  width: 20px;
+  height: 20px;
+}
+
 .menu-divider {
   height: 1px;
   margin: 6px 4px;

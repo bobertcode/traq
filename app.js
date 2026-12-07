@@ -1702,7 +1702,7 @@ function closeCardMenu() {
 function openCardMenu(anchor, items) {
   closeCardMenu();
 
-  items.forEach(({ label, action, danger, heading }) => {
+  items.forEach(({ label, action, danger, heading, icon }) => {
     if (heading !== undefined) {
       const title = document.createElement("div");
       title.className = heading ? "menu-heading" : "menu-divider";
@@ -1715,7 +1715,16 @@ function openCardMenu(anchor, items) {
     item.type = "button";
     item.role = "menuitem";
     item.className = danger ? "danger" : "";
-    item.textContent = label;
+    if (icon) {
+      // A little icon before the label
+      item.classList.add("menu-with-icon");
+      const symbol = document.createElement("span");
+      symbol.className = "menu-icon";
+      setIcon(symbol, icon);
+      item.append(symbol, Object.assign(document.createElement("span"), { textContent: label }));
+    } else {
+      item.textContent = label;
+    }
     item.addEventListener("click", () => {
       closeCardMenu();
       action();
@@ -5390,6 +5399,8 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
 //   page.wants = [National Pokédex number or null, ...] per pocket.
 // - Pokémon master set: a collection with every card of one Pokémon (by its
 //   Pokédex number, so ex, V, … too) in one language, chosen after the Pokémon.
+// - Illustrator: a collection with every card one illustrator drew, in one
+//   language or all of them, chosen after the illustrator.
 
 const GENERATIONS = [
   ["Generation I", "Kanto", 1, 151],
@@ -5404,7 +5415,7 @@ const GENERATIONS = [
 ];
 
 const templateDialog = $("templateDialog");
-const template = { type: null, busy: false, items: [], pokemon: null };
+const template = { type: null, busy: false, items: [], pokemon: null, illustrator: null, drawn: null };
 
 const pokemonNameOf = (number) => pokemonNames?.find(([id]) => id === Number(number))?.[1] || "";
 const templateLanguages = () => (filtersFor("search").langs.length ? [...filtersFor("search").langs] : [...CONFIG.languages]);
@@ -5415,18 +5426,20 @@ function templateStatus(text) {
 }
 
 async function openTemplate(type) {
-  Object.assign(template, { type, busy: false, items: [], pokemon: null });
-  const titles = { set: "Master set", dex: "Pokédex", pokemon: "Pokémon master set" };
+  Object.assign(template, { type, busy: false, items: [], pokemon: null, illustrator: null, drawn: null });
+  const titles = { set: "Master set", dex: "Pokédex", pokemon: "Pokémon master set", illustrator: "Illustrator" };
   const notes = {
     set: "A binder with every card of the set in its pockets, in card number order. Hold a card to mark it collected.",
     dex: "A binder with a pocket for every Pokémon, in Pokédex order. Tap a pocket to find a card of its Pokémon.",
     pokemon: "A collection with every card of one Pokémon in one language. Choose the Pokémon, then the language.",
+    illustrator: "A collection with every card one illustrator drew. Choose the illustrator, then the language.",
   };
   $("templateTitle").textContent = titles[type];
   $("templateNote").textContent = notes[type];
   $("templateSearch").value = "";
   $("templateSearch").hidden = type === "dex";
-  $("templateSearch").placeholder = type === "set" ? "Search sets (name or code)" : "Search Pokémon (name or number)";
+  $("templateSearch").placeholder =
+    type === "set" ? "Search sets (name or code)" : type === "illustrator" ? "Search illustrators" : "Search Pokémon (name or number)";
   $("templateList").replaceChildren();
   templateStatus("Loading…");
   templateDialog.showModal();
@@ -5438,6 +5451,8 @@ async function openTemplate(type) {
         .flatMap((map) => [...map.values()])
         .filter((set) => langs.has(set.lang))
         .sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.name.localeCompare(b.name));
+    } else if (type === "illustrator") {
+      template.items = await loadIllustrators();
     } else if (type === "dex") {
       template.items = [...GENERATIONS.map(([name, region, from, to]) => ({ name, region, from, to })), { name: "National Pokédex", region: "All generations", from: 1, to: 1025 }];
     } else {
@@ -5460,6 +5475,80 @@ function chooseTemplatePokemon(entry) {
   $("templateTitle").textContent = `${entry[1]} master set`;
   $("templateNote").textContent = "Which language? All cards will be in it: its sets, its promos.";
   $("templateSearch").hidden = true;
+  renderTemplateList();
+}
+
+// ---------- Illustrators ----------
+// Every language's list of illustrators, one entry per name (the same name
+// written in other capitals is the same person): { name, variants: { lang:
+// [exact names] } }. The API only finds cards by the exact name.
+let illustrators = null;
+async function loadIllustrators() {
+  if (illustrators) return illustrators;
+  const lists = await Promise.all(
+    CONFIG.languages.map((language) => fetchList(`${CONFIG.apiBase}/${language}/illustrators`).catch(() => [])),
+  );
+  const byName = new Map();
+  lists.forEach((names, index) => {
+    const language = CONFIG.languages[index];
+    names.forEach((raw) => {
+      const exact = String(raw || "").trim();
+      if (!exact || exact.includes('""')) return; // broken entries
+      const key = exact.toLocaleLowerCase().replace(/\s+/g, " ");
+      let entry = byName.get(key);
+      if (!entry) byName.set(key, (entry = { name: exact, key, variants: {} }));
+      // Show the name as written in mixed case if there is such a spelling
+      if (entry.name === entry.name.toUpperCase() && exact !== exact.toUpperCase()) entry.name = exact;
+      (entry.variants[language] ||= []).includes(exact) || entry.variants[language].push(exact);
+    });
+  });
+  if (!byName.size) throw new Error("No illustrators");
+  illustrators = [...byName.values()].sort((a, b) => collator.compare(a.name, b.name));
+  return illustrators;
+}
+
+// Illustrators whose name starts with what was typed first, then the ones
+// with it anywhere in their name (or a word of it)
+function findIllustrators(query) {
+  const typed = query.toLocaleLowerCase().replace(/\s+/g, " ");
+  if (!typed) return template.items;
+  const starts = [];
+  const contains = [];
+  template.items.forEach((entry) => {
+    if (entry.key.startsWith(typed)) starts.push(entry);
+    else if (entry.key.includes(typed)) contains.push(entry);
+  });
+  return [...starts, ...contains];
+}
+
+// The illustrator is chosen: find their cards in every language, then the
+// language (or all of them)
+async function chooseTemplateIllustrator(entry) {
+  template.illustrator = entry;
+  template.drawn = null;
+  $("templateTitle").textContent = entry.name;
+  $("templateNote").textContent = "Which language? Every card they drew in it goes into the collection.";
+  $("templateSearch").hidden = true;
+  $("templateList").replaceChildren();
+  templateStatus(`Looking for every card ${entry.name} drew…`);
+  const drawn = {};
+  // Pocket cards are left out: their sets need to be known
+  await Promise.all(Object.keys(entry.variants).map((language) => loadSets(language).catch(() => {})));
+  await Promise.all(
+    Object.entries(entry.variants).map(async ([language, names]) => {
+      const found = new Map();
+      for (const name of names) {
+        const list = await fetchList(`${CONFIG.apiBase}/${language}/cards?illustrator=eq:${encodeURIComponent(name)}`).catch(() => []);
+        list.forEach((card) => {
+          const record = { id: card.id, localId: card.localId, name: card.name, image: card.image, lang: language };
+          if (!isPocketCard(record)) found.set(cardKey(record), record);
+        });
+      }
+      if (found.size) drawn[language] = [...found.values()];
+    }),
+  );
+  if (template.illustrator !== entry) return; // went back meanwhile
+  template.drawn = drawn;
   renderTemplateList();
 }
 
@@ -5496,6 +5585,37 @@ function renderTemplateList() {
     rows = template.items.map((generation) =>
       templateRow(generation.name, `${generation.region} · #${generation.from}–${generation.to} · ${generation.to - generation.from + 1} Pokémon`, () => makePokedexBinder(generation)),
     );
+  } else if (template.type === "illustrator") {
+    const entry = template.illustrator;
+    if (entry && template.drawn) {
+      // Step 2: the language (or all of them), with how many cards in each
+      const languages = CONFIG.languages.filter((language) => template.drawn[language]);
+      const total = languages.reduce((sum, language) => sum + template.drawn[language].length, 0);
+      rows = languages.map((language) =>
+        templateRow(LANGUAGE_NAMES[language] || language.toUpperCase(), countLabel(template.drawn[language].length), () =>
+          makeIllustratorCollection(entry, [language]),
+        ),
+      );
+      if (languages.length > 1) {
+        rows.unshift(templateRow("All languages", `${countLabel(total)} · ${languages.map((language) => language.toUpperCase()).join(" · ")}`, () => makeIllustratorCollection(entry, languages)));
+      }
+      if (!rows.length) {
+        templateStatus(`No cards by ${entry.name} found.`);
+        return;
+      }
+    } else if (!entry) {
+      // Step 1: the illustrator
+      rows = findIllustrators(query)
+        .slice(0, 80)
+        .map((entry) => {
+          const languages = CONFIG.languages.filter((language) => entry.variants[language]);
+          const row = templateRow(entry.name, languages.map((language) => language.toUpperCase()).join(" · "), null);
+          row.addEventListener("click", () => chooseTemplateIllustrator(entry));
+          return row;
+        });
+    } else {
+      return; // still looking for their cards
+    }
   } else if (template.pokemon) {
     // Step 2: the language of all its cards
     const [number, english, japanese] = template.pokemon;
@@ -5601,6 +5721,18 @@ async function makePokemonMasterSet(number, english, japanese, language) {
   const binder = await createBinder({ name: `${english} master set · ${language.toUpperCase()}`, color: newColor(), icon: `pkmn:${number}`, kind: "collection" });
   await addCards(binder, [...found.values()]);
   showToast(`${found.size} ${english} cards: use + on the ones you have.`);
+  return binder;
+}
+
+// Every card one illustrator drew, in the chosen languages
+async function makeIllustratorCollection(entry, languages) {
+  const cards = languages.flatMap((language) => template.drawn?.[language] || []);
+  if (!cards.length) throw new Error(`No cards by ${entry.name}`);
+  templateStatus(`Adding ${cards.length} cards…`);
+  const suffix = languages.length === 1 ? ` · ${languages[0].toUpperCase()}` : "";
+  const binder = await createBinder({ name: `${entry.name}${suffix}`, color: newColor(), icon: "palette", kind: "collection" });
+  await addCards(binder, cards);
+  showToast(`${countLabel(cards.length)} by ${entry.name}: use + on the ones you have.`);
   return binder;
 }
 
@@ -7527,17 +7659,21 @@ $("detailAdd").addEventListener("click", () => {
   if (detailCard) openPicker(detailCard);
 });
 
-// + New: a collection (a list), a binder (pages with pockets) or a Tomobako
-// (people, each with the cards meant for them)
+// + New, grouped by type: collections (lists), binders (pages with pockets)
+// and Tomobako (people, each with the cards meant for them); under each
+// type the empty one first, then the ones that come filled in
 $("newBinder").addEventListener("click", () => {
   openCardMenu($("newBinder"), [
-    { label: "New collection", action: () => openBinderEditor(null, null, "collection") },
-    { label: "New binder", action: () => openBinderEditor(null, null, "binder") },
-    { label: "New Tomobako", action: () => openBinderEditor(null, null, "tomodachi") },
-    { heading: "Ready-made" },
-    { label: "Pokédex", action: () => openTemplate("dex") },
-    { label: "Master set", action: () => openTemplate("set") },
-    { label: "Pokémon master set", action: () => openTemplate("pokemon") },
+    { heading: "Collection" },
+    { label: "New collection", icon: "format_list_bulleted", action: () => openBinderEditor(null, null, "collection") },
+    { label: "Pokémon master set", icon: "kid_star", action: () => openTemplate("pokemon") },
+    { label: "Illustrator", icon: "palette", action: () => openTemplate("illustrator") },
+    { heading: "Binder" },
+    { label: "New binder", icon: "menu_book", action: () => openBinderEditor(null, null, "binder") },
+    { label: "Master set", icon: "collections_bookmark", action: () => openTemplate("set") },
+    { label: "Pokédex", icon: "traq:ball", action: () => openTemplate("dex") },
+    { heading: "Tomobako" },
+    { label: "New Tomobako", icon: "group", action: () => openBinderEditor(null, null, "tomodachi") },
   ]);
 });
 // A person's cards go back to their Tomobako

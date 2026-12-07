@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.108",
+    "date": "2026-12-07",
+    "changes": [
+      "New menu grouped by type with icons",
+      "Illustrator collections: every card one illustrator drew"
+    ]
+  },
+  {
     "version": "v0.00.107",
     "date": "2026-12-02",
     "changes": [
