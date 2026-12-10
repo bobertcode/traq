@@ -1670,6 +1670,44 @@ function sideLines(rough, contour) {
   return Object.values(lines).some((line) => !line) ? null : lines;
 }
 
+// A card's corners are rounded (radius 3 mm on a 63 mm card): the outline
+// passes about 0.41 x 3 / 63 = 2 % of the card's width inside the point where
+// its straight sides meet. A top-loader's opening, the artwork's frame and a
+// sleeve are square there (well under 1 %); a top-loader's outside is rounded
+// less (relative to its size). The middle of the 4 corners' cuts, as a share
+// of the shorter side.
+const CARD_CORNER_CUT = 0.0195;
+const CARD_CORNER_CUT_RANGE = [0.0145, 0.03];
+function cornerCut(corners, points) {
+  const short = Math.min(
+    Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]),
+    Math.hypot(corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]),
+  );
+  const cuts = corners.map(([cx, cy]) => {
+    let nearest = Infinity;
+    for (let k = 0; k < points.length; k += 2) nearest = Math.min(nearest, Math.hypot(points[k] - cx, points[k + 1] - cy));
+    return nearest / short;
+  });
+  cuts.sort((x, y) => x - y);
+  return (cuts[1] + cuts[2]) / 2;
+}
+
+// Of two outlines, is a the card rather than b? Rounded like a card first
+// (the card, not the top-loader's opening or the artwork frame); of two
+// rounded ones the one rounded most like a card (not the top-loader's
+// outside); else the bigger one (the card, not its artwork frame, which on
+// some cards is rounded too)
+function betterCardOutline(a, b) {
+  const rounded = (o) => o.cut >= CARD_CORNER_CUT_RANGE[0] && o.cut <= CARD_CORNER_CUT_RANGE[1];
+  if (rounded(a) !== rounded(b)) return rounded(a);
+  if (rounded(a)) {
+    const da = Math.abs(a.cut - CARD_CORNER_CUT);
+    const db = Math.abs(b.cut - CARD_CORNER_CUT);
+    if (Math.abs(da - db) > 0.002) return da < db;
+  }
+  return a.area > b.area;
+}
+
 // The card's rough outline on a small copy: { lines, mapWidth } or null
 function openCvOutline(source) {
   const width = source.naturalWidth || source.width;
@@ -1730,10 +1768,12 @@ function openCvOutline(source) {
         if (!insidePhoto(corners) || !cardShape(corners, CV_SHAPE_TOLERANCE)) continue;
         if (cardRatioError(corners) > CV_RATIO_TOLERANCE || edgeSupport(thick.data, w, h, corners) < 0.6) continue;
         const area = cv.contourArea(shape);
-        if (!best || area > best.area) best = { area, lines };
+        const candidate = { area, lines, cut: cornerCut(corners, contour.data32S) };
+        if (!best || betterCardOutline(candidate, best)) best = candidate;
       }
     }
-    return best && { lines: best.lines, mapWidth: w };
+    const rounded = best && best.cut >= CARD_CORNER_CUT_RANGE[0] && best.cut <= CARD_CORNER_CUT_RANGE[1];
+    return best && { lines: best.lines, mapWidth: w, rounded };
   } finally {
     mats.forEach((mat) => mat.delete());
   }
@@ -1745,14 +1785,31 @@ function cornersWithOpenCV(source) {
   try {
     const outline = openCvOutline(source);
     if (!outline) return null;
-    return exactCorners(source, outline.lines, outline.mapWidth, 0.018, {
-      shapeTolerance: CV_SHAPE_TOLERANCE,
-      ratioTolerance: CV_RATIO_TOLERANCE,
-    });
+    const tolerance = { shapeTolerance: CV_SHAPE_TOLERANCE, ratioTolerance: CV_RATIO_TOLERANCE };
+    if (!outline.rounded) return exactCorners(source, outline.lines, outline.mapWidth, 0.018, tolerance);
+    // The card itself (its rounded corners) was found, within a few pixels:
+    // placed exactly only close by, so a top-loader's edge right next to the
+    // card can't be taken instead; as found if that doesn't work
+    return exactCorners(source, outline.lines, outline.mapWidth, 0.008, tolerance) || outlineCorners(source, outline);
   } catch (error) {
     console.error("OpenCV outline:", error);
     return null;
   }
+}
+
+// An outline's corners in the source's pixels (upright: top-left first)
+function outlineCorners(source, { lines, mapWidth }) {
+  const k = (source.naturalWidth || source.width) / mapWidth;
+  const scaled = Object.fromEntries(Object.entries(lines).map(([name, line]) => [name, { slope: line.slope, offset: line.offset * k }]));
+  const corners = [
+    crossLines(scaled.left, scaled.top),
+    crossLines(scaled.right, scaled.top),
+    crossLines(scaled.right, scaled.bottom),
+    crossLines(scaled.left, scaled.bottom),
+  ];
+  const shape = cardShape(corners, CV_SHAPE_TOLERANCE);
+  if (!shape) return null;
+  return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
 }
 
 // The card's 4 corners in the picture (top-left, top-right, bottom-right,

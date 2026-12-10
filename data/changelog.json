@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.118",
+    "date": "2026-12-10",
+    "changes": [
+      "Centering scan: cards in a top-loader are found by their own rounded corners, not the top-loader's opening, so the edge lines meet the card's corners"
+    ]
+  },
+  {
     "version": "v0.00.117",
     "date": "2026-12-10",
     "changes": [
