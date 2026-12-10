@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.126",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan reports: new Crop button next to Adjust lines and Save photo. Drag the frame around the card to cut away a sleeve, case or top loader; Done measures the centering again from the cropped photo. The whole photo is kept, so you can crop again (or pick Whole photo)"
+    ]
+  },
+  {
     "version": "v0.00.125",
     "date": "2026-12-10",
     "changes": [

@@ -4202,6 +4202,38 @@ input.scan-search {
   opacity: 0.4;
 }
 
+/* Crop: the whole photo, a frame to drag, outside it darkened */
+.crop-view {
+  display: flex;
+  justify-content: center;
+}
+
+.crop-svg {
+  display: block;
+  max-width: 100%;
+  max-height: 60dvh;
+  touch-action: none; /* dragging the frame doesn't scroll */
+}
+
+.crop-shade {
+  fill: rgb(0 0 0 / 55%);
+}
+
+.crop-frame {
+  fill: none;
+  stroke: white;
+}
+
+.crop-handle {
+  fill: white;
+  stroke: rgb(0 0 0 / 50%);
+}
+
+.crop-photo .crop-whole {
+  color: inherit;
+  opacity: 0.8;
+}
+
 .line-steps-hint {
   margin: 10px 0 0;
   font-size: 13px;

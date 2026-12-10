@@ -3218,9 +3218,18 @@ function createReportSide(report, sideName) {
   });
   adjust.addEventListener("click", () => openLineSteps(report, sideName));
 
+  // Crop: cut away a sleeve, case or top loader, then measure again
+  const crop = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Crop",
+  });
+  crop.disabled = !side.original;
+  crop.addEventListener("click", () => openCropPhoto(report, sideName));
+
   const actions = document.createElement("div");
   actions.className = "report-actions";
-  actions.append(adjust, save);
+  actions.append(crop, adjust, save);
   box.append(figure, actions, numbers);
   return box;
 }
@@ -3897,6 +3906,171 @@ function openLineSteps(report, sideName) {
   document.body.appendChild(dialog);
   dialog.showModal();
   show();
+}
+
+// ---------- Crop: the photo as taken, cut to a frame, measured again ----------
+// For a card in a sleeve, case or top loader: drag the frame just around the
+// card (or exactly onto its edge) so the plastic's edges are left out, then
+// Done measures the centering again from the cropped photo. The photo as
+// taken stays kept (side.original), with the frame (side.crop: shares of it),
+// so cropping again starts from the whole photo.
+
+const CROP_GRAB_PX = 28; // how near (screen px) a corner or edge can be grabbed
+const CROP_MIN = 0.08; // the frame's smallest width / height (share of the photo)
+
+async function openCropPhoto(report, sideName) {
+  const side = report.sides[sideName];
+  if (!side?.original) return;
+  const photo = await blobToImage(side.original);
+  const W = photo.naturalWidth;
+  const H = photo.naturalHeight;
+
+  // Start: the last frame, else around the card found (a little room), else all
+  const clamp01 = (value) => Math.min(1, Math.max(0, value));
+  let rect = side.crop ? { ...side.crop } : { l: 0, t: 0, r: 1, b: 1 };
+  if (!side.crop && side.corners) {
+    const xs = side.corners.map(([x]) => x);
+    const ys = side.corners.map(([, y]) => y);
+    const room = 0.03;
+    rect = { l: clamp01(Math.min(...xs) - room), t: clamp01(Math.min(...ys) - room), r: clamp01(Math.max(...xs) + room), b: clamp01(Math.max(...ys) + room) };
+  }
+
+  const dialog = document.createElement("dialog");
+  dialog.className = "small-dialog line-steps crop-photo";
+  dialog.innerHTML = `
+    <div class="line-steps-head">
+      <h2 class="dialog-title">Crop photo</h2>
+      <button type="button" class="link-button crop-whole">Whole photo</button>
+    </div>
+    <div class="line-steps-view crop-view"></div>
+    <p class="muted line-steps-hint">Drag the corners or edges so the sleeve, case or top loader is cut away: just around the card, or exactly on its edge. Done measures the centering again.</p>
+    <div class="detail-actions">
+      <button type="button" class="secondary-button crop-cancel">Cancel</button>
+      <button type="button" class="primary-button crop-done">Done</button>
+    </div>`;
+  const view = dialog.querySelector(".crop-view");
+  const svg = svgElement("svg", { class: "crop-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet" });
+  svg.style.aspectRatio = `${W} / ${H}`;
+  const image = svgElement("image", { width: W, height: H, preserveAspectRatio: "none" });
+  const url = URL.createObjectURL(side.original);
+  image.setAttribute("href", url);
+  // Outside the frame darkened (one path with a hole), the frame, its corners
+  const shade = svgElement("path", { class: "crop-shade", "fill-rule": "evenodd" });
+  const frame = svgElement("rect", { class: "crop-frame" });
+  const handles = [0, 1, 2, 3].map(() => svgElement("circle", { class: "crop-handle" }));
+  svg.append(image, shade, frame, ...handles);
+  view.appendChild(svg);
+
+  // Photo px per screen px (the photo is shown whole)
+  const unit = () => W / (svg.getBoundingClientRect().width || 360);
+  const draw = () => {
+    const [l, t, r, b] = [rect.l * W, rect.t * H, rect.r * W, rect.b * H];
+    shade.setAttribute("d", `M0 0H${W}V${H}H0Z M${l} ${t}H${r}V${b}H${l}Z`);
+    const u = unit();
+    Object.entries({ x: l, y: t, width: r - l, height: b - t, "stroke-width": u * 2 }).forEach(([name, value]) => frame.setAttribute(name, value));
+    [[l, t], [r, t], [r, b], [l, b]].forEach(([x, y], i) => {
+      handles[i].setAttribute("cx", x);
+      handles[i].setAttribute("cy", y);
+      handles[i].setAttribute("r", u * 7);
+    });
+  };
+
+  // Dragging: a corner, an edge, or (inside) the whole frame
+  let grab = null;
+  const toPhoto = (event) => {
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    return { x: point.x / W, y: point.y / H };
+  };
+  svg.addEventListener("pointerdown", (event) => {
+    const p = toPhoto(event);
+    const reachX = (CROP_GRAB_PX * unit()) / W;
+    const reachY = (CROP_GRAB_PX * unit()) / H;
+    const near = (a, b, reach) => Math.abs(a - b) <= reach;
+    const insideX = p.x > rect.l - reachX && p.x < rect.r + reachX;
+    const insideY = p.y > rect.t - reachY && p.y < rect.b + reachY;
+    const edges = [];
+    if (insideY && near(p.x, rect.l, reachX)) edges.push("l");
+    else if (insideY && near(p.x, rect.r, reachX)) edges.push("r");
+    if (insideX && near(p.y, rect.t, reachY)) edges.push("t");
+    else if (insideX && near(p.y, rect.b, reachY)) edges.push("b");
+    if (!edges.length && !(p.x > rect.l && p.x < rect.r && p.y > rect.t && p.y < rect.b)) return;
+    grab = { edges, start: p, from: { ...rect } };
+    svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  svg.addEventListener("pointermove", (event) => {
+    if (!grab) return;
+    const p = toPhoto(event);
+    const dx = p.x - grab.start.x;
+    const dy = p.y - grab.start.y;
+    const from = grab.from;
+    if (!grab.edges.length) {
+      // The whole frame, kept inside the photo
+      const x = Math.min(1 - from.r, Math.max(-from.l, dx));
+      const y = Math.min(1 - from.b, Math.max(-from.t, dy));
+      rect = { l: from.l + x, r: from.r + x, t: from.t + y, b: from.b + y };
+    } else {
+      const next = { ...from };
+      if (grab.edges.includes("l")) next.l = Math.min(from.r - CROP_MIN, clamp01(from.l + dx));
+      if (grab.edges.includes("r")) next.r = Math.max(from.l + CROP_MIN, clamp01(from.r + dx));
+      if (grab.edges.includes("t")) next.t = Math.min(from.b - CROP_MIN, clamp01(from.t + dy));
+      if (grab.edges.includes("b")) next.b = Math.max(from.t + CROP_MIN, clamp01(from.b + dy));
+      rect = next;
+    }
+    draw();
+  });
+  const end = () => (grab = null);
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+
+  dialog.querySelector(".crop-whole").addEventListener("click", () => {
+    rect = { l: 0, t: 0, r: 1, b: 1 };
+    draw();
+  });
+  dialog.querySelector(".crop-cancel").addEventListener("click", () => dialog.close());
+  const done = dialog.querySelector(".crop-done");
+  done.addEventListener("click", async () => {
+    done.disabled = true;
+    done.textContent = "Measuring…";
+    const ok = await attempt(async () => {
+      const whole = rect.l <= 0.001 && rect.t <= 0.001 && rect.r >= 0.999 && rect.b >= 0.999;
+      let blob = side.original;
+      if (!whole) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((rect.r - rect.l) * W));
+        canvas.height = Math.max(1, Math.round((rect.b - rect.t) * H));
+        canvas.getContext("2d").drawImage(photo, rect.l * W, rect.t * H, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+        blob = await canvasToBlob(canvas, 0.92);
+      }
+      // Not lined up with the camera's outline anymore: found in the cropped photo
+      const fresh = await buildSide(blob, false);
+      report.sides[sideName] = {
+        ...fresh,
+        original: side.original, // the whole photo stays, to crop again
+        corners: null, // (shares of the cropped photo, not of the original)
+        crop: whole ? null : rect,
+        fromCamera: side.fromCamera,
+      };
+      try {
+        await saveScanReport(report);
+      } catch (error) {
+        report.sides[sideName] = side;
+        throw error;
+      }
+    }, "Could not crop the photo.");
+    done.disabled = false;
+    done.textContent = "Done";
+    if (ok) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    URL.revokeObjectURL(url);
+    dialog.remove();
+    renderScanReport();
+  });
+
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  draw();
 }
 
 $("reportBack").addEventListener("click", () => showView("grades"));
