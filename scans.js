@@ -2947,7 +2947,8 @@ const editingReport = (report) => Boolean(report && reportEdit?.reportId === rep
 
 // A copy to go back to: the sides' settings (photos themselves never change,
 // they're only replaced) and the linked card
-const copySide = (side) => side && { ...side, lines: { ...side.lines }, auto: { ...side.auto }, stats: { ...side.stats } };
+const copySide = (side) =>
+  side && { ...side, lines: { ...side.lines }, auto: { ...side.auto }, stats: { ...side.stats }, tilts: side.tilts ? { ...side.tilts } : null };
 
 function startReportEdit(report) {
   reportEdit = {
@@ -3318,6 +3319,7 @@ function createReportSide(report, sideName) {
           report.sides[sideName] = await buildSide(side.original, side.fromCamera, { aim: side.aim ?? null });
         } else {
           side.lines = { ...side.auto };
+          side.tilts = null;
           side.adjusted = false;
         }
       },
@@ -3342,7 +3344,7 @@ function createReportSide(report, sideName) {
         const cropped = !side.cropped;
         const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), cropped, cropped ? null : side.prior || null);
         if (side.stats?.turned != null) stats.turned = side.stats.turned;
-        Object.assign(side, { lines, auto: { ...lines }, stats, cropped, adjusted: false });
+        Object.assign(side, { lines, auto: { ...lines }, stats, cropped, tilts: null, adjusted: false });
       },
       "Could not measure the picture again.",
     ),
@@ -3393,7 +3395,7 @@ function createReportSide(report, sideName) {
 
   const hint = Object.assign(document.createElement("p"), {
     className: "muted report-hint",
-    textContent: "Drag a line onto the card's edge (white: outer edge, green: where the border ends).",
+    textContent: "Drag a line onto the card's edge (white: outer edge, green: where the border ends). Drag one of its dots, or near its end, to tilt it so both ends line up.",
   });
   hint.hidden = !dragging;
 
@@ -3444,6 +3446,11 @@ async function turnSide(side) {
   side.thumb = await canvasToBlob(thumbCanvas, 0.8);
   side.lines = mirror(side.lines);
   side.auto = mirror(side.auto);
+  // Turned around, a line's tilt stays the same (both its ends swap sides)
+  if (side.tilts) {
+    const pairs = { oL: "oR", iL: "iR", iR: "iL", oR: "oL", oT: "oB", iT: "iB", iB: "iT", oB: "oT" };
+    side.tilts = Object.fromEntries(Object.entries(side.tilts).map(([key, tilt]) => [pairs[key], tilt]));
+  }
 }
 
 // Camera or upload for one side of a report
@@ -3509,30 +3516,56 @@ const bowAt = (bow, t) => {
   // Scans measured with v0.00.082–086: a curve c·t² + d·t⁴
   return bow.c * (u * u - 1 / 12) + (bow.d || 0) * (u ** 4 - 1 / 80);
 };
+// Tilted lines (Adjust lines: one end dragged): side.tilts[key] is how much
+// further the line is at the card's bottom / right end than at its top /
+// left end (share of the picture's width or height); lines[key] stays its
+// position in the middle, which the centering is measured from
+const isVerticalLine = (key) => key.endsWith("L") || key.endsWith("R");
+const tiltOf = (side, key) => side.tilts?.[key] || 0;
+
+// Where along the card a point is: -1 at its top / left edge, 1 at its
+// bottom / right edge (along: share of the picture's height or width)
+function alongCard(side, key, along) {
+  const { lines } = side;
+  const [a, b] = isVerticalLine(key) ? [lines.oT, lines.oB] : [lines.oL, lines.oR];
+  return (along - (a + b) / 2) / ((b - a) / 2 || 1);
+}
+
+// The line's position (share) at a point along it, tilt included
+const lineAt = (side, key, along) => side.lines[key] + (tiltOf(side, key) / 2) * alongCard(side, key, along);
+
 function linePoints(side, key) {
   const { w, h, lines } = side;
   const bends = side.bends;
-  const isVertical = key.endsWith("L") || key.endsWith("R");
-  const at = lines[key] * (isVertical ? w : h);
-  if (!bends) return isVertical ? [[at, 0], [at, h]] : [[0, at], [w, at]];
-  const steps = 48;
+  const isVertical = isVerticalLine(key);
+  const size = isVertical ? w : h;
+  const length = isVertical ? h : w;
+  const steps = bends ? 48 : 1;
   const points = [];
   for (let k = 0; k <= steps; k++) {
-    const along = ((isVertical ? h : w) * k) / steps;
-    let offset;
-    if (isVertical) {
-      const t = Math.max(-1, Math.min(1, (along / h - (lines.oT + lines.oB) / 2) / ((lines.oB - lines.oT) / 2)));
-      const share = Math.max(0, Math.min(1, (lines[key] - lines.oL) / (lines.oR - lines.oL)));
-      offset = (bowAt(bends.left, t) * (1 - share) + bowAt(bends.right, t) * share) * w;
-      points.push([at + offset, along]);
-    } else {
-      const t = Math.max(-1, Math.min(1, (along / w - (lines.oL + lines.oR) / 2) / ((lines.oR - lines.oL) / 2)));
-      const share = Math.max(0, Math.min(1, (lines[key] - lines.oT) / (lines.oB - lines.oT)));
-      offset = (bowAt(bends.top, t) * (1 - share) + bowAt(bends.bottom, t) * share) * h;
-      points.push([along, at + offset]);
+    const along = k / steps;
+    let offset = 0;
+    if (bends) {
+      const t = Math.max(-1, Math.min(1, alongCard(side, key, along)));
+      if (isVertical) {
+        const share = Math.max(0, Math.min(1, (lines[key] - lines.oL) / (lines.oR - lines.oL)));
+        offset = bowAt(bends.left, t) * (1 - share) + bowAt(bends.right, t) * share;
+      } else {
+        const share = Math.max(0, Math.min(1, (lines[key] - lines.oT) / (lines.oB - lines.oT)));
+        offset = bowAt(bends.top, t) * (1 - share) + bowAt(bends.bottom, t) * share;
+      }
     }
+    const at = (lineAt(side, key, along) + offset) * size;
+    points.push(isVertical ? [at, along * length] : [along * length, at]);
   }
   return points;
+}
+
+// Where a line's two ends are dragged: in the margin around the card
+// (above and below it for the left / right lines, beside it for the others)
+function lineEnds(side, key) {
+  const { lines } = side;
+  return isVerticalLine(key) ? [lines.oT / 2, (1 + lines.oB) / 2] : [lines.oL / 2, (1 + lines.oR) / 2];
 }
 
 function drawLines(svg, side, editable) {
@@ -3540,16 +3573,13 @@ function drawLines(svg, side, editable) {
   const unit = Math.min(w, h) / 100; // 1 % of the picture's short side
   svg.replaceChildren();
 
-  const vertical = (key) => ({ x1: lines[key] * w, y1: 0, x2: lines[key] * w, y2: h });
-  const horizontal = (key) => ({ x1: 0, y1: lines[key] * h, x2: w, y2: lines[key] * h });
-
   LINE_KEYS.forEach((key) => {
-    const position = key.endsWith("L") || key.endsWith("R") ? vertical(key) : horizontal(key);
     const outer = key.startsWith("o");
+    const points = linePoints(side, key).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
     // Just the dashes: thin and long, nothing behind them; along the card's bow
     svg.appendChild(
       svgElement("polyline", {
-        points: linePoints(side, key).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
+        points,
         fill: "none",
         class: outer ? "line-outer" : "line-inner",
         "stroke-width": unit * 0.13,
@@ -3557,7 +3587,15 @@ function drawLines(svg, side, editable) {
       }),
     );
     if (editable) {
-      svg.appendChild(svgElement("line", { ...position, class: "line-handle", "data-key": key, "stroke-width": unit * 6 }));
+      svg.appendChild(svgElement("polyline", { points, fill: "none", class: "line-handle", "data-key": key, "stroke-width": unit * 6 }));
+      // Its two ends, each to drag on its own (the line tilts)
+      lineEnds(side, key).forEach((along) => {
+        const at = lineAt(side, key, along);
+        const [cx, cy] = isVerticalLine(key) ? [at * w, along * h] : [along * w, at * h];
+        svg.appendChild(
+          svgElement("circle", { cx, cy, r: unit * 1.1, class: `line-end ${outer ? "line-end-outer" : "line-end-inner"}`, "stroke-width": unit * 0.25 }),
+        );
+      });
     }
   });
 
@@ -3952,42 +3990,80 @@ function addMagnifier(figure, picture, overlay, dragging) {
   figure.addEventListener("lostpointercapture", end);
 }
 
-// Adjust lines: drag a line (finger or mouse) to move it
+// Adjust lines: drag a line (finger or mouse). Grabbed in its middle, it
+// moves as a whole; grabbed near one of its ends (the dots beside the card,
+// or close to a corner), only that end moves and the line tilts around its
+// other end, so it can lie along an edge that isn't quite straight
+const LINE_GRAB_PX = 28; // how far from a line it can still be grabbed
+const LINE_END_ZONE = 0.55; // from here along the card (0 middle, 1 corner): an end
+const MAX_TILT = 0.08;
+
 function enableDragging(svg, side, redraw, save) {
-  let key = null;
+  let grab = null;
 
   const position = (event) => {
     const box = svg.getBoundingClientRect();
     return {
+      box,
       x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),
       y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)),
     };
   };
 
   svg.addEventListener("pointerdown", (event) => {
-    const handle = event.target.closest?.(".line-handle");
-    if (!handle) return;
-    key = handle.dataset.key;
+    const { box, x, y } = position(event);
+    // The nearest line (tilted lines included), if close enough
+    let best = null;
+    LINE_KEYS.forEach((key) => {
+      const vertical = isVerticalLine(key);
+      const distance = vertical ? Math.abs(x - lineAt(side, key, y)) * box.width : Math.abs(y - lineAt(side, key, x)) * box.height;
+      if (!best || distance < best.distance) best = { key, distance };
+    });
+    if (!best || best.distance > LINE_GRAB_PX) return;
+    const key = best.key;
+    const vertical = isVerticalLine(key);
+    const along = vertical ? y : x;
+    const t = alongCard(side, key, along);
+    grab = {
+      key,
+      start: vertical ? x : y,
+      end: Math.abs(t) >= LINE_END_ZONE ? Math.sign(t) : 0, // -1 / 1: that end, 0: the whole line
+      t,
+      middle: side.lines[key],
+      tilt: tiltOf(side, key),
+    };
     svg.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
 
   svg.addEventListener("pointermove", (event) => {
-    if (!key) return;
+    if (!grab) return;
+    const { key, end, t, middle, tilt } = grab;
+    const vertical = isVerticalLine(key);
     const point = position(event);
-    const vertical = key.endsWith("L") || key.endsWith("R");
+    const moved = (vertical ? point.x : point.y) - grab.start;
+    let newMiddle = middle + moved;
+    let newTilt = tilt;
+    if (end) {
+      // The other end (at -end) stays; the line goes through the finger
+      const fixed = middle - (tilt / 2) * end;
+      const there = middle + (tilt / 2) * t + moved;
+      newTilt = Math.max(-MAX_TILT, Math.min(MAX_TILT, (2 * (there - fixed)) / (t + end)));
+      newMiddle = fixed + (newTilt / 2) * end;
+    }
     const keys = vertical ? ["oL", "iL", "iR", "oR"] : ["oT", "iT", "iB", "oB"];
     const index = keys.indexOf(key);
     const low = index > 0 ? side.lines[keys[index - 1]] + MIN_GAP : 0;
     const high = index < keys.length - 1 ? side.lines[keys[index + 1]] - MIN_GAP : 1;
-    side.lines[key] = Math.min(high, Math.max(low, vertical ? point.x : point.y));
+    side.lines[key] = Math.min(high, Math.max(low, newMiddle));
+    side.tilts = { ...side.tilts, [key]: newTilt };
     side.adjusted = true;
     redraw();
   });
 
   const end = () => {
-    if (!key) return;
-    key = null;
+    if (!grab) return;
+    grab = null;
     save().catch((error) => showToast(withReason("Could not save the scan.", error)));
   };
   svg.addEventListener("pointerup", end);

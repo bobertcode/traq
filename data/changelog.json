@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.123",
+    "date": "2026-12-10",
+    "changes": [
+      "Adjust lines: each line has a dot at both ends; dragging one (or a line near its end) moves only that end, so the line tilts to line up at the top and the bottom. Dragged in the middle, a line still moves as a whole"
+    ]
+  },
+  {
     "version": "v0.00.122",
     "date": "2026-12-10",
     "changes": [

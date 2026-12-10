@@ -4125,6 +4125,19 @@ input.scan-search {
   cursor: grab;
 }
 
+.report-lines .line-end {
+  stroke: rgb(0 0 0 / 70%);
+  pointer-events: none;
+}
+
+.report-lines .line-end-outer {
+  fill: white;
+}
+
+.report-lines .line-end-inner {
+  fill: #22c55e;
+}
+
 .report-figure.adjusting .line-handle:hover {
   stroke: rgb(255 255 255 / 12%);
 }
