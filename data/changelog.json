@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.116",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: the level is much stricter (green within 0.75°) and shows small tilts more clearly"
+    ]
+  },
+  {
     "version": "v0.00.115",
     "date": "2026-12-10",
     "changes": [

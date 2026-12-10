@@ -6918,9 +6918,9 @@ function renderScan() {
 // right after a tap: opening Scan is one; if that's not enough, a
 // "Show level" button asks.
 
-const LEVEL_OK = 2; // degrees: level
-const LEVEL_CLOSE = 5; // degrees: nearly
-const LEVEL_DOT_PX_PER_DEGREE = 2.4;
+const LEVEL_OK = 0.75; // degrees: level
+const LEVEL_CLOSE = 2; // degrees: nearly
+const LEVEL_DOT_PX_PER_DEGREE = 6; // small tilts show clearly
 const LEVEL_DOT_MAX = 24; // px from the middle: the edge of the ring
 
 const level = { on: false, beta: null, gamma: null };
@@ -6958,7 +6958,7 @@ function showLevel() {
   $("scanFrame").classList.toggle("is-level", state === "level");
   $("scanLevelText").classList.toggle("is-level", state === "level");
   // Upside down (screen facing the table) doesn't count as level
-  const text = Math.abs(level.beta) > 90 ? "Hold the phone screen up" : state === "level" ? "Level" : `Tilted ${Math.round(tilt)}°`;
+  const text = Math.abs(level.beta) > 90 ? "Hold the phone screen up" : state === "level" ? "Level" : `Tilted ${tilt < 3 ? tilt.toFixed(1) : Math.round(tilt)}°`;
   if ($("scanLevelText").textContent !== text) $("scanLevelText").textContent = text;
 }
 
