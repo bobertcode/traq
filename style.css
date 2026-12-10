@@ -3979,11 +3979,6 @@ input.scan-search {
   overflow-wrap: anywhere;
 }
 
-.report-delete {
-  display: block;
-  margin: 28px auto 8px;
-}
-
 .report-card {
   display: flex;
   align-items: center;
@@ -4170,18 +4165,10 @@ input.scan-search {
   cursor: grab;
 }
 
-.line-steps-line,
-.line-steps-shadow {
-  fill: none;
-}
-
-.line-steps-shadow {
-  stroke: rgb(0 0 0 / 60%);
-  stroke-width: 4;
-}
-
+/* Dashed and a little see-through, like the lines on the report */
 .line-steps-line {
-  stroke-width: 1.5;
+  fill: none;
+  opacity: 0.7;
 }
 
 .line-steps-outer {
@@ -4609,12 +4596,6 @@ button.centering-card.empty svg {
 
 button.centering-card.empty:active {
   background: #273244;
-}
-
-/* Editing: a coloured frame around the page's photos shows it's unlocked */
-#scanReportView.editing .report-figure {
-  outline: 2px dashed rgb(239 68 68 / 60%);
-  outline-offset: 3px;
 }
 
 /* ---------- Social: you, showcase, friends, sharing ---------- */

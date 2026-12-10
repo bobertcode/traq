@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.125",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan reports: no Edit mode anymore; each photo has just Adjust lines and Save photo. Adjust lines saves with Done, Cancel puts the lines back. Scans are deleted from the list (Select)",
+      "Adjust lines: the lines in the corner window are dashed and a little see-through, like on the report"
+    ]
+  },
+  {
     "version": "v0.00.124",
     "date": "2026-12-10",
     "changes": [

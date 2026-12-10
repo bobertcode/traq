@@ -2364,8 +2364,6 @@ async function handleScanImage(blob, target, fromCamera = false) {
   let report = target && scans.find((item) => item.id === target.reportId);
   if (report) {
     report.sides[target.side] = side;
-    // A new photo while editing: saved together with the other changes
-    if (editingReport(report)) reportEdit = null;
   } else {
     report = { id: uuid(), createdAt: new Date().toISOString(), card: null, sides: { front: side, back: null } };
   }
@@ -2921,59 +2919,25 @@ scanSearch.addEventListener("input", () => {
 });
 
 // ---------- One report ----------
-// A report is fixed once made: it's shown as measured, with nothing to tap by
-// mistake. Edit (top right) unlocks it: move the lines, measure again, new
-// photos, change or remove the linked card... Nothing is saved until Done;
-// Cancel puts everything back as it was. Adding a missing back photo works
-// without Edit.
+// A report shows the scan as measured. Each photo has Adjust lines (saved
+// with Done in its window) and Save photo; the linked card is changed from
+// its ⋯ menu. Scans are deleted from the list (Select).
 
 let openScanId = null;
-let reportEdit = null; // { reportId, before } while a report is being edited
 
 function openScanReport(report) {
-  if (reportEdit && reportEdit.reportId !== report.id) cancelReportEdit();
   if (freshPhoto?.reportId !== report.id) freshPhoto = null;
   openScanId = report.id;
-  cornerEdit = null;
   scrollPositions.scanReport = 0;
   if (currentView === "scanReport") renderScanReport();
   else showView("scanReport");
 }
 
 const currentScanReport = () => scans?.find((report) => report.id === openScanId);
-const editingReport = (report) => Boolean(report && reportEdit?.reportId === report.id);
 
-// A copy to go back to: the sides' settings (photos themselves never change,
-// they're only replaced) and the linked card
+// A copy of a side's settings to go back to (Adjust lines: Cancel)
 const copySide = (side) =>
   side && { ...side, lines: { ...side.lines }, auto: { ...side.auto }, stats: { ...side.stats }, tilts: side.tilts ? { ...side.tilts } : null };
-
-function startReportEdit(report) {
-  reportEdit = {
-    reportId: report.id,
-    before: { card: report.card, sides: { front: copySide(report.sides.front), back: copySide(report.sides.back) } },
-  };
-  renderScanReport();
-}
-
-function cancelReportEdit() {
-  if (!reportEdit) return;
-  const report = scans?.find((item) => item.id === reportEdit.reportId);
-  if (report) {
-    report.card = reportEdit.before.card;
-    report.sides = reportEdit.before.sides;
-  }
-  reportEdit = null;
-  cornerEdit = null;
-}
-
-async function finishReportEdit(report) {
-  const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
-  if (!ok) return;
-  reportEdit = null;
-  cornerEdit = null;
-  renderScanReport();
-}
 
 async function renderScanReport() {
   await ensureScans();
@@ -2983,13 +2947,7 @@ async function renderScanReport() {
     showView("grades");
     return;
   }
-  const editing = editingReport(report);
   $("reportTitle").textContent = report.card?.name || "Scan report";
-  $("reportEdit").textContent = editing ? "Done" : "Edit";
-  $("reportEdit").classList.toggle("primary-pill", editing);
-  $("reportCancel").hidden = !editing;
-  $("reportDelete").hidden = !editing;
-  $("scanReportView").classList.toggle("editing", editing);
   renderReportCard(report);
   renderCenteringSummary(report);
   $("reportFront").replaceChildren(createReportSide(report, "front"));
@@ -3001,7 +2959,6 @@ function renderReportCard(report) {
   const box = $("reportCard");
   box.replaceChildren();
   const card = report.card;
-  const editing = editingReport(report);
 
   if (!card) {
     const text = document.createElement("p");
@@ -3053,8 +3010,7 @@ function renderReportCard(report) {
   text.append(...[name, english, meta].filter(Boolean));
   box.append(picture, text);
 
-  // Changing or removing the card: the ⋯ menu on it (saved right away; in
-  // Edit with the other changes)
+  // Changing or removing the card: the ⋯ menu on it (saved right away)
   const more = document.createElement("button");
   more.type = "button";
   more.className = "tool-button report-card-more";
@@ -3068,10 +3024,8 @@ function renderReportCard(report) {
         danger: true,
         action: async () => {
           report.card = null;
-          if (!editing) {
-            const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
-            if (!ok) report.card = card;
-          }
+          const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
+          if (!ok) report.card = card;
           renderScanReport();
         },
       },
@@ -3160,19 +3114,17 @@ function linkScanToCard(report) {
       setName: card.setName || setNameOf(card),
       ...(card.tp ? { tp: card.tp, extra: true } : {}),
     };
-    if (!editingReport(report)) {
-      const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
-      if (!ok) return;
-    }
+    const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
+    if (!ok) return;
     slotDialog.close();
     renderScanReport();
   });
 }
 
-// One side (front / back): picture with the lines, how sure, and in Edit the buttons
+// One side (front / back): picture with the lines, how sure, and its buttons
+// (Adjust lines, Save photo)
 function createReportSide(report, sideName) {
   const side = report.sides[sideName];
-  const editing = editingReport(report);
   const box = document.createElement("section");
   box.className = "report-side";
 
@@ -3206,12 +3158,6 @@ function createReportSide(report, sideName) {
     });
     add.addEventListener("click", () => pickSidePhoto(add, report, "back"));
     box.append(empty, add);
-    return box;
-  }
-
-  // Adjust corners: the photo as taken, with the 4 corners to drag
-  if (editing && cornerEdit?.reportId === report.id && cornerEdit.side === sideName) {
-    box.append(...createCornerEditor(report, sideName));
     return box;
   }
 
@@ -3264,24 +3210,6 @@ function createReportSide(report, sideName) {
     ].filter(Boolean));
   });
 
-  const actions = document.createElement("div");
-  actions.className = "report-actions";
-
-  if (!editing) {
-    actions.append(save);
-    box.append(figure, numbers, actions);
-    return box;
-  }
-
-  // ----- Edit: everything that changes the measurement (saved with Done) -----
-  // Runs one change; on failure the side stays as it was
-  const change = (button, work, failure) => async () => {
-    button.disabled = true;
-    const ok = await attempt(work, failure);
-    if (ok) renderScanReport();
-    else button.disabled = false;
-  };
-
   // Adjust lines: corner by corner, zoomed in (see openLineSteps)
   const adjust = Object.assign(document.createElement("button"), {
     type: "button",
@@ -3290,98 +3218,9 @@ function createReportSide(report, sideName) {
   });
   adjust.addEventListener("click", () => openLineSteps(report, sideName));
 
-  // From the original photo: find, straighten and measure again (with the
-  // newest way of doing it). Older scans without it: back to traq's lines.
-  const remeasure = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "Measure again",
-  });
-  remeasure.disabled = !side.original && !side.adjusted;
-  remeasure.title = side.original ? "Find, straighten and measure the card again" : "Back to the lines traq found";
-  remeasure.addEventListener(
-    "click",
-    change(
-      remeasure,
-      async () => {
-        if (side.original) {
-          report.sides[sideName] = await buildSide(side.original, side.fromCamera, { aim: side.aim ?? null });
-        } else {
-          side.lines = { ...side.auto };
-          side.tilts = null;
-          side.adjusted = false;
-        }
-      },
-      "Could not measure again.",
-    ),
-  );
-
-  // The picture ends at the card's edge (no background): read it that way
-  const cut = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "toggle-pill",
-    textContent: "Cut at card edge",
-  });
-  cut.setAttribute("aria-pressed", String(Boolean(side.cropped)));
-  cut.title = "The photo ends exactly at the card's edge, with no background around it";
-  cut.addEventListener(
-    "click",
-    change(
-      cut,
-      async () => {
-        const image = await blobToImage(side.image);
-        const cropped = !side.cropped;
-        const { lines, stats } = analyseCentering(drawScaled(image, side.w, side.h), cropped, cropped ? null : side.prior || null);
-        if (side.stats?.turned != null) stats.turned = side.stats.turned;
-        Object.assign(side, { lines, auto: { ...lines }, stats, cropped, tilts: null, adjusted: false });
-      },
-      "Could not measure the picture again.",
-    ),
-  );
-
-  const turn = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "Turn 180°",
-  });
-  turn.title = "The card is upside down";
-  turn.addEventListener("click", change(turn, () => turnSide(side), "Could not turn the picture."));
-
-  const replace = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "New photo",
-  });
-  replace.addEventListener("click", () => pickSidePhoto(replace, report, sideName));
-
-  // Adjust corners: on the photo as taken, then straightened again from them
-  const corners = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "Adjust corners",
-  });
-  corners.disabled = !side.original;
-  corners.title = "Put the card's 4 corners where they are on the photo, then straighten it again";
-  corners.addEventListener("click", async () => {
-    corners.disabled = true;
-    const ok = await attempt(() => startCornerEdit(report, sideName), "Could not open the photo.");
-    if (!ok) corners.disabled = false;
-  });
-
-  actions.append(adjust, corners, remeasure, cut, turn, replace, save);
-  if (sideName === "back") {
-    const remove = Object.assign(document.createElement("button"), {
-      type: "button",
-      className: "pill-button",
-      textContent: "Remove",
-    });
-    remove.addEventListener("click", () => {
-      report.sides.back = null;
-      renderScanReport();
-    });
-    actions.appendChild(remove);
-  }
-
+  const actions = document.createElement("div");
+  actions.className = "report-actions";
+  actions.append(adjust, save);
   box.append(figure, actions, numbers);
   return box;
 }
@@ -3746,134 +3585,6 @@ function fillNumbers(box, side) {
   box.replaceChildren(quality);
 }
 
-// ---------- Adjust corners ----------
-// On the photo as taken: the 4 corners the card is straightened from, each
-// to drag to where the card's two edges meet (its corners are rounded: just
-// outside them). The edges run on a little past the corners, to lay them
-// along the card's edges. Use corners straightens and measures it again.
-
-let cornerEdit = null; // { reportId, side, corners: [[x, y] × 4] as shares of the photo, w, h }
-const CORNER_HANDLE_PX = 26; // px on the screen: where a corner can be grabbed
-const CORNER_RING_PX = 9;
-const CORNER_EDGE_PAST = 0.07; // the edges run on past the corners (share of their length)
-
-async function startCornerEdit(report, sideName) {
-  const side = report.sides[sideName];
-  const image = await blobToImage(side.original);
-  const w = image.naturalWidth;
-  const h = image.naturalHeight;
-  let corners = side.corners;
-  // Older scans: found again on the photo
-  if (!corners) {
-    await openCvReady();
-    const scale = Math.min(1, SCAN_WORK_SIZE / Math.max(w, h));
-    const photo = drawScaled(image, w * scale, h * scale);
-    const found = findCardCorners(photo);
-    corners = found
-      ? found.map(([x, y]) => [x / photo.width, y / photo.height])
-      : [[0.15, 0.12], [0.85, 0.12], [0.85, 0.88], [0.15, 0.88]];
-  }
-  cornerEdit = { reportId: report.id, side: sideName, corners: corners.map(([x, y]) => [x, y]), w, h };
-  renderScanReport();
-}
-
-// The editor's parts: the photo with the corners, a hint, the buttons
-function createCornerEditor(report, sideName) {
-  const side = report.sides[sideName];
-  const edit = cornerEdit;
-  const { w, h } = edit;
-
-  const figure = document.createElement("div");
-  figure.className = "report-figure adjusting corner-figure";
-  const picture = Object.assign(document.createElement("img"), { src: urlFor(side.original), alt: "The photo as taken" });
-  picture.style.aspectRatio = `${w} / ${h}`;
-  const overlay = svgElement("svg", { class: "report-lines corner-lines", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none" });
-  figure.append(picture, overlay);
-
-  const draw = () => {
-    const unit = w / (overlay.clientWidth || figure.clientWidth || 400); // photo px per screen px
-    const points = edit.corners.map(([x, y]) => [x * w, y * h]);
-    overlay.replaceChildren();
-    for (let i = 0; i < 4; i++) {
-      const [x1, y1] = points[i];
-      const [x2, y2] = points[(i + 1) % 4];
-      const dx = (x2 - x1) * CORNER_EDGE_PAST;
-      const dy = (y2 - y1) * CORNER_EDGE_PAST;
-      const ends = { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy };
-      overlay.append(
-        svgElement("line", { ...ends, class: "corner-edge-shadow", "vector-effect": "non-scaling-stroke" }),
-        svgElement("line", { ...ends, class: "corner-edge", "vector-effect": "non-scaling-stroke" }),
-      );
-    }
-    points.forEach(([x, y], index) => {
-      overlay.append(
-        svgElement("circle", { cx: x, cy: y, r: CORNER_RING_PX * unit, class: "corner-ring", "vector-effect": "non-scaling-stroke" }),
-        svgElement("circle", { cx: x, cy: y, r: 1.6 * unit, class: "corner-dot" }),
-        svgElement("circle", { cx: x, cy: y, r: CORNER_HANDLE_PX * unit, class: "line-handle corner-handle", "data-index": index }),
-      );
-    });
-  };
-  // Sizes in screen pixels: drawn again once the photo has its size
-  picture.addEventListener("load", draw);
-  requestAnimationFrame(draw);
-
-  // Dragging: the corner goes where the finger is (the magnifier shows it)
-  let dragged = -1;
-  overlay.addEventListener("pointerdown", (event) => {
-    const handle = event.target.closest?.(".corner-handle");
-    if (!handle) return;
-    dragged = Number(handle.dataset.index);
-    overlay.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  });
-  overlay.addEventListener("pointermove", (event) => {
-    if (dragged < 0) return;
-    const box = overlay.getBoundingClientRect();
-    edit.corners[dragged] = [
-      Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),
-      Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)),
-    ];
-    draw();
-  });
-  const end = () => (dragged = -1);
-  overlay.addEventListener("pointerup", end);
-  overlay.addEventListener("pointercancel", end);
-  addMagnifier(figure, picture, overlay, true);
-
-  const hint = Object.assign(document.createElement("p"), {
-    className: "muted report-hint",
-    textContent: "Drag each circle to the card's corner, where its two edges meet, so the lines run along the card's edges.",
-  });
-
-  const use = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button primary-pill",
-    textContent: "Use corners",
-  });
-  use.addEventListener("click", async () => {
-    use.disabled = true;
-    const ok = await attempt(async () => {
-      report.sides[sideName] = await buildSide(side.original, side.fromCamera, { corners: edit.corners, aim: side.aim ?? null });
-      cornerEdit = null;
-    }, "Could not straighten the card.");
-    if (ok) renderScanReport();
-    else use.disabled = false;
-  });
-  const cancel = Object.assign(document.createElement("button"), {
-    type: "button",
-    className: "pill-button",
-    textContent: "Cancel",
-  });
-  cancel.addEventListener("click", () => {
-    cornerEdit = null;
-    renderScanReport();
-  });
-  const actions = document.createElement("div");
-  actions.className = "report-actions";
-  actions.append(use, cancel);
-  return [figure, hint, actions];
-}
-
 // ---------- Magnifier ----------
 // The magnifier button on a big photo: touching / dragging on the photo then
 // shows a round lens above the finger with that spot 3× bigger, lines
@@ -4052,7 +3763,8 @@ function enableDragging(svg, side, redraw, { keys = () => LINE_KEYS, endOf = nul
 // the 4 lines that meet there (white: the card's edge, green: where its
 // border ends), to drag into place. Dragging one moves only its end at this
 // corner (the line tilts), so after all 4 corners both ends of every line
-// sit where they should. Next goes on to the next corner.
+// sit where they should. Next goes on to the next corner; Done saves,
+// Cancel (or closing the window) puts the lines back as they were.
 
 const LINE_STEPS = [
   { name: "Top left", v: -1, h: -1, x: "L", y: "T" },
@@ -4066,6 +3778,8 @@ const LINE_STEP_ZOOM_KEY = "scanLineZoomV1";
 function openLineSteps(report, sideName) {
   const side = report.sides[sideName];
   if (!side) return;
+  const before = copySide(side);
+  let done = false;
   let step = 0;
   let zoom = Math.min(LINE_STEP_ZOOMS.length - 1, Math.max(0, Number(storageGet(LINE_STEP_ZOOM_KEY) ?? 2) || 0));
 
@@ -4099,13 +3813,19 @@ function openLineSteps(report, sideName) {
   const keysOf = (corner) => [`o${corner.x}`, `i${corner.x}`, `o${corner.y}`, `i${corner.y}`];
   const draw = () => {
     const corner = LINE_STEPS[step];
+    // Picture px per screen px: dashes and widths the same at every zoom
+    const unit = (LINE_STEP_ZOOMS[zoom] * side.w) / (svg.clientWidth || 360);
     lines.replaceChildren();
     keysOf(corner).forEach((key) => {
       const points = linePoints(side, key).map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
       const kind = key.startsWith("o") ? "outer" : "inner";
       lines.append(
-        svgElement("polyline", { points, class: "line-steps-shadow", "vector-effect": "non-scaling-stroke" }),
-        svgElement("polyline", { points, class: `line-steps-line line-steps-${kind}`, "vector-effect": "non-scaling-stroke" }),
+        svgElement("polyline", {
+          points,
+          class: `line-steps-line line-steps-${kind}`,
+          "stroke-width": unit * 1.5,
+          "stroke-dasharray": `${unit * 9} ${unit * 5}`,
+        }),
       );
     });
     const c = centeringOf(side.lines);
@@ -4130,7 +3850,7 @@ function openLineSteps(report, sideName) {
     svg.setAttribute("viewBox", `${cx - size / 2} ${cy - size / 2} ${size} ${size}`);
     dialog.querySelector(".dialog-title").textContent = `${corner.name} corner`;
     dialog.querySelector(".line-steps-count").textContent = `${step + 1} of ${LINE_STEPS.length}`;
-    dialog.querySelector(".line-steps-back").disabled = step === 0;
+    dialog.querySelector(".line-steps-back").textContent = step === 0 ? "Cancel" : "Back";
     dialog.querySelector(".line-steps-next").textContent = step === LINE_STEPS.length - 1 ? "Done" : "Next";
     dialog.querySelector(".line-steps-zoom-out").disabled = zoom === 0;
     dialog.querySelector(".line-steps-zoom-in").disabled = zoom === LINE_STEP_ZOOMS.length - 1;
@@ -4151,16 +3871,25 @@ function openLineSteps(report, sideName) {
   dialog.querySelector(".line-steps-zoom-out").addEventListener("click", () => setZoom(-1));
   dialog.querySelector(".line-steps-zoom-in").addEventListener("click", () => setZoom(1));
   dialog.querySelector(".line-steps-back").addEventListener("click", () => {
-    step = Math.max(0, step - 1);
+    if (step === 0) return dialog.close();
+    step--;
     show();
   });
-  dialog.querySelector(".line-steps-next").addEventListener("click", () => {
+  const next = dialog.querySelector(".line-steps-next");
+  next.addEventListener("click", async () => {
     if (step < LINE_STEPS.length - 1) {
       step++;
       show();
-    } else dialog.close();
+      return;
+    }
+    next.disabled = true;
+    done = await attempt(() => saveScanReport(report), "Could not save the scan.");
+    next.disabled = false;
+    if (done) dialog.close();
   });
   dialog.addEventListener("close", () => {
+    // Not saved (Cancel, Esc): the lines as they were
+    if (!done) report.sides[sideName] = before;
     dialog.remove();
     renderScanReport();
   });
@@ -4170,35 +3899,4 @@ function openLineSteps(report, sideName) {
   show();
 }
 
-// Back while editing: the changes are kept only when saved
-$("reportBack").addEventListener("click", () => {
-  if (editingReport(currentScanReport())) {
-    if (!confirm("Leave without saving your changes?")) return;
-    cancelReportEdit();
-  }
-  showView("grades");
-});
-
-// Edit / Done
-$("reportEdit").addEventListener("click", () => {
-  const report = currentScanReport();
-  if (!report) return;
-  if (editingReport(report)) finishReportEdit(report);
-  else startReportEdit(report);
-});
-
-// Cancel: everything back as it was before Edit
-$("reportCancel").addEventListener("click", () => {
-  cancelReportEdit();
-  renderScanReport();
-});
-
-// Delete the whole report (in Edit, at the bottom)
-$("reportDelete").addEventListener("click", async () => {
-  const report = currentScanReport();
-  if (!report) return;
-  if (!confirm("Delete this scan report and its photos?")) return;
-  if (editingReport(report)) reportEdit = null;
-  const ok = await attempt(() => deleteScanReport(report), "Could not delete the scan.");
-  if (ok) showView("grades");
-});
+$("reportBack").addEventListener("click", () => showView("grades"));
