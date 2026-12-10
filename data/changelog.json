@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.117",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: the level is green only within 0.1° (yellow within 0.5°), steadier and with tenths of a degree shown"
+    ]
+  },
+  {
     "version": "v0.00.116",
     "date": "2026-12-10",
     "changes": [
