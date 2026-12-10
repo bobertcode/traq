@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.124",
+    "date": "2026-12-10",
+    "changes": [
+      "Adjust lines opens a window that goes through the card's 4 corners one by one, zoomed in a lot (with + and −): drag the edge and border lines there, and only their end at that corner moves; Next goes on to the next corner"
+    ]
+  },
+  {
     "version": "v0.00.123",
     "date": "2026-12-10",
     "changes": [

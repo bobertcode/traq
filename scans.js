@@ -2928,14 +2928,12 @@ scanSearch.addEventListener("input", () => {
 // without Edit.
 
 let openScanId = null;
-const adjusting = { front: false, back: false };
 let reportEdit = null; // { reportId, before } while a report is being edited
 
 function openScanReport(report) {
   if (reportEdit && reportEdit.reportId !== report.id) cancelReportEdit();
   if (freshPhoto?.reportId !== report.id) freshPhoto = null;
   openScanId = report.id;
-  adjusting.front = adjusting.back = false;
   cornerEdit = null;
   scrollPositions.scanReport = 0;
   if (currentView === "scanReport") renderScanReport();
@@ -2966,7 +2964,6 @@ function cancelReportEdit() {
     report.sides = reportEdit.before.sides;
   }
   reportEdit = null;
-  adjusting.front = adjusting.back = false;
   cornerEdit = null;
 }
 
@@ -2974,7 +2971,6 @@ async function finishReportEdit(report) {
   const ok = await attempt(() => saveScanReport(report), "Could not save the scan.");
   if (!ok) return;
   reportEdit = null;
-  adjusting.front = adjusting.back = false;
   cornerEdit = null;
   renderScanReport();
 }
@@ -3228,22 +3224,18 @@ function createReportSide(report, sideName) {
   overlay.setAttribute("viewBox", `0 0 ${side.w} ${side.h}`);
   overlay.setAttribute("preserveAspectRatio", "none");
   figure.append(picture, overlay);
-  const dragging = editing && adjusting[sideName];
-  figure.classList.toggle("adjusting", dragging);
 
   const numbers = document.createElement("div");
   numbers.className = "report-numbers";
 
   const redraw = () => {
-    drawLines(overlay, side, dragging);
+    drawLines(overlay, side, false);
     fillNumbers(numbers, side);
     const summary = document.querySelector(`#reportCentering .centering-card[data-side="${sideName}"]`);
     if (summary) fillCenteringCard(summary, side);
   };
   redraw();
-  // Dragging redraws the lines and numbers; letting go redraws the whole report
-  if (dragging) enableDragging(overlay, side, redraw, async () => renderScanReport());
-  addMagnifier(figure, picture, overlay, dragging);
+  addMagnifier(figure, picture, overlay, false);
 
   // The original photo, to keep or send (share sheet on phones): always there
   const save = Object.assign(document.createElement("button"), {
@@ -3290,16 +3282,13 @@ function createReportSide(report, sideName) {
     else button.disabled = false;
   };
 
+  // Adjust lines: corner by corner, zoomed in (see openLineSteps)
   const adjust = Object.assign(document.createElement("button"), {
     type: "button",
-    className: "toggle-pill",
+    className: "pill-button",
     textContent: "Adjust lines",
   });
-  adjust.setAttribute("aria-pressed", String(adjusting[sideName]));
-  adjust.addEventListener("click", () => {
-    adjusting[sideName] = !adjusting[sideName];
-    renderScanReport();
-  });
+  adjust.addEventListener("click", () => openLineSteps(report, sideName));
 
   // From the original photo: find, straighten and measure again (with the
   // newest way of doing it). Older scans without it: back to traq's lines.
@@ -3393,13 +3382,7 @@ function createReportSide(report, sideName) {
     actions.appendChild(remove);
   }
 
-  const hint = Object.assign(document.createElement("p"), {
-    className: "muted report-hint",
-    textContent: "Drag a line onto the card's edge (white: outer edge, green: where the border ends). Drag one of its dots, or near its end, to tilt it so both ends line up.",
-  });
-  hint.hidden = !dragging;
-
-  box.append(figure, hint, actions, numbers);
+  box.append(figure, actions, numbers);
   return box;
 }
 
@@ -3990,44 +3973,41 @@ function addMagnifier(figure, picture, overlay, dragging) {
   figure.addEventListener("lostpointercapture", end);
 }
 
-// Adjust lines: drag a line (finger or mouse). Grabbed in its middle, it
-// moves as a whole; grabbed near one of its ends (the dots beside the card,
-// or close to a corner), only that end moves and the line tilts around its
-// other end, so it can lie along an edge that isn't quite straight
-const LINE_GRAB_PX = 28; // how far from a line it can still be grabbed
+// Dragging lines (finger or mouse), relative to where they were grabbed, so
+// the finger doesn't cover the spot. Grabbed in its middle, a line moves as a
+// whole; near one of its ends, only that end moves and the line tilts around
+// its other end. keys(): the lines that can be grabbed; endOf(key): always
+// move that end (-1: top / left, 1: bottom / right) instead
+const LINE_GRAB_PX = 36; // how far from a line it can still be grabbed
 const LINE_END_ZONE = 0.55; // from here along the card (0 middle, 1 corner): an end
 const MAX_TILT = 0.08;
 
-function enableDragging(svg, side, redraw, save) {
+function enableDragging(svg, side, redraw, { keys = () => LINE_KEYS, endOf = null } = {}) {
   let grab = null;
 
+  // Where the pointer is (shares of the picture) and screen px per share
   const position = (event) => {
-    const box = svg.getBoundingClientRect();
-    return {
-      box,
-      x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),
-      y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)),
-    };
+    const matrix = svg.getScreenCTM();
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return { x: point.x / side.w, y: point.y / side.h, perX: matrix.a * side.w, perY: matrix.d * side.h };
   };
 
   svg.addEventListener("pointerdown", (event) => {
-    const { box, x, y } = position(event);
+    const { x, y, perX, perY } = position(event);
     // The nearest line (tilted lines included), if close enough
     let best = null;
-    LINE_KEYS.forEach((key) => {
-      const vertical = isVerticalLine(key);
-      const distance = vertical ? Math.abs(x - lineAt(side, key, y)) * box.width : Math.abs(y - lineAt(side, key, x)) * box.height;
+    keys().forEach((key) => {
+      const distance = isVerticalLine(key) ? Math.abs(x - lineAt(side, key, y)) * perX : Math.abs(y - lineAt(side, key, x)) * perY;
       if (!best || distance < best.distance) best = { key, distance };
     });
     if (!best || best.distance > LINE_GRAB_PX) return;
     const key = best.key;
     const vertical = isVerticalLine(key);
-    const along = vertical ? y : x;
-    const t = alongCard(side, key, along);
+    const t = alongCard(side, key, vertical ? y : x);
     grab = {
       key,
       start: vertical ? x : y,
-      end: Math.abs(t) >= LINE_END_ZONE ? Math.sign(t) : 0, // -1 / 1: that end, 0: the whole line
+      end: endOf ? endOf(key) : Math.abs(t) >= LINE_END_ZONE ? Math.sign(t) : 0, // 0: the whole line
       t,
       middle: side.lines[key],
       tilt: tiltOf(side, key),
@@ -4045,29 +4025,149 @@ function enableDragging(svg, side, redraw, save) {
     let newMiddle = middle + moved;
     let newTilt = tilt;
     if (end) {
-      // The other end (at -end) stays; the line goes through the finger
+      // The other end (at -end) stays; the line goes through the finger's spot
       const fixed = middle - (tilt / 2) * end;
       const there = middle + (tilt / 2) * t + moved;
-      newTilt = Math.max(-MAX_TILT, Math.min(MAX_TILT, (2 * (there - fixed)) / (t + end)));
+      const span = t + end || end; // grabbed right at the other end: as if at this one
+      newTilt = Math.max(-MAX_TILT, Math.min(MAX_TILT, (2 * (there - fixed)) / span));
       newMiddle = fixed + (newTilt / 2) * end;
     }
-    const keys = vertical ? ["oL", "iL", "iR", "oR"] : ["oT", "iT", "iB", "oB"];
-    const index = keys.indexOf(key);
-    const low = index > 0 ? side.lines[keys[index - 1]] + MIN_GAP : 0;
-    const high = index < keys.length - 1 ? side.lines[keys[index + 1]] - MIN_GAP : 1;
+    const order = vertical ? ["oL", "iL", "iR", "oR"] : ["oT", "iT", "iB", "oB"];
+    const index = order.indexOf(key);
+    const low = index > 0 ? side.lines[order[index - 1]] + MIN_GAP : 0;
+    const high = index < order.length - 1 ? side.lines[order[index + 1]] - MIN_GAP : 1;
     side.lines[key] = Math.min(high, Math.max(low, newMiddle));
     side.tilts = { ...side.tilts, [key]: newTilt };
     side.adjusted = true;
     redraw();
   });
 
-  const end = () => {
-    if (!grab) return;
-    grab = null;
-    save().catch((error) => showToast(withReason("Could not save the scan.", error)));
-  };
+  const end = () => (grab = null);
   svg.addEventListener("pointerup", end);
   svg.addEventListener("pointercancel", end);
+}
+
+// ---------- Adjust lines: corner by corner ----------
+// A window that goes through the card's 4 corners, each zoomed in a lot:
+// the 4 lines that meet there (white: the card's edge, green: where its
+// border ends), to drag into place. Dragging one moves only its end at this
+// corner (the line tilts), so after all 4 corners both ends of every line
+// sit where they should. Next goes on to the next corner.
+
+const LINE_STEPS = [
+  { name: "Top left", v: -1, h: -1, x: "L", y: "T" },
+  { name: "Top right", v: -1, h: 1, x: "R", y: "T" },
+  { name: "Bottom right", v: 1, h: 1, x: "R", y: "B" },
+  { name: "Bottom left", v: 1, h: -1, x: "L", y: "B" },
+];
+const LINE_STEP_ZOOMS = [0.3, 0.2, 0.13, 0.08]; // how much of the picture's width shows
+const LINE_STEP_ZOOM_KEY = "scanLineZoomV1";
+
+function openLineSteps(report, sideName) {
+  const side = report.sides[sideName];
+  if (!side) return;
+  let step = 0;
+  let zoom = Math.min(LINE_STEP_ZOOMS.length - 1, Math.max(0, Number(storageGet(LINE_STEP_ZOOM_KEY) ?? 2) || 0));
+
+  const dialog = document.createElement("dialog");
+  dialog.className = "small-dialog line-steps";
+  dialog.innerHTML = `
+    <div class="line-steps-head">
+      <h2 class="dialog-title"></h2>
+      <span class="line-steps-count muted"></span>
+    </div>
+    <div class="line-steps-view">
+      <div class="line-steps-zoom">
+        <button type="button" class="line-steps-zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" class="line-steps-zoom-in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <p class="muted line-steps-hint">Drag the white line onto the card's edge and the green line onto where its border ends. Only this corner's end of each line moves.</p>
+    <p class="line-steps-numbers"></p>
+    <div class="detail-actions">
+      <button type="button" class="secondary-button line-steps-back">Back</button>
+      <button type="button" class="primary-button line-steps-next">Next</button>
+    </div>`;
+  const view = dialog.querySelector(".line-steps-view");
+  const svg = svgElement("svg", { class: "line-steps-svg", preserveAspectRatio: "xMidYMid meet" });
+  view.prepend(svg);
+  const image = svgElement("image", { width: side.w, height: side.h, preserveAspectRatio: "none" });
+  image.setAttribute("href", urlFor(side.image));
+  const lines = svgElement("g", {});
+  svg.append(image, lines);
+
+  const keysOf = (corner) => [`o${corner.x}`, `i${corner.x}`, `o${corner.y}`, `i${corner.y}`];
+  const draw = () => {
+    const corner = LINE_STEPS[step];
+    lines.replaceChildren();
+    keysOf(corner).forEach((key) => {
+      const points = linePoints(side, key).map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+      const kind = key.startsWith("o") ? "outer" : "inner";
+      lines.append(
+        svgElement("polyline", { points, class: "line-steps-shadow", "vector-effect": "non-scaling-stroke" }),
+        svgElement("polyline", { points, class: `line-steps-line line-steps-${kind}`, "vector-effect": "non-scaling-stroke" }),
+      );
+    });
+    const c = centeringOf(side.lines);
+    dialog.querySelector(".line-steps-numbers").textContent =
+      `Left/right ${c.left.toFixed(1)} / ${c.right.toFixed(1)} · Top/bottom ${c.top.toFixed(1)} / ${c.bottom.toFixed(1)}`;
+    const summary = document.querySelector(`#reportCentering .centering-card[data-side="${sideName}"]`);
+    if (summary) fillCenteringCard(summary, side);
+  };
+
+  // Shows this step's corner (the view stays put while dragging)
+  const show = () => {
+    const corner = LINE_STEPS[step];
+    const vKey = `o${corner.x}`;
+    const hKey = `o${corner.y}`;
+    // The corner where the card's two outer lines meet (their ends here)
+    const x = (side.lines[vKey] + (tiltOf(side, vKey) / 2) * corner.v) * side.w;
+    const y = (side.lines[hKey] + (tiltOf(side, hKey) / 2) * corner.h) * side.h;
+    const size = LINE_STEP_ZOOMS[zoom] * side.w;
+    // A little into the card, so its border's end shows too
+    const cx = x - corner.h * size * 0.18;
+    const cy = y - corner.v * size * 0.18;
+    svg.setAttribute("viewBox", `${cx - size / 2} ${cy - size / 2} ${size} ${size}`);
+    dialog.querySelector(".dialog-title").textContent = `${corner.name} corner`;
+    dialog.querySelector(".line-steps-count").textContent = `${step + 1} of ${LINE_STEPS.length}`;
+    dialog.querySelector(".line-steps-back").disabled = step === 0;
+    dialog.querySelector(".line-steps-next").textContent = step === LINE_STEPS.length - 1 ? "Done" : "Next";
+    dialog.querySelector(".line-steps-zoom-out").disabled = zoom === 0;
+    dialog.querySelector(".line-steps-zoom-in").disabled = zoom === LINE_STEP_ZOOMS.length - 1;
+    draw();
+  };
+
+  // Only this corner's lines, and only their end at this corner
+  enableDragging(svg, side, draw, {
+    keys: () => keysOf(LINE_STEPS[step]),
+    endOf: (key) => (isVerticalLine(key) ? LINE_STEPS[step].v : LINE_STEPS[step].h),
+  });
+
+  const setZoom = (change) => {
+    zoom = Math.min(LINE_STEP_ZOOMS.length - 1, Math.max(0, zoom + change));
+    storageSet(LINE_STEP_ZOOM_KEY, String(zoom));
+    show();
+  };
+  dialog.querySelector(".line-steps-zoom-out").addEventListener("click", () => setZoom(-1));
+  dialog.querySelector(".line-steps-zoom-in").addEventListener("click", () => setZoom(1));
+  dialog.querySelector(".line-steps-back").addEventListener("click", () => {
+    step = Math.max(0, step - 1);
+    show();
+  });
+  dialog.querySelector(".line-steps-next").addEventListener("click", () => {
+    if (step < LINE_STEPS.length - 1) {
+      step++;
+      show();
+    } else dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    renderScanReport();
+  });
+
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  show();
 }
 
 // Back while editing: the changes are kept only when saved

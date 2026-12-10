@@ -4142,6 +4142,90 @@ input.scan-search {
   stroke: rgb(255 255 255 / 12%);
 }
 
+/* Adjust lines: corner by corner, zoomed in */
+.line-steps {
+  padding-bottom: 16px;
+}
+
+.line-steps-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.line-steps-view {
+  position: relative;
+  margin: 10px 0 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0b1220;
+}
+
+.line-steps-svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  touch-action: none; /* dragging a line doesn't scroll */
+  cursor: grab;
+}
+
+.line-steps-line,
+.line-steps-shadow {
+  fill: none;
+}
+
+.line-steps-shadow {
+  stroke: rgb(0 0 0 / 60%);
+  stroke-width: 4;
+}
+
+.line-steps-line {
+  stroke-width: 1.5;
+}
+
+.line-steps-outer {
+  stroke: white;
+}
+
+.line-steps-inner {
+  stroke: #22c55e;
+}
+
+.line-steps-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 6px;
+}
+
+.line-steps-zoom button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(17 24 39 / 85%);
+  color: white;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.line-steps-zoom button:disabled {
+  opacity: 0.4;
+}
+
+.line-steps-hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.line-steps-numbers {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Adjust corners: the photo as taken, its corners to drag */
 .corner-lines .corner-edge {
   stroke: #22c55e;
