@@ -1370,7 +1370,7 @@ function refineCorners(source, roughLines, mapWidth) {
 const EDGE_POINTS = 56; // points per side
 const NEAR_CORNER = [0.07, 0.36]; // part of a side used for the corner next to it
 
-function exactCorners(source, roughLines, mapWidth, windowShare) {
+function exactCorners(source, roughLines, mapWidth, windowShare, { shapeTolerance = 1.3, ratioTolerance = 0.04 } = {}) {
   const px = readPixels(source, 1000);
   const toPx = px.w / mapWidth;
   const rough = Object.fromEntries(
@@ -1479,14 +1479,14 @@ function exactCorners(source, roughLines, mapWidth, windowShare) {
   // A little more room than strict: a phone not held perfectly flat makes the
   // nearer side a few % longer. The proportions stay a card's, though (a
   // top-loader's are about 0.77)
-  const shape = cardShape(corners, 1.3);
+  const shape = cardShape(corners, shapeTolerance);
   if (!shape) return null;
   const sideLength = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
   const ratio =
     (sideLength(corners[0], corners[1]) + sideLength(corners[3], corners[2])) /
     (sideLength(corners[0], corners[3]) + sideLength(corners[1], corners[2]));
   const wanted = shape === "portrait" ? CARD_RATIO : 1 / CARD_RATIO;
-  if (Math.abs(ratio - wanted) / wanted > 0.04) return null;
+  if (Math.abs(ratio - wanted) / wanted > ratioTolerance) return null;
   // A card photographed sideways: turn it upright (top-left = what was bottom-left)
   return shape === "landscape" ? [corners[3], corners[0], corners[1], corners[2]] : corners;
 }
@@ -1529,10 +1529,238 @@ function enhancedCopy(source) {
   return canvas;
 }
 
+// ---------- Card outline with OpenCV ----------
+// OpenCV.js (the computer-vision library document scanners are built on,
+// about 10 MB, from a CDN on first use) finds the card's outline better than
+// the line search below, above all a dark card on a dark table or a busy one,
+// and a photo taken at an angle. Edges in all 3 colour channels (brightness,
+// red-green, blue-yellow), strong ones and also faint ones -> outlines -> the
+// 4-sided ones with a card's proportions and an edge all round -> a straight
+// line fitted to each side -> the biggest (the card, not its artwork frame
+// inside it) -> placed exactly with exactCorners. Without OpenCV (no
+// connection, an old phone) the line search does it all, as before.
+
+const OPENCV_SRC = "https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js";
+const OPENCV_WAIT_MS = 12000; // how long a scan waits for it the first time
+const CV_MAP_SIZE = 800; // px, the longer side the outline is looked for at
+const CV_SHAPE_TOLERANCE = 1.4; // photos taken at an angle: not quite a rectangle
+const CV_RATIO_TOLERANCE = 0.055; // a top-loader's opening is about 7.5 % off
+
+let openCvLoading = null;
+
+// Starts loading OpenCV (once); resolves true when it's ready, false if not
+function loadOpenCV() {
+  if (window.cv?.Mat) return Promise.resolve(true);
+  openCvLoading ||= new Promise((resolve) => {
+    const script = Object.assign(document.createElement("script"), { src: OPENCV_SRC, async: true });
+    script.onload = async () => {
+      try {
+        if (window.cv instanceof Promise) window.cv = await window.cv;
+        if (window.cv?.Mat) return resolve(true);
+        window.cv.onRuntimeInitialized = () => resolve(true);
+      } catch (error) {
+        console.error("OpenCV:", error);
+        resolve(false);
+      }
+    };
+    script.onerror = () => {
+      openCvLoading = null; // try again next time
+      script.remove();
+      resolve(false);
+    };
+    document.head.append(script);
+  });
+  return openCvLoading;
+}
+
+// Waits for OpenCV, but not forever: true when it can be used
+function openCvReady(waitMs = OPENCV_WAIT_MS) {
+  if (window.cv?.Mat) return Promise.resolve(true);
+  return Promise.race([loadOpenCV(), new Promise((resolve) => setTimeout(() => resolve(false), waitMs))]);
+}
+
+// 4 points in order top-left, top-right, bottom-right, bottom-left
+function orderCorners(points) {
+  const cx = points.reduce((sum, p) => sum + p[0], 0) / 4;
+  const cy = points.reduce((sum, p) => sum + p[1], 0) / 4;
+  const around = [...points].sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+  let start = 0;
+  around.forEach((p, i) => {
+    if (p[0] + p[1] < around[start][0] + around[start][1]) start = i;
+  });
+  return [0, 1, 2, 3].map((k) => around[(start + k) % 4]);
+}
+
+// How far the outline's proportions are from a card's (either way up), 0.03 = 3 %
+function cardRatioError(c) {
+  const length = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ratio = (length(c[0], c[1]) + length(c[3], c[2])) / (length(c[0], c[3]) + length(c[1], c[2]));
+  return Math.min(Math.abs(ratio - CARD_RATIO) / CARD_RATIO, Math.abs(ratio - 1 / CARD_RATIO) * CARD_RATIO);
+}
+
+// Share of points along the outline's weakest side that are on an edge
+// (within 2 px; the rounded corners left out)
+function edgeSupport(edges, w, h, corners) {
+  let weakest = 1;
+  for (let s = 0; s < 4; s++) {
+    const [x1, y1] = corners[s];
+    const [x2, y2] = corners[(s + 1) % 4];
+    let hits = 0;
+    let total = 0;
+    for (let k = 0; k < 60; k++) {
+      const t = 0.1 + (0.8 * k) / 59;
+      const x = Math.round(x1 + (x2 - x1) * t);
+      const y = Math.round(y1 + (y2 - y1) * t);
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      total++;
+      let hit = false;
+      for (let dy = -2; dy <= 2 && !hit; dy++) {
+        for (let dx = -2; dx <= 2 && !hit; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          hit = xx >= 0 && yy >= 0 && xx < w && yy < h && edges[yy * w + xx] > 0;
+        }
+      }
+      if (hit) hits++;
+    }
+    weakest = Math.min(weakest, total ? hits / total : 0);
+  }
+  return weakest;
+}
+
+// A straight line through the outline's points along each side of the rough
+// 4-sided shape (which cuts the rounded corners), and where they cross
+function sideLines(rough, contour) {
+  const points = contour.data32S;
+  const perimeter = rough.reduce((sum, p, i) => sum + Math.hypot(rough[(i + 1) % 4][0] - p[0], rough[(i + 1) % 4][1] - p[1]), 0);
+  const near = 0.025 * perimeter;
+  const sides = [[], [], [], []];
+  for (let k = 0; k < points.length; k += 2) {
+    const x = points[k];
+    const y = points[k + 1];
+    for (let s = 0; s < 4; s++) {
+      const [x1, y1] = rough[s];
+      const [x2, y2] = rough[(s + 1) % 4];
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const length2 = dx * dx + dy * dy;
+      const t = ((x - x1) * dx + (y - y1) * dy) / length2;
+      if (t < 0.12 || t > 0.88) continue;
+      if (Math.abs((x - x1) * dy - (y - y1) * dx) / Math.sqrt(length2) < near) sides[s].push([x, y]);
+    }
+  }
+  // Top and bottom: y = slope x + offset; left and right: x = slope y + offset
+  const fit = (side, vertical) => {
+    if (side.length < 10) return null;
+    const u = side.map((p) => (vertical ? p[1] : p[0]));
+    const v = side.map((p) => (vertical ? p[0] : p[1]));
+    const mu = u.reduce((a, b) => a + b) / u.length;
+    const mv = v.reduce((a, b) => a + b) / v.length;
+    let suu = 0;
+    let suv = 0;
+    u.forEach((value, i) => {
+      suu += (value - mu) ** 2;
+      suv += (value - mu) * (v[i] - mv);
+    });
+    if (!suu) return null;
+    const slope = suv / suu;
+    return { slope, offset: mv - slope * mu };
+  };
+  const lines = { top: fit(sides[0], false), right: fit(sides[1], true), bottom: fit(sides[2], false), left: fit(sides[3], true) };
+  return Object.values(lines).some((line) => !line) ? null : lines;
+}
+
+// The card's rough outline on a small copy: { lines, mapWidth } or null
+function openCvOutline(source) {
+  const width = source.naturalWidth || source.width;
+  const height = source.naturalHeight || source.height;
+  const scale = Math.min(1, CV_MAP_SIZE / Math.max(width, height));
+  const small = drawScaled(source, width * scale, height * scale);
+  const w = small.width;
+  const h = small.height;
+  const mats = [];
+  const keep = (mat) => (mats.push(mat), mat);
+  try {
+    const rgba = keep(cv.imread(small));
+    const rgb = keep(new cv.Mat());
+    cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
+    const lab = keep(new cv.Mat());
+    cv.cvtColor(rgb, lab, cv.COLOR_RGB2Lab);
+    const channels = keep(new cv.MatVector());
+    cv.split(lab, channels);
+    const blurred = [0, 1, 2].map((c) => {
+      const out = keep(new cv.Mat());
+      cv.GaussianBlur(keep(channels.get(c)), out, new cv.Size(5, 5), 0);
+      return out;
+    });
+    const kernel = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
+    const margin = 0.012 * Math.max(w, h);
+    // Not the photo's own frame (a camera photo has a card's proportions)
+    const insidePhoto = (corners) => corners.every(([x, y]) => x > margin && y > margin && x < w - margin && y < h - margin);
+    let best = null;
+    // Strong edges, then also faint ones (a dark card on a dark table)
+    for (const strength of [1, 0.4]) {
+      const edges = keep(cv.Mat.zeros(h, w, cv.CV_8U));
+      [[25, 75], [12, 36], [12, 36]].forEach(([low, high], c) => {
+        const found = keep(new cv.Mat());
+        cv.Canny(blurred[c], found, low * strength, high * strength);
+        cv.bitwise_or(edges, found, edges);
+      });
+      const thick = keep(new cv.Mat());
+      cv.dilate(edges, thick, kernel);
+      const contours = keep(new cv.MatVector());
+      cv.findContours(thick, contours, keep(new cv.Mat()), cv.RETR_LIST, cv.CHAIN_APPROX_NONE);
+      for (let i = 0; i < contours.size(); i++) {
+        const contour = keep(contours.get(i));
+        if (cv.contourArea(contour) < 0.04 * w * h) continue;
+        const hull = keep(new cv.Mat());
+        cv.convexHull(contour, hull);
+        const shape = keep(new cv.Mat());
+        cv.approxPolyDP(hull, shape, 0.02 * cv.arcLength(hull, true), true);
+        if (shape.rows !== 4) continue;
+        const rough = orderCorners([0, 1, 2, 3].map((k) => [shape.data32S[k * 2], shape.data32S[k * 2 + 1]]));
+        const lines = sideLines(rough, contour);
+        if (!lines) continue;
+        const corners = [
+          crossLines(lines.left, lines.top),
+          crossLines(lines.right, lines.top),
+          crossLines(lines.right, lines.bottom),
+          crossLines(lines.left, lines.bottom),
+        ];
+        if (!insidePhoto(corners) || !cardShape(corners, CV_SHAPE_TOLERANCE)) continue;
+        if (cardRatioError(corners) > CV_RATIO_TOLERANCE || edgeSupport(thick.data, w, h, corners) < 0.6) continue;
+        const area = cv.contourArea(shape);
+        if (!best || area > best.area) best = { area, lines };
+      }
+    }
+    return best && { lines: best.lines, mapWidth: w };
+  } finally {
+    mats.forEach((mat) => mat.delete());
+  }
+}
+
+// The card's corners found with OpenCV, or null (not loaded, or not found)
+function cornersWithOpenCV(source) {
+  if (!window.cv?.Mat) return null;
+  try {
+    const outline = openCvOutline(source);
+    if (!outline) return null;
+    return exactCorners(source, outline.lines, outline.mapWidth, 0.018, {
+      shapeTolerance: CV_SHAPE_TOLERANCE,
+      ratioTolerance: CV_RATIO_TOLERANCE,
+    });
+  } catch (error) {
+    console.error("OpenCV outline:", error);
+    return null;
+  }
+}
+
 // The card's 4 corners in the picture (top-left, top-right, bottom-right,
 // bottom-left), or null when they can't be found for sure: straight lines
 // first, then the same on an enhanced copy, the colour map last.
 function findCardCorners(source) {
+  const withOpenCV = cornersWithOpenCV(source);
+  if (withOpenCV) return withOpenCV;
   const fromLines = cornersFromLines(source);
   if (fromLines) return fromLines;
   const enhanced = enhancedCopy(source);
@@ -2012,6 +2240,7 @@ function drawScaled(source, width, height) {
 // fromCamera: taken with the outline (the card was lined up with it)
 async function buildSide(blob, fromCamera = false) {
   const image = await blobToImage(blob);
+  await openCvReady(); // finds the card better; without it, the line search
   const workScale = Math.min(1, SCAN_WORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
   const photo = drawScaled(image, image.naturalWidth * workScale, image.naturalHeight * workScale);
 

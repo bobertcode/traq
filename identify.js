@@ -377,6 +377,7 @@ async function rankCandidates(candidates, read, photoGrid, onProgress) {
 // when it can be; otherwise the part inside the outline (camera) or all of it
 async function cardFromPhoto(blob, fromCamera) {
   const image = await blobToImage(blob); // scans.js
+  await openCvReady(); // scans.js: finds the card's outline better
   const scale = Math.min(1, SCAN_WORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
   const photo = drawScaled(image, image.naturalWidth * scale, image.naturalHeight * scale);
 

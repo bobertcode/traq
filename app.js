@@ -6896,6 +6896,7 @@ async function setTorch(on) {
 
 // Shows Scan as it is, without asking for the camera
 function renderScan() {
+  loadOpenCV(); // scans.js: starts downloading the card finder while the card is lined up
   const back = scan.target?.side === "back";
   $("scanTitle").textContent = scan.identify
     ? "Scan a card"

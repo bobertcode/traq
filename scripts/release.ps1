@@ -82,7 +82,7 @@ if (Test-Path $changelogPath) {
 
   if ($entries.Count -and $entries[0].version -eq "unreleased") {
     # Its date may be empty or already filled in
-    $changelog = ([regex]'"version":\s*"unreleased",\s*"date":\s*"[^"]*"').Replace(
+    $changelog = ([regex]'"version":\s*"unreleased"(,\s*"date":\s*"[^"]*")?').Replace(
       $changelog,
       "`"version`": `"$version`",`n    `"date`": `"$today`"",
       1
