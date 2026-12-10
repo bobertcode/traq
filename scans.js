@@ -2078,6 +2078,7 @@ async function handleScanImage(blob, target, fromCamera = false) {
 // Retake: straight back to the camera; the new photo replaces this one
 function retakePhoto(report, sideName) {
   scan.target = { reportId: report.id, side: sideName };
+  scan.identify = false;
   showView("scan");
 }
 
@@ -3129,6 +3130,7 @@ function pickSidePhoto(anchor, report, sideName) {
       label: "Take a photo",
       action: () => {
         scan.target = { reportId: report.id, side: sideName };
+        scan.identify = false;
         showView("scan");
       },
     },

@@ -6858,6 +6858,7 @@ const scan = {
   starting: null, // the camera request while it runs
   busy: false, // measuring a picture
   target: null, // { reportId, side }: the picture is for an existing report (scans.js)
+  identify: false, // opened from Search: which card is it? (identify.js)
 };
 
 function setScanState({ live = false, message = "", fallback = false, start = false }) {
@@ -6896,7 +6897,13 @@ async function setTorch(on) {
 // Shows Scan as it is, without asking for the camera
 function renderScan() {
   const back = scan.target?.side === "back";
-  $("scanTitle").textContent = back ? "Scan the back" : scan.target ? "Scan the front" : "Scan";
+  $("scanTitle").textContent = scan.identify
+    ? "Scan a card"
+    : back ? "Scan the back" : scan.target ? "Scan the front" : "Scan";
+  $("scanNote").textContent = scan.identify
+    ? "Line the card up with the outline, in good light without glare, and take a picture (or upload one). traq reads its name and number and shows which card it is."
+    : "Line the card up with the outline, straight from above on a dark background, and take a picture (or upload one). traq then measures its centering.";
+  $("scanBack").setAttribute("aria-label", scan.identify ? "Back to search" : "Back to your scans");
   if (scan.stream) setScanState({ live: true });
   else if (!scan.starting) setScanState({ message: "The camera is off.", start: true });
 }
@@ -6963,13 +6970,17 @@ async function useScanPicture(blob, fromCamera = false) {
   if (scan.busy) return;
   scan.busy = true;
   stopCamera();
-  setScanState({ message: "Measuring the centering…" });
+  const identify = scan.identify;
+  setScanState({ message: identify ? "Finding the card…" : "Measuring the centering…" });
   try {
-    await handleScanImage(blob, scan.target, fromCamera); // scans.js
-    scan.target = null;
+    if (identify) await handleIdentifyImage(blob, fromCamera); // identify.js
+    else {
+      await handleScanImage(blob, scan.target, fromCamera); // scans.js
+      scan.target = null;
+    }
   } catch (error) {
     console.error("Scan:", error);
-    showToast(withReason("Could not measure that picture.", error));
+    showToast(withReason(identify ? "Could not recognise that card." : "Could not measure that picture.", error));
     renderScan();
   } finally {
     scan.busy = false;
@@ -7037,12 +7048,15 @@ $("scanStart").addEventListener("click", startScan);
 // picture was for, or to the scans
 $("openScan").addEventListener("click", () => {
   scan.target = null;
+  scan.identify = false;
   showView("scan");
 });
 $("scanBack").addEventListener("click", () => {
   const toReport = Boolean(scan.target);
+  const toSearch = scan.identify;
   scan.target = null;
-  showView(toReport ? "scanReport" : "grades");
+  showView(toSearch ? "home" : toReport ? "scanReport" : "grades");
+  scan.identify = false;
 });
 
 // The camera goes off while the app is in the background. Coming back shows
@@ -7244,6 +7258,9 @@ function slideBrand(before) {
   });
 }
 
+// The camera is opened from Scans (centering) or from Search (which card is it?)
+const tabFor = (name) => (name === "scan" && scan.identify ? "home" : tabOfView[name]);
+
 function showView(name) {
   if (name === currentView) return;
   const brandBefore = brandRects();
@@ -7255,14 +7272,16 @@ function showView(name) {
   scrollPositions[currentView] = window.scrollY;
   if (tabOfView[currentView] !== "profile") lastMainView = currentView;
   currentView = name;
-  tabLastView[tabOfView[name]] = name; // remembered per tab
+  // Scanning a card from Search: Home stays highlighted, and its tab still opens Search
+  if (name === "scan" && scan.identify) tabLastView.home = "home";
+  else tabLastView[tabOfView[name]] = name; // remembered per tab
   document.body.dataset.view = name; // CSS hides the top-right picture on Profile
 
   Object.entries(views).forEach(([key, view]) => {
     view.hidden = key !== name;
   });
 
-  const tabName = tabOfView[name];
+  const tabName = tabFor(name);
   tabBar.dataset.active = tabName;
   moveTabHighlight(); // slides the highlight under the active tab
 
@@ -7291,11 +7310,14 @@ function showView(name) {
 // with 4 or 5 per row, or Card only, where the card has no buttons)
 let detailCard = null;
 
-async function openCardDetails(card, { canAdd = false } = {}) {
+// scanResult: the card was recognised from a photo (identify.js): how sure, Retake, other guesses
+async function openCardDetails(card, { canAdd = false, scanResult = null } = {}) {
   detailCard = card;
   $("detailAdd").hidden = !canAdd;
+  renderScanResult(scanResult); // identify.js
+  cardDialog.scrollTop = 0;
   $("detailCardmarket").href = cardmarketSearchUrl(card); // until the card's own page is known
-  cardDialog.showModal();
+  if (!cardDialog.open) cardDialog.showModal();
   cardDetails.textContent = "Loading card details...";
 
   // Promo cards TCGdex doesn't have: show what we know (name, set, number, picture)
@@ -7559,7 +7581,7 @@ $("binderGroup").addEventListener("click", () => {
 tabs.forEach((tab) => {
   tab.addEventListener("click", () => {
     const name = tab.dataset.view;
-    showView(tabOfView[currentView] === name ? name : tabLastView[name]);
+    showView(tabFor(currentView) === name ? name : tabLastView[name]);
   });
 });
 

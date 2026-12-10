@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.109" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.110" />
   </head>
 
   <body class="locked">
@@ -131,6 +131,13 @@
             <!-- Clears the search in one tap -->
             <button id="searchClear" class="search-clear" type="button" aria-label="Clear search" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+            <!-- Scan a card with the camera: traq shows which card it is (identify.js) -->
+            <button id="searchScan" class="search-scan" type="button" aria-label="Scan a card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+                <rect x="9" y="7.5" width="6" height="9" rx="1" />
+              </svg>
             </button>
           </div>
 
@@ -347,7 +354,7 @@
         <input id="scanFile" type="file" accept="image/*" capture="environment" hidden />
         <input id="scanUpload" type="file" accept="image/*" hidden />
 
-        <p class="muted scan-note">
+        <p id="scanNote" class="muted scan-note">
           Line the card up with the outline, straight from above on a dark background, and take a
           picture (or upload one). traq then measures its centering.
         </p>
@@ -830,6 +837,16 @@
     </nav>
 
     <dialog id="cardDialog">
+      <!-- Recognised from a photo (identify.js): how sure, Retake, other guesses -->
+      <div id="detailScan" class="detail-scan" hidden>
+        <div class="detail-scan-head">
+          <span id="detailScanPercent" class="detail-scan-percent"></span>
+          <span id="detailScanLabel" class="detail-scan-label"></span>
+          <button id="detailRetake" class="secondary-button detail-retake" type="button">Retake</button>
+        </div>
+        <p id="detailScanOthersTitle" class="muted detail-scan-others-title">Or is it one of these?</p>
+        <div id="detailScanOthers" class="detail-scan-others"></div>
+      </div>
       <div id="cardDetails"></div>
       <div class="detail-actions">
         <button id="detailAdd" class="secondary-button" type="button" hidden>Add to collection</button>
@@ -1152,9 +1169,10 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.109" defer></script>
-    <script src="./scans.js?v=0.00.109" defer></script>
-    <script src="./social.js?v=0.00.109" defer></script>
-    <script src="./stores.js?v=0.00.109" defer></script>
+    <script src="./app.js?v=0.00.110" defer></script>
+    <script src="./scans.js?v=0.00.110" defer></script>
+    <script src="./identify.js?v=0.00.110" defer></script>
+    <script src="./social.js?v=0.00.110" defer></script>
+    <script src="./stores.js?v=0.00.110" defer></script>
   </body>
 </html>

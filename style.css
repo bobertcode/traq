@@ -2482,6 +2482,123 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
   stroke-linecap: round;
 }
 
+/* Camera button at the end of the search field (scan a card, identify.js);
+   the × sits just before it */
+.search-field input {
+  padding-right: 88px;
+}
+
+.search-field .search-clear {
+  right: 48px;
+}
+
+.search-scan {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #e5e7eb;
+  transform: translateY(-50%);
+}
+
+.search-scan:active {
+  background: #374151;
+}
+
+.search-scan svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Card details: recognised from a photo ---------- */
+
+.detail-scan {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid #374151;
+  border-radius: 14px;
+  background: #111827;
+}
+
+.detail-scan-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.detail-scan-percent {
+  min-width: 56px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: #374151;
+  color: #e5e7eb;
+}
+
+.detail-scan-percent[data-level="high"] { background: #14532d; color: #bbf7d0; }
+.detail-scan-percent[data-level="mid"] { background: #713f12; color: #fde68a; }
+.detail-scan-percent[data-level="low"] { background: #7f1d1d; color: #fecaca; }
+
+.detail-scan-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: #d1d5db;
+}
+
+.detail-retake {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.detail-scan-others-title {
+  margin: 12px 0 6px;
+  font-size: 13px;
+}
+
+.detail-scan-others {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.scan-guess {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 72px;
+  padding: 4px;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  background: #1f2937;
+  color: #d1d5db;
+  font-size: 11px;
+}
+
+.scan-guess img {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
 /* ---------- Pocket search: name + filter button ---------- */
 
 .slot-search-row {

@@ -1,5 +1,11 @@
 [
   {
+    "version": "unreleased",
+    "changes": [
+      "Scan a card: the camera button in the search field recognises a card from a photo and opens its details, with how sure traq is, Retake and the other likely cards"
+    ]
+  },
+  {
     "version": "v0.00.109",
     "date": "2026-12-07",
     "changes": [
