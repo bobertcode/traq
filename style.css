@@ -3361,6 +3361,83 @@ input.size-slider {
   pointer-events: none;
 }
 
+/* Spirit level over the camera picture */
+.scan-level {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.scan-level-ring {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
+  border: 2px solid rgb(255 255 255 / 70%);
+  border-radius: 50%;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 60%));
+}
+
+/* The middle: where the dot is when the phone is level */
+.scan-level-ring::before {
+  content: "";
+  position: absolute;
+  inset: 22px;
+  border: 1.5px solid rgb(255 255 255 / 70%);
+  border-radius: 50%;
+}
+
+.scan-level-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: #f87171;
+  transition: background-color 0.15s;
+}
+
+.scan-level.is-close .scan-level-dot {
+  background: #fbbf24;
+}
+
+.scan-level.is-level .scan-level-dot {
+  background: #22c55e;
+}
+
+.scan-level.is-level .scan-level-ring {
+  border-color: #22c55e;
+}
+
+.scan-frame.is-level {
+  border-color: #22c55e;
+}
+
+.scan-level-text,
+.scan-level-ask {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(17 24 39 / 80%);
+  color: #e5e7eb;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.scan-level-text.is-level {
+  color: #4ade80;
+}
+
 .scan-message {
   position: absolute;
   left: 16px;

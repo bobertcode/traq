@@ -6871,6 +6871,7 @@ function setScanState({ live = false, message = "", fallback = false, start = fa
   $("scanUploadButton").hidden = scan.busy;
   $("scanTorch").hidden = !live || !scan.torchSupported;
   $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
+  showLevel();
 }
 
 // Flashlight: only where the browser can switch it (most Android phones;
@@ -6909,8 +6910,92 @@ function renderScan() {
   else if (!scan.starting) setScanState({ message: "The camera is off.", start: true });
 }
 
+// ---------- Spirit level ----------
+// Taken straight from above, the card isn't stretched into a trapezoid, so
+// its borders measure true. The phone's tilt sensor shows how far from flat
+// it is: the dot moves to the higher side (like a bubble), green within
+// LEVEL_OK degrees. iPhones ask for permission first, which Safari allows only
+// right after a tap: opening Scan is one; if that's not enough, a
+// "Show level" button asks.
+
+const LEVEL_OK = 2; // degrees: level
+const LEVEL_CLOSE = 5; // degrees: nearly
+const LEVEL_DOT_PX_PER_DEGREE = 2.4;
+const LEVEL_DOT_MAX = 24; // px from the middle: the edge of the ring
+
+const level = { on: false, beta: null, gamma: null };
+
+function onDeviceTilt(event) {
+  if (event.beta === null || event.gamma === null) return; // no sensor (most computers)
+  // Smoothed, so the dot doesn't shake with the hand
+  const k = level.beta === null ? 1 : 0.25;
+  level.beta = level.beta === null ? event.beta : level.beta + (event.beta - level.beta) * k;
+  level.gamma = level.gamma === null ? event.gamma : level.gamma + (event.gamma - level.gamma) * k;
+  showLevel();
+}
+
+function showLevel() {
+  const visible = level.on && level.beta !== null && Boolean(scan.stream) && !scan.busy;
+  $("scanLevel").hidden = !visible;
+  $("scanLevelText").hidden = !visible;
+  if (!visible) {
+    $("scanFrame").classList.remove("is-level");
+    return;
+  }
+  // Up (beta: top raised) and right (gamma: right side lowered) on the
+  // phone, turned to the screen when it's held sideways
+  const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+  const x0 = -level.gamma;
+  const y0 = -level.beta;
+  const x = x0 * Math.cos(angle) + y0 * Math.sin(angle);
+  const y = -x0 * Math.sin(angle) + y0 * Math.cos(angle);
+  const tilt = Math.hypot(level.beta, level.gamma);
+  const scale = Math.min(LEVEL_DOT_PX_PER_DEGREE, LEVEL_DOT_MAX / Math.max(tilt, 0.001));
+  $("scanLevelDot").style.transform = `translate(${(x * scale).toFixed(1)}px, ${(y * scale).toFixed(1)}px)`;
+  const state = tilt <= LEVEL_OK ? "level" : tilt <= LEVEL_CLOSE ? "close" : "off";
+  $("scanLevel").classList.toggle("is-level", state === "level");
+  $("scanLevel").classList.toggle("is-close", state === "close");
+  $("scanFrame").classList.toggle("is-level", state === "level");
+  $("scanLevelText").classList.toggle("is-level", state === "level");
+  // Upside down (screen facing the table) doesn't count as level
+  const text = Math.abs(level.beta) > 90 ? "Hold the phone screen up" : state === "level" ? "Level" : `Tilted ${Math.round(tilt)}°`;
+  if ($("scanLevelText").textContent !== text) $("scanLevelText").textContent = text;
+}
+
+// Starts the level; call it straight from a tap (iPhones ask for permission)
+function startLevel() {
+  if (level.on || !("DeviceOrientationEvent" in window)) return;
+  const listen = () => {
+    level.on = true;
+    $("scanLevelAsk").hidden = true;
+    window.addEventListener("deviceorientation", onDeviceTilt);
+  };
+  if (typeof DeviceOrientationEvent.requestPermission !== "function") return listen();
+  DeviceOrientationEvent.requestPermission()
+    .then((answer) => {
+      if (answer === "granted") listen();
+      else $("scanLevelAsk").hidden = true; // said no: don't keep asking
+    })
+    .catch(() => {
+      // Not right after a tap: a button to ask with
+      if (currentView === "scan") $("scanLevelAsk").hidden = false;
+    });
+}
+
+function stopLevel() {
+  level.on = false;
+  level.beta = null;
+  level.gamma = null;
+  window.removeEventListener("deviceorientation", onDeviceTilt);
+  $("scanLevelAsk").hidden = true;
+  showLevel();
+}
+
+$("scanLevelAsk").addEventListener("click", startLevel);
+
 // Switches the camera on (asks for access if needed)
 async function startScan() {
+  startLevel(); // first, while it's still part of the tap that opened Scan
   if (scan.stream) {
     setScanState({ live: true });
     return;
@@ -6963,6 +7048,7 @@ function stopCamera() {
   scan.stream = null;
   scan.torch = false;
   scanVideo.srcObject = null;
+  stopLevel();
 }
 
 // A picture (camera or upload): camera off, measure it, open the report.
