@@ -413,7 +413,7 @@ async function cardFromPhoto(blob, fromCamera) {
 
 // ---------- Scan → guess ----------
 
-let lastIdentification = null; // { results, read }: shown in the card details
+let lastIdentification = null; // { results, read, photo }: shown in the card details
 
 async function identifyCardPhoto(blob, fromCamera, onStep) {
   onStep("Finding the card…");
@@ -443,7 +443,9 @@ async function identifyCardPhoto(blob, fromCamera, onStep) {
   const results = await rankCandidates(candidates, read, photoGrid, (done, all) =>
     onStep(`Comparing with ${all} card${all === 1 ? "" : "s"}… ${done}/${all}`),
   );
-  return results.length ? { results, read } : null;
+  // Your photo as traq read it (the card cut out and straightened), to compare
+  const photo = card.toDataURL("image/jpeg", 0.85);
+  return results.length ? { results, read, photo } : null;
 }
 
 // Called by useScanPicture (app.js) while Scan is in "identify" mode
@@ -473,6 +475,14 @@ function renderScanResult(entry) {
   const box = $("detailScan");
   box.hidden = !entry;
   if (!entry || !lastIdentification) return;
+
+  // Side by side: your photo and the guessed card's picture
+  $("detailScanPhoto").src = lastIdentification.photo;
+  const guess = $("detailScanGuess");
+  const guessSource = imageUrl(entry.card, "high");
+  guess.hidden = !guessSource;
+  guess.closest("figure").classList.toggle("no-picture", !guessSource);
+  if (guessSource) guess.src = guessSource;
 
   const percent = $("detailScanPercent");
   percent.textContent = `${entry.confidence}%`;

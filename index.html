@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.110" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.111" />
   </head>
 
   <body class="locked">
@@ -844,6 +844,17 @@
           <span id="detailScanLabel" class="detail-scan-label"></span>
           <button id="detailRetake" class="secondary-button detail-retake" type="button">Retake</button>
         </div>
+        <!-- Your photo next to the guess, to check it's really the same card -->
+        <div class="detail-scan-compare">
+          <figure>
+            <img id="detailScanPhoto" alt="Your photo of the card" />
+            <figcaption>Your photo</figcaption>
+          </figure>
+          <figure>
+            <img id="detailScanGuess" alt="The card traq guessed" />
+            <figcaption>traq's guess</figcaption>
+          </figure>
+        </div>
         <p id="detailScanOthersTitle" class="muted detail-scan-others-title">Or is it one of these?</p>
         <div id="detailScanOthers" class="detail-scan-others"></div>
       </div>
@@ -1169,10 +1180,10 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.110" defer></script>
-    <script src="./scans.js?v=0.00.110" defer></script>
-    <script src="./identify.js?v=0.00.110" defer></script>
-    <script src="./social.js?v=0.00.110" defer></script>
-    <script src="./stores.js?v=0.00.110" defer></script>
+    <script src="./app.js?v=0.00.111" defer></script>
+    <script src="./scans.js?v=0.00.111" defer></script>
+    <script src="./identify.js?v=0.00.111" defer></script>
+    <script src="./social.js?v=0.00.111" defer></script>
+    <script src="./stores.js?v=0.00.111" defer></script>
   </body>
 </html>

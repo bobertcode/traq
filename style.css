@@ -2567,6 +2567,45 @@ body:not([data-view="home"]):not([data-view="binder"]) .selection-bar {
   padding: 0 14px;
 }
 
+.detail-scan-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.detail-scan-compare figure {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+
+.detail-scan-compare img {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #1f2937;
+}
+
+.detail-scan-compare figure.no-picture::before {
+  content: "No picture";
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 8px;
+  background: #1f2937;
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.detail-scan-compare figcaption {
+  font-size: 12px;
+  color: #9ca3af;
+}
+
 .detail-scan-others-title {
   margin: 12px 0 6px;
   font-size: 13px;
@@ -6060,4 +6099,9 @@ body[data-view="home"] .app-brand {
 .binder-grid.selecting .binder-tile.selected::after {
   border-color: #ef5350;
   background: #ef5350 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m7 12.5 3.2 3.2L17 9' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+/* Recognised from a photo: the guess is already shown next to your photo */
+#detailScan:not([hidden]) + #cardDetails .detail-image {
+  display: none;
 }
