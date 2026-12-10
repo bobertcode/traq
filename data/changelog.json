@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.115",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: the spirit level is just a Poké Ball outline now, less in the way"
+    ]
+  },
+  {
     "version": "v0.00.114",
     "date": "2026-12-10",
     "changes": [
