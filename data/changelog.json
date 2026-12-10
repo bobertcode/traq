@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.121",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: pressing the shutter before the card is found for sure waits, and takes the photo by itself once the outline is green and holding still (tap again to take it right away)"
+    ]
+  },
+  {
     "version": "v0.00.120",
     "date": "2026-12-10",
     "changes": [

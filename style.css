@@ -3492,6 +3492,23 @@ input.size-slider {
   text-align: center;
 }
 
+/* Shutter pressed, waiting for the card to be found for sure */
+.scan-wait {
+  top: 44px;
+  bottom: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.scan-shutter.is-waiting {
+  border-color: #22c55e;
+  animation: shutter-wait 1s ease-in-out infinite;
+}
+
+@keyframes shutter-wait {
+  50% { box-shadow: 0 0 0 8px rgb(34 197 94 / 35%); }
+}
+
 .scan-stage.flash::after {
   content: "";
   position: absolute;

@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.120" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.121" />
   </head>
 
   <body class="locked">
@@ -332,6 +332,7 @@
           <span id="scanLevelText" class="scan-level-text" hidden></span>
           <button id="scanLevelAsk" class="scan-level-ask" type="button" hidden>Show level</button>
           <p id="scanMessage" class="scan-message" hidden></p>
+          <p id="scanWait" class="scan-message scan-wait" hidden>Hold still: the photo is taken once the outline is green. Tap again to take it now.</p>
         </div>
 
         <!-- Shutter in the middle; flashlight + upload on the side of your
@@ -1189,10 +1190,10 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.120" defer></script>
-    <script src="./scans.js?v=0.00.120" defer></script>
-    <script src="./identify.js?v=0.00.120" defer></script>
-    <script src="./social.js?v=0.00.120" defer></script>
-    <script src="./stores.js?v=0.00.120" defer></script>
+    <script src="./app.js?v=0.00.121" defer></script>
+    <script src="./scans.js?v=0.00.121" defer></script>
+    <script src="./identify.js?v=0.00.121" defer></script>
+    <script src="./social.js?v=0.00.121" defer></script>
+    <script src="./stores.js?v=0.00.121" defer></script>
   </body>
 </html>

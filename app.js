@@ -6858,6 +6858,7 @@ const scan = {
   starting: null, // the camera request while it runs
   busy: false, // measuring a picture
   shooting: false, // taking the frames of a photo
+  waiting: false, // shutter pressed: the photo is taken once the card is found for sure
   target: null, // { reportId, side }: the picture is for an existing report (scans.js)
   identify: false, // opened from Search: which card is it? (identify.js)
 };
@@ -7115,6 +7116,7 @@ const LIVE_PAUSE_MS = 100; // between two looks
 const LIVE_STEADY = 0.012; // corners moving less than this (share of the stage's width): holding still
 const LIVE_LOCK = 3; // looks in a row holding still: green
 const LIVE_MISSES = 3; // looks without the card before the outline goes
+const LIVE_SHOOT = 4; // looks in a row holding still before a waiting shutter takes the photo
 const liveOutline = { on: false, timer: 0, corners: null, steady: 0, misses: 0 };
 
 function startLiveOutline() {
@@ -7126,6 +7128,7 @@ function startLiveOutline() {
 }
 
 function stopLiveOutline() {
+  setShutterWaiting(false);
   liveOutline.on = false;
   clearTimeout(liveOutline.timer);
   liveOutline.corners = null;
@@ -7175,6 +7178,35 @@ function findLiveOutline() {
   svg.querySelector("polygon").setAttribute("points", corners.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "));
   svg.classList.toggle("is-locked", liveOutline.steady >= LIVE_LOCK - 1);
   svg.toggleAttribute("hidden", false);
+  // Shutter pressed and waiting: now the card is found for sure
+  if (scan.waiting && liveOutline.steady >= LIVE_SHOOT - 1) {
+    setShutterWaiting(false);
+    takeScanPhoto();
+  }
+}
+
+// ---------- Shutter ----------
+// Pressed while the card is found for sure (green, holding still): the
+// photo is taken right away. Otherwise it waits until it is, and takes it
+// then; pressed again while waiting: taken right away anyway.
+
+function setShutterWaiting(on) {
+  scan.waiting = on;
+  $("scanShutter").classList.toggle("is-waiting", on);
+  $("scanWait").hidden = !on;
+}
+
+function pressShutter() {
+  if (scan.shooting) return;
+  const sure = liveOutline.corners && liveOutline.steady >= LIVE_SHOOT - 1;
+  // Without the live outline (OpenCV not loaded): as before
+  if (scan.waiting || sure || !liveOutline.on || !window.cv?.Mat) {
+    setShutterWaiting(false);
+    takeScanPhoto();
+    return;
+  }
+  navigator.vibrate?.(10);
+  setShutterWaiting(true);
 }
 
 // ---------- Taking the photo ----------
@@ -7255,7 +7287,7 @@ async function takeScanPhoto() {
   );
 }
 
-$("scanShutter").addEventListener("click", takeScanPhoto);
+$("scanShutter").addEventListener("click", pressShutter);
 $("scanFileButton").addEventListener("click", () => $("scanFile").click());
 $("scanTorch").addEventListener("click", () => setTorch(!scan.torch));
 // A picture you already have (photo library or files)
