@@ -7246,6 +7246,9 @@ function frameSharpness(canvas) {
 // the kept picture goes along with it (cameraAim: shares of its width and
 // height), for when it can't be found in the photo itself.
 let cameraAim = null;
+// The camera's whole frame of that photo, and where the kept picture is in
+// it ({ blob, crop }): Crop in the report can then go past the kept picture
+let cameraWhole = null;
 
 async function takeScanPhoto() {
   if (!scanVideo.videoWidth || !scanVideo.videoHeight || scan.shooting) return;
@@ -7285,27 +7288,38 @@ async function takeScanPhoto() {
   setTimeout(() => $("scanStage").classList.remove("flash"), 250);
 
   let best = null;
+  const vw = scanVideo.videoWidth;
+  const vh = scanVideo.videoHeight;
   try {
     for (let shot = 0; shot < SHOT_FRAMES; shot++) {
       if (shot) await new Promise((resolve) => setTimeout(resolve, SHOT_GAP_MS));
       if (!scanVideo.videoWidth) break;
+      // The camera's whole frame (kept for Crop), the card cut from it
+      const whole = document.createElement("canvas");
+      whole.width = vw;
+      whole.height = vh;
+      whole.getContext("2d").drawImage(scanVideo, 0, 0, vw, vh);
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(sw);
       canvas.height = Math.round(sh);
-      canvas.getContext("2d").drawImage(scanVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      canvas.getContext("2d").drawImage(whole, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       const sharpness = frameSharpness(canvas);
-      if (!best || sharpness > best.sharpness) best = { canvas, sharpness };
+      if (!best || sharpness > best.sharpness) best = { canvas, whole, sharpness };
     }
   } finally {
     scan.shooting = false;
   }
   if (!best) return;
 
-  best.canvas.toBlob(
-    (blob) => (blob ? useScanPicture(blob, true) : showToast("Could not take the picture.")),
-    "image/jpeg",
-    0.92,
-  );
+  const toJpeg = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  const [blob, wholeBlob] = await Promise.all([toJpeg(best.canvas), toJpeg(best.whole)]);
+  if (!blob) {
+    showToast("Could not take the picture.");
+    return;
+  }
+  // Where the kept picture is in the whole frame (shares of it)
+  cameraWhole = wholeBlob && { blob: wholeBlob, crop: { l: sx / vw, t: sy / vh, r: (sx + sw) / vw, b: (sy + sh) / vh } };
+  useScanPicture(blob, true);
 }
 
 $("scanShutter").addEventListener("click", pressShutter);

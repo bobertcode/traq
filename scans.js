@@ -185,7 +185,7 @@ const urlFor = (blob) => {
   return scanUrls.get(blob);
 };
 function forgetUrls(side) {
-  [side.image, side.thumb, side.original].filter(Boolean).forEach((blob) => {
+  [side.image, side.thumb, side.original, side.whole].filter(Boolean).forEach((blob) => {
     if (scanUrls.has(blob)) URL.revokeObjectURL(scanUrls.get(blob));
     scanUrls.delete(blob);
   });
@@ -2361,6 +2361,12 @@ let freshPhoto = null;
 async function handleScanImage(blob, target, fromCamera = false) {
   await ensureScans();
   const side = await buildSide(blob, fromCamera, { aim: fromCamera ? cameraAim : null });
+  // The camera's whole frame, for Crop (the photo is cut from it)
+  if (fromCamera && cameraWhole) {
+    side.whole = cameraWhole.blob;
+    side.crop = cameraWhole.crop;
+  }
+  cameraWhole = null;
   let report = target && scans.find((item) => item.id === target.reportId);
   if (report) {
     report.sides[target.side] = side;
@@ -3911,28 +3917,33 @@ function openLineSteps(report, sideName) {
 // ---------- Crop: the photo as taken, cut to a frame, measured again ----------
 // For a card in a sleeve, case or top loader: drag the frame just around the
 // card (or exactly onto its edge) so the plastic's edges are left out, then
-// Done measures the centering again from the cropped photo. The photo as
-// taken stays kept (side.original), with the frame (side.crop: shares of it),
-// so cropping again starts from the whole photo.
+// Done measures the centering again from the cropped photo. It crops from the
+// camera's whole frame (side.whole, photos taken since v0.00.127), else from
+// the photo as kept (side.original); side.crop is the frame in it (shares).
 
 const CROP_GRAB_PX = 28; // how near (screen px) a corner or edge can be grabbed
-const CROP_MIN = 0.08; // the frame's smallest width / height (share of the photo)
+const CROP_MIN = 0.05; // the frame's smallest width / height (share of the photo)
 
 async function openCropPhoto(report, sideName) {
   const side = report.sides[sideName];
-  if (!side?.original) return;
-  const photo = await blobToImage(side.original);
+  const source = side?.whole || side?.original;
+  if (!source) return;
+  const photo = await blobToImage(source);
   const W = photo.naturalWidth;
   const H = photo.naturalHeight;
 
-  // Start: the last frame, else around the card found (a little room), else all
+  // Start: around the card found (a little room), else the frame it was cut
+  // with, else everything. side.corners are shares of the measured photo,
+  // which sits at side.crop in the source.
   const clamp01 = (value) => Math.min(1, Math.max(0, value));
-  let rect = side.crop ? { ...side.crop } : { l: 0, t: 0, r: 1, b: 1 };
-  if (!side.crop && side.corners) {
-    const xs = side.corners.map(([x]) => x);
-    const ys = side.corners.map(([, y]) => y);
-    const room = 0.03;
-    rect = { l: clamp01(Math.min(...xs) - room), t: clamp01(Math.min(...ys) - room), r: clamp01(Math.max(...xs) + room), b: clamp01(Math.max(...ys) + room) };
+  const base = side.crop || { l: 0, t: 0, r: 1, b: 1 };
+  let rect = { ...base };
+  if (side.corners) {
+    const xs = side.corners.map(([x]) => base.l + x * (base.r - base.l));
+    const ys = side.corners.map(([, y]) => base.t + y * (base.b - base.t));
+    const roomX = 0.04 * (Math.max(...xs) - Math.min(...xs));
+    const roomY = 0.04 * (Math.max(...ys) - Math.min(...ys));
+    rect = { l: clamp01(Math.min(...xs) - roomX), t: clamp01(Math.min(...ys) - roomY), r: clamp01(Math.max(...xs) + roomX), b: clamp01(Math.max(...ys) + roomY) };
   }
 
   const dialog = document.createElement("dialog");
@@ -3944,6 +3955,7 @@ async function openCropPhoto(report, sideName) {
     </div>
     <div class="line-steps-view crop-view"></div>
     <p class="muted line-steps-hint">Drag the corners or edges so the sleeve, case or top loader is cut away: just around the card, or exactly on its edge. Done measures the centering again.</p>
+    ${side.whole ? "" : '<p class="muted line-steps-hint">This photo was saved without the rest of the camera picture, so it can\'t be made bigger than this. Retake it to crop from the whole picture.</p>'}
     <div class="detail-actions">
       <button type="button" class="secondary-button crop-cancel">Cancel</button>
       <button type="button" class="primary-button crop-done">Done</button>
@@ -3952,7 +3964,7 @@ async function openCropPhoto(report, sideName) {
   const svg = svgElement("svg", { class: "crop-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet" });
   svg.style.aspectRatio = `${W} / ${H}`;
   const image = svgElement("image", { width: W, height: H, preserveAspectRatio: "none" });
-  const url = URL.createObjectURL(side.original);
+  const url = URL.createObjectURL(source);
   image.setAttribute("href", url);
   // Outside the frame darkened (one path with a hole), the frame, its corners
   const shade = svgElement("path", { class: "crop-shade", "fill-rule": "evenodd" });
@@ -4034,7 +4046,7 @@ async function openCropPhoto(report, sideName) {
     done.textContent = "Measuring…";
     const ok = await attempt(async () => {
       const whole = rect.l <= 0.001 && rect.t <= 0.001 && rect.r >= 0.999 && rect.b >= 0.999;
-      let blob = side.original;
+      let blob = source;
       if (!whole) {
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round((rect.r - rect.l) * W));
@@ -4046,8 +4058,9 @@ async function openCropPhoto(report, sideName) {
       const fresh = await buildSide(blob, false);
       report.sides[sideName] = {
         ...fresh,
-        original: side.original, // the whole photo stays, to crop again
-        corners: null, // (shares of the cropped photo, not of the original)
+        original: side.original, // the photo as taken stays (Save photo)
+        whole: side.whole, // and the camera's whole frame, to crop again
+        corners: null, // (shares of the cropped photo): opens at your frame next time
         crop: whole ? null : rect,
         fromCamera: side.fromCamera,
       };

@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.127",
+    "date": "2026-12-10",
+    "changes": [
+      "Crop shows the camera's whole picture now, not just the part that was kept, so the frame can be made bigger when part of the card was cut off (photos taken from now on; older ones can only be cropped smaller)"
+    ]
+  },
+  {
     "version": "v0.00.126",
     "date": "2026-12-10",
     "changes": [
