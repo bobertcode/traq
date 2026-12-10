@@ -7090,12 +7090,17 @@ function takeScanPhoto() {
   const offsetX = (stage.width - videoWidth * scale) / 2;
   const offsetY = (stage.height - videoHeight * scale) / 2;
 
+  // Never more than the picture you see: the stage's edges cut the margin
   const marginX = frame.width * SCAN_MARGIN;
   const marginY = frame.height * SCAN_MARGIN;
-  const sx = Math.max(0, (frame.left - marginX - stage.left - offsetX) / scale);
-  const sy = Math.max(0, (frame.top - marginY - stage.top - offsetY) / scale);
-  const sw = Math.min(videoWidth - sx, (frame.width + 2 * marginX) / scale);
-  const sh = Math.min(videoHeight - sy, (frame.height + 2 * marginY) / scale);
+  const left = Math.max(frame.left - marginX, stage.left);
+  const top = Math.max(frame.top - marginY, stage.top);
+  const right = Math.min(frame.right + marginX, stage.right);
+  const bottom = Math.min(frame.bottom + marginY, stage.bottom);
+  const sx = Math.max(0, (left - stage.left - offsetX) / scale);
+  const sy = Math.max(0, (top - stage.top - offsetY) / scale);
+  const sw = Math.min(videoWidth - sx, (right - left) / scale);
+  const sh = Math.min(videoHeight - sy, (bottom - top) / scale);
 
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(sw);

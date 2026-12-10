@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.119",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: the camera picture is taller and runs down behind the shutter and light buttons, and the photo keeps only what you can see in it"
+    ]
+  },
+  {
     "version": "v0.00.118",
     "date": "2026-12-10",
     "changes": [

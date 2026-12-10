@@ -3325,10 +3325,12 @@ input.size-slider {
 
 .scan-stage {
   position: relative;
+  /* Tall: the camera picture runs down behind the shutter and light buttons */
+  --scan-buttons: 100px;
   width: min(100%, 440px);
-  aspect-ratio: 3 / 4;
-  max-height: calc(100dvh - 330px);
-  min-height: 300px;
+  aspect-ratio: 3 / 5;
+  max-height: calc(100dvh - 230px);
+  min-height: 400px;
   margin: 0 auto;
   overflow: hidden;
   border: 1px solid #374151;
@@ -3345,14 +3347,15 @@ input.size-slider {
 }
 
 /* Card outline (63 × 88 mm): only the white line, everything else stays
-   clearly visible (a soft shadow keeps the line visible on white cards) */
+   clearly visible (a soft shadow keeps the line visible on white cards).
+   Centred in the picture above the buttons */
 .scan-frame {
   position: absolute;
-  top: 50%;
+  top: calc((100% - var(--scan-buttons)) / 2);
   left: 50%;
-  height: 82%;
+  height: calc((100% - var(--scan-buttons)) * 0.84);
   aspect-ratio: 63 / 88;
-  max-width: 86%;
+  max-width: 82%;
   translate: -50% -50%;
   border: 2px solid rgb(255 255 255 / 90%);
   border-radius: 4.5% / 3.2%;
@@ -3361,10 +3364,10 @@ input.size-slider {
   pointer-events: none;
 }
 
-/* Spirit level over the camera picture */
+/* Spirit level over the camera picture, in the middle of the outline */
 .scan-level {
   position: absolute;
-  top: 50%;
+  top: calc((100% - var(--scan-buttons)) / 2);
   left: 50%;
   translate: -50% -50%;
   pointer-events: none;
@@ -3448,7 +3451,7 @@ input.size-slider {
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(var(--scan-buttons) + 8px);
   margin: 0;
   padding: 10px 12px;
   border-radius: 12px;
@@ -3508,8 +3511,13 @@ input.size-slider {
   display: none !important;
 }
 
-/* Shutter in the middle; flashlight + upload right of it (left-handed: left) */
+/* Shutter in the middle; flashlight + upload right of it (left-handed: left).
+   They sit on the bottom of the camera picture, like a camera app */
 .scan-actions {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 440px);
+  margin: -92px auto 24px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -3546,8 +3554,9 @@ input.size-slider {
   padding: 8px;
   border: 0;
   background: none;
-  color: #d1d5db;
+  color: #e5e7eb;
   font-size: 12px;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 80%));
 }
 
 .scan-side-button svg {
