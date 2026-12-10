@@ -6857,6 +6857,7 @@ const scan = {
   torchSupported: false, // the camera has a flashlight the browser can switch
   starting: null, // the camera request while it runs
   busy: false, // measuring a picture
+  shooting: false, // taking the frames of a photo
   target: null, // { reportId, side }: the picture is for an existing report (scans.js)
   identify: false, // opened from Search: which card is it? (identify.js)
 };
@@ -6872,6 +6873,8 @@ function setScanState({ live = false, message = "", fallback = false, start = fa
   $("scanTorch").hidden = !live || !scan.torchSupported;
   $("scanTorch").setAttribute("aria-pressed", String(scan.torch));
   showLevel();
+  if (live && !scan.busy) startLiveOutline();
+  else stopLiveOutline();
 }
 
 // Flashlight: only where the browser can switch it (most Android phones;
@@ -7049,6 +7052,7 @@ function stopCamera() {
   scan.torch = false;
   scanVideo.srcObject = null;
   stopLevel();
+  stopLiveOutline();
 }
 
 // A picture (camera or upload): camera off, measure it, open the report.
@@ -7078,40 +7082,173 @@ async function useScanPicture(blob, fromCamera = false) {
 // (where its centering is measured from) are in it even if it sits a bit off
 const SCAN_MARGIN = 0.15;
 
-// Keeps the part of the camera picture inside the card outline, plus a margin
-function takeScanPhoto() {
+// The part of the camera picture that shows in the stage (the video covers
+// it: object-fit: cover), in video pixels, and how to go from one to the other
+function visibleVideo() {
   const { videoWidth, videoHeight } = scanVideo;
-  if (!videoWidth || !videoHeight) return;
-
-  // The video covers the stage (object-fit: cover): from stage to video pixels
   const stage = $("scanStage").getBoundingClientRect();
-  const frame = $("scanFrame").getBoundingClientRect();
   const scale = Math.max(stage.width / videoWidth, stage.height / videoHeight);
   const offsetX = (stage.width - videoWidth * scale) / 2;
   const offsetY = (stage.height - videoHeight * scale) / 2;
+  // A stage rectangle (screen px) in video pixels, kept inside the video
+  const toVideo = (left, top, right, bottom) => {
+    const sx = Math.max(0, (left - stage.left - offsetX) / scale);
+    const sy = Math.max(0, (top - stage.top - offsetY) / scale);
+    return {
+      sx,
+      sy,
+      sw: Math.min(videoWidth - sx, (right - left) / scale),
+      sh: Math.min(videoHeight - sy, (bottom - top) / scale),
+    };
+  };
+  return { stage, toVideo };
+}
 
-  // Never more than the picture you see: the stage's edges cut the margin
+// ---------- Live outline ----------
+// While the camera runs, the card is looked for in the picture a few times a
+// second (OpenCV, see openCvOutline in scans.js) and its outline drawn over
+// it: white while it moves, green once it holds still on the card. So you
+// see before taking the photo whether its corners are found.
+
+const LIVE_SIZE = 480; // px, longer side of the picture looked at
+const LIVE_PAUSE_MS = 100; // between two looks
+const LIVE_STEADY = 0.012; // corners moving less than this (share of the stage's width): holding still
+const LIVE_LOCK = 3; // looks in a row holding still: green
+const LIVE_MISSES = 3; // looks without the card before the outline goes
+const liveOutline = { on: false, timer: 0, corners: null, steady: 0, misses: 0 };
+
+function startLiveOutline() {
+  if (liveOutline.on) return;
+  liveOutline.on = true;
+  liveOutline.corners = null;
+  liveOutline.steady = liveOutline.misses = 0;
+  liveOutline.timer = setTimeout(liveOutlineTick, LIVE_PAUSE_MS);
+}
+
+function stopLiveOutline() {
+  liveOutline.on = false;
+  clearTimeout(liveOutline.timer);
+  liveOutline.corners = null;
+  $("scanOutline").toggleAttribute("hidden", true);
+}
+
+function liveOutlineTick() {
+  if (!liveOutline.on) return;
+  try {
+    findLiveOutline();
+  } catch (error) {
+    console.error("Live outline:", error);
+  }
+  liveOutline.timer = setTimeout(liveOutlineTick, LIVE_PAUSE_MS);
+}
+
+function findLiveOutline() {
+  if (!window.cv?.Mat || !scanVideo.videoWidth || scanVideo.hidden) return;
+  const { stage, toVideo } = visibleVideo();
+  const { sx, sy, sw, sh } = toVideo(stage.left, stage.top, stage.right, stage.bottom);
+  const k = Math.min(1, LIVE_SIZE / Math.max(sw, sh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(sw * k);
+  canvas.height = Math.round(sh * k);
+  canvas.getContext("2d").drawImage(scanVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+  const outline = openCvOutline(canvas); // scans.js
+  const found = outline && outlineCorners(canvas, outline);
+  if (!found) {
+    liveOutline.steady = 0;
+    if (++liveOutline.misses >= LIVE_MISSES) {
+      liveOutline.corners = null;
+      $("scanOutline").toggleAttribute("hidden", true);
+    }
+    return;
+  }
+  // In stage pixels (the canvas shows exactly the stage)
+  const corners = found.map(([x, y]) => [(x / canvas.width) * stage.width, (y / canvas.height) * stage.height]);
+  const before = liveOutline.corners;
+  const moved = before ? Math.max(...corners.map(([x, y], i) => Math.hypot(x - before[i][0], y - before[i][1]))) : Infinity;
+  liveOutline.steady = moved < LIVE_STEADY * stage.width ? liveOutline.steady + 1 : 0;
+  liveOutline.misses = 0;
+  liveOutline.corners = corners;
+
+  const svg = $("scanOutline");
+  svg.setAttribute("viewBox", `0 0 ${stage.width} ${stage.height}`);
+  svg.querySelector("polygon").setAttribute("points", corners.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "));
+  svg.classList.toggle("is-locked", liveOutline.steady >= LIVE_LOCK - 1);
+  svg.toggleAttribute("hidden", false);
+}
+
+// ---------- Taking the photo ----------
+// A few frames in a row; the sharpest is kept (a shaky hand blurs some)
+
+const SHOT_FRAMES = 4;
+const SHOT_GAP_MS = 70;
+
+// How sharp a frame is: how strongly neighbouring pixels differ (Laplacian),
+// on a smaller grey copy of its middle
+function frameSharpness(canvas) {
+  const size = 360;
+  const k = Math.min(1, size / Math.max(canvas.width, canvas.height));
+  const w = Math.max(8, Math.round(canvas.width * k));
+  const h = Math.max(8, Math.round(canvas.height * k));
+  const small = document.createElement("canvas");
+  small.width = w;
+  small.height = h;
+  const context = small.getContext("2d", { willReadFrequently: true });
+  context.drawImage(canvas, 0, 0, w, h);
+  const data = context.getImageData(0, 0, w, h).data;
+  const grey = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) grey[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+  let sum = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const lap = 4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - w] - grey[i + w];
+      sum += lap * lap;
+    }
+  }
+  return sum / ((w - 2) * (h - 2));
+}
+
+// Keeps the part of the camera picture inside the card outline, plus a
+// margin, but never more than the picture you see (the stage's edges cut it)
+async function takeScanPhoto() {
+  if (!scanVideo.videoWidth || !scanVideo.videoHeight || scan.shooting) return;
+  scan.shooting = true;
+  stopLiveOutline();
+
+  const { stage, toVideo } = visibleVideo();
+  const frame = $("scanFrame").getBoundingClientRect();
   const marginX = frame.width * SCAN_MARGIN;
   const marginY = frame.height * SCAN_MARGIN;
-  const left = Math.max(frame.left - marginX, stage.left);
-  const top = Math.max(frame.top - marginY, stage.top);
-  const right = Math.min(frame.right + marginX, stage.right);
-  const bottom = Math.min(frame.bottom + marginY, stage.bottom);
-  const sx = Math.max(0, (left - stage.left - offsetX) / scale);
-  const sy = Math.max(0, (top - stage.top - offsetY) / scale);
-  const sw = Math.min(videoWidth - sx, (right - left) / scale);
-  const sh = Math.min(videoHeight - sy, (bottom - top) / scale);
-
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(sw);
-  canvas.height = Math.round(sh);
-  canvas.getContext("2d").drawImage(scanVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  const { sx, sy, sw, sh } = toVideo(
+    Math.max(frame.left - marginX, stage.left),
+    Math.max(frame.top - marginY, stage.top),
+    Math.min(frame.right + marginX, stage.right),
+    Math.min(frame.bottom + marginY, stage.bottom),
+  );
 
   navigator.vibrate?.(20);
   $("scanStage").classList.add("flash");
   setTimeout(() => $("scanStage").classList.remove("flash"), 250);
 
-  canvas.toBlob(
+  let best = null;
+  try {
+    for (let shot = 0; shot < SHOT_FRAMES; shot++) {
+      if (shot) await new Promise((resolve) => setTimeout(resolve, SHOT_GAP_MS));
+      if (!scanVideo.videoWidth) break;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(sw);
+      canvas.height = Math.round(sh);
+      canvas.getContext("2d").drawImage(scanVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const sharpness = frameSharpness(canvas);
+      if (!best || sharpness > best.sharpness) best = { canvas, sharpness };
+    }
+  } finally {
+    scan.shooting = false;
+  }
+  if (!best) return;
+
+  best.canvas.toBlob(
     (blob) => (blob ? useScanPicture(blob, true) : showToast("Could not take the picture.")),
     "image/jpeg",
     0.92,

@@ -1897,8 +1897,9 @@ function homography(from, to) {
 
 // The straightened card with an even margin, or null when it can't be found
 // bend: false skips finding how the edges bow (for testing)
-function straightenCard(source, { bend = true } = {}) {
-  let corners = findCardCorners(source);
+// corners: the 4 corners to use (set by hand: taken as they are)
+function straightenCard(source, { bend = true, corners: chosen = null } = {}) {
+  let corners = chosen || findCardCorners(source);
   if (!corners) return null;
 
   const cardH = STRAIGHT_CARD_HEIGHT;
@@ -1969,7 +1970,7 @@ function straightenCard(source, { bend = true } = {}) {
   // A corner found a little off (on a top-loader's lip next to the card, say)
   // leaves an edge sloping: the corners are worked out again from the card's
   // 4 edges, and the photo straightened once more with them (no bending)
-  const refined = edges && cornersFromEdges(edges.lines, card);
+  const refined = !chosen && edges && cornersFromEdges(edges.lines, card);
   if (refined && refined.move > 1.5) {
     const toPhoto = ([x, y]) => {
       const w = h[6] * x + h[7] * y + 1;
@@ -2295,7 +2296,9 @@ function drawScaled(source, width, height) {
 
 // A photo -> one side of a report: stored picture, small preview, centering
 // fromCamera: taken with the outline (the card was lined up with it)
-async function buildSide(blob, fromCamera = false) {
+// corners: set by hand (Adjust corners), as shares of the photo's width and
+// height: the card is straightened from them as they are
+async function buildSide(blob, fromCamera = false, { corners: chosen = null } = {}) {
   const image = await blobToImage(blob);
   await openCvReady(); // finds the card better; without it, the line search
   const workScale = Math.min(1, SCAN_WORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
@@ -2303,7 +2306,11 @@ async function buildSide(blob, fromCamera = false) {
 
   // Straighten the card when there's background around it to find it by
   const aimed = fromCamera ? outlinePrior() : null;
-  const straight = !aimed && looksCutAtCardEdge(photo) ? null : straightenCard(photo);
+  const straight = chosen
+    ? straightenCard(photo, { corners: chosen.map(([x, y]) => [x * photo.width, y * photo.height]) })
+    : !aimed && looksCutAtCardEdge(photo)
+      ? null
+      : straightenCard(photo);
   const picture = straight ? straight.canvas : photo;
   const scale = Math.min(1, SCAN_MAX_SIZE / Math.max(picture.width, picture.height));
   const canvas = scale < 1 ? drawScaled(picture, picture.width * scale, picture.height * scale) : picture;
@@ -2335,6 +2342,10 @@ async function buildSide(blob, fromCamera = false) {
     cropped, // read as cut at the card's edge (no background around it)
     prior, // where the card's edges were expected (for measuring again)
     bends: straight?.bends ?? null, // how the card's edges bow (the lines follow it)
+    // The card's corners in the photo as taken (shares of its width / height),
+    // and whether they were set by hand
+    corners: straight ? straight.corners.map(([x, y]) => [x / photo.width, y / photo.height]) : null,
+    cornersByHand: Boolean(chosen),
     adjusted: false,
   };
 }
@@ -2922,6 +2933,7 @@ function openScanReport(report) {
   if (freshPhoto?.reportId !== report.id) freshPhoto = null;
   openScanId = report.id;
   adjusting.front = adjusting.back = false;
+  cornerEdit = null;
   scrollPositions.scanReport = 0;
   if (currentView === "scanReport") renderScanReport();
   else showView("scanReport");
@@ -2951,6 +2963,7 @@ function cancelReportEdit() {
   }
   reportEdit = null;
   adjusting.front = adjusting.back = false;
+  cornerEdit = null;
 }
 
 async function finishReportEdit(report) {
@@ -2958,6 +2971,7 @@ async function finishReportEdit(report) {
   if (!ok) return;
   reportEdit = null;
   adjusting.front = adjusting.back = false;
+  cornerEdit = null;
   renderScanReport();
 }
 
@@ -3195,6 +3209,12 @@ function createReportSide(report, sideName) {
     return box;
   }
 
+  // Adjust corners: the photo as taken, with the 4 corners to drag
+  if (editing && cornerEdit?.reportId === report.id && cornerEdit.side === sideName) {
+    box.append(...createCornerEditor(report, sideName));
+    return box;
+  }
+
   // Picture + lines
   const figure = document.createElement("div");
   figure.className = "report-figure";
@@ -3340,7 +3360,21 @@ function createReportSide(report, sideName) {
   });
   replace.addEventListener("click", () => pickSidePhoto(replace, report, sideName));
 
-  actions.append(adjust, remeasure, cut, turn, replace, save);
+  // Adjust corners: on the photo as taken, then straightened again from them
+  const corners = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Adjust corners",
+  });
+  corners.disabled = !side.original;
+  corners.title = "Put the card's 4 corners where they are on the photo, then straighten it again";
+  corners.addEventListener("click", async () => {
+    corners.disabled = true;
+    const ok = await attempt(() => startCornerEdit(report, sideName), "Could not open the photo.");
+    if (!ok) corners.disabled = false;
+  });
+
+  actions.append(adjust, corners, remeasure, cut, turn, replace, save);
   if (sideName === "back") {
     const remove = Object.assign(document.createElement("button"), {
       type: "button",
@@ -3686,6 +3720,134 @@ function fillNumbers(box, side) {
       turned;
   }
   box.replaceChildren(quality);
+}
+
+// ---------- Adjust corners ----------
+// On the photo as taken: the 4 corners the card is straightened from, each
+// to drag to where the card's two edges meet (its corners are rounded: just
+// outside them). The edges run on a little past the corners, to lay them
+// along the card's edges. Use corners straightens and measures it again.
+
+let cornerEdit = null; // { reportId, side, corners: [[x, y] × 4] as shares of the photo, w, h }
+const CORNER_HANDLE_PX = 26; // px on the screen: where a corner can be grabbed
+const CORNER_RING_PX = 9;
+const CORNER_EDGE_PAST = 0.07; // the edges run on past the corners (share of their length)
+
+async function startCornerEdit(report, sideName) {
+  const side = report.sides[sideName];
+  const image = await blobToImage(side.original);
+  const w = image.naturalWidth;
+  const h = image.naturalHeight;
+  let corners = side.corners;
+  // Older scans: found again on the photo
+  if (!corners) {
+    await openCvReady();
+    const scale = Math.min(1, SCAN_WORK_SIZE / Math.max(w, h));
+    const photo = drawScaled(image, w * scale, h * scale);
+    const found = findCardCorners(photo);
+    corners = found
+      ? found.map(([x, y]) => [x / photo.width, y / photo.height])
+      : [[0.15, 0.12], [0.85, 0.12], [0.85, 0.88], [0.15, 0.88]];
+  }
+  cornerEdit = { reportId: report.id, side: sideName, corners: corners.map(([x, y]) => [x, y]), w, h };
+  renderScanReport();
+}
+
+// The editor's parts: the photo with the corners, a hint, the buttons
+function createCornerEditor(report, sideName) {
+  const side = report.sides[sideName];
+  const edit = cornerEdit;
+  const { w, h } = edit;
+
+  const figure = document.createElement("div");
+  figure.className = "report-figure adjusting corner-figure";
+  const picture = Object.assign(document.createElement("img"), { src: urlFor(side.original), alt: "The photo as taken" });
+  picture.style.aspectRatio = `${w} / ${h}`;
+  const overlay = svgElement("svg", { class: "report-lines corner-lines", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none" });
+  figure.append(picture, overlay);
+
+  const draw = () => {
+    const unit = w / (overlay.clientWidth || figure.clientWidth || 400); // photo px per screen px
+    const points = edit.corners.map(([x, y]) => [x * w, y * h]);
+    overlay.replaceChildren();
+    for (let i = 0; i < 4; i++) {
+      const [x1, y1] = points[i];
+      const [x2, y2] = points[(i + 1) % 4];
+      const dx = (x2 - x1) * CORNER_EDGE_PAST;
+      const dy = (y2 - y1) * CORNER_EDGE_PAST;
+      const ends = { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy };
+      overlay.append(
+        svgElement("line", { ...ends, class: "corner-edge-shadow", "vector-effect": "non-scaling-stroke" }),
+        svgElement("line", { ...ends, class: "corner-edge", "vector-effect": "non-scaling-stroke" }),
+      );
+    }
+    points.forEach(([x, y], index) => {
+      overlay.append(
+        svgElement("circle", { cx: x, cy: y, r: CORNER_RING_PX * unit, class: "corner-ring", "vector-effect": "non-scaling-stroke" }),
+        svgElement("circle", { cx: x, cy: y, r: 1.6 * unit, class: "corner-dot" }),
+        svgElement("circle", { cx: x, cy: y, r: CORNER_HANDLE_PX * unit, class: "line-handle corner-handle", "data-index": index }),
+      );
+    });
+  };
+  // Sizes in screen pixels: drawn again once the photo has its size
+  picture.addEventListener("load", draw);
+  requestAnimationFrame(draw);
+
+  // Dragging: the corner goes where the finger is (the magnifier shows it)
+  let dragged = -1;
+  overlay.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest?.(".corner-handle");
+    if (!handle) return;
+    dragged = Number(handle.dataset.index);
+    overlay.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  overlay.addEventListener("pointermove", (event) => {
+    if (dragged < 0) return;
+    const box = overlay.getBoundingClientRect();
+    edit.corners[dragged] = [
+      Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),
+      Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)),
+    ];
+    draw();
+  });
+  const end = () => (dragged = -1);
+  overlay.addEventListener("pointerup", end);
+  overlay.addEventListener("pointercancel", end);
+  addMagnifier(figure, picture, overlay, true);
+
+  const hint = Object.assign(document.createElement("p"), {
+    className: "muted report-hint",
+    textContent: "Drag each circle to the card's corner, where its two edges meet, so the lines run along the card's edges.",
+  });
+
+  const use = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button primary-pill",
+    textContent: "Use corners",
+  });
+  use.addEventListener("click", async () => {
+    use.disabled = true;
+    const ok = await attempt(async () => {
+      report.sides[sideName] = await buildSide(side.original, side.fromCamera, { corners: edit.corners });
+      cornerEdit = null;
+    }, "Could not straighten the card.");
+    if (ok) renderScanReport();
+    else use.disabled = false;
+  });
+  const cancel = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "pill-button",
+    textContent: "Cancel",
+  });
+  cancel.addEventListener("click", () => {
+    cornerEdit = null;
+    renderScanReport();
+  });
+  const actions = document.createElement("div");
+  actions.className = "report-actions";
+  actions.append(use, cancel);
+  return [figure, hint, actions];
 }
 
 // ---------- Magnifier ----------

@@ -1,5 +1,14 @@
 [
   {
+    "version": "v0.00.120",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: while the camera runs, the card it finds is outlined on the picture, green once it holds still on the card",
+      "Scan: the shutter takes a few frames and keeps the sharpest",
+      "Scan reports: Adjust corners (in Edit) shows the photo as taken with the card's 4 corners to drag into place; the card is then straightened and measured again from them"
+    ]
+  },
+  {
     "version": "v0.00.119",
     "date": "2026-12-10",
     "changes": [

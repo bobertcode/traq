@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.119" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.120" />
   </head>
 
   <body class="locked">
@@ -322,6 +322,8 @@
         <div id="scanStage" class="scan-stage">
           <video id="scanVideo" playsinline muted autoplay hidden></video>
           <div id="scanFrame" class="scan-frame" aria-hidden="true"></div>
+          <!-- The card as found in the camera picture (green: holding still on it) -->
+          <svg id="scanOutline" class="scan-outline" preserveAspectRatio="none" hidden aria-hidden="true"><polygon /></svg>
           <!-- Spirit level: the dot moves to the higher side, green when the
                phone is flat over the card -->
           <div id="scanLevel" class="scan-level" hidden aria-hidden="true">
@@ -1187,10 +1189,10 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.119" defer></script>
-    <script src="./scans.js?v=0.00.119" defer></script>
-    <script src="./identify.js?v=0.00.119" defer></script>
-    <script src="./social.js?v=0.00.119" defer></script>
-    <script src="./stores.js?v=0.00.119" defer></script>
+    <script src="./app.js?v=0.00.120" defer></script>
+    <script src="./scans.js?v=0.00.120" defer></script>
+    <script src="./identify.js?v=0.00.120" defer></script>
+    <script src="./social.js?v=0.00.120" defer></script>
+    <script src="./stores.js?v=0.00.120" defer></script>
   </body>
 </html>

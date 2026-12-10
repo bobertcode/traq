@@ -3364,6 +3364,37 @@ input.size-slider {
   pointer-events: none;
 }
 
+/* The card as found in the camera picture: white while it moves, green
+   once it holds still on the card */
+.scan-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.scan-outline[hidden] {
+  display: none;
+}
+
+.scan-outline polygon {
+  fill: rgb(255 255 255 / 6%);
+  stroke: rgb(255 255 255 / 85%);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-dasharray: 6 5;
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 70%));
+  transition: stroke 0.15s, fill 0.15s;
+}
+
+.scan-outline.is-locked polygon {
+  fill: rgb(34 197 94 / 12%);
+  stroke: #22c55e;
+  stroke-dasharray: none;
+}
+
 /* Spirit level over the camera picture, in the middle of the outline */
 .scan-level {
   position: absolute;
@@ -4079,6 +4110,33 @@ input.scan-search {
 
 .report-figure.adjusting .line-handle:hover {
   stroke: rgb(255 255 255 / 12%);
+}
+
+/* Adjust corners: the photo as taken, its corners to drag */
+.corner-lines .corner-edge {
+  stroke: #22c55e;
+  stroke-width: 1.5;
+}
+
+.corner-lines .corner-edge-shadow {
+  stroke: rgb(0 0 0 / 55%);
+  stroke-width: 3.5;
+}
+
+.corner-lines .corner-ring {
+  fill: rgb(34 197 94 / 15%);
+  stroke: white;
+  stroke-width: 2;
+}
+
+.corner-lines .corner-dot {
+  fill: white;
+}
+
+.corner-lines .corner-handle {
+  fill: transparent;
+  stroke: none;
+  cursor: grab;
 }
 
 .report-hint {
