@@ -7241,23 +7241,45 @@ function frameSharpness(canvas) {
   return sum / ((w - 2) * (h - 2));
 }
 
-// Keeps the part of the camera picture inside the card outline, plus a
-// margin, but never more than the picture you see (the stage's edges cut it)
+// Keeps the card plus a margin around it: around the card where the live
+// outline found it, else around the outline you line it up with. Never more
+// than the picture you see (the stage's edges cut it). Where the card is in
+// the kept picture goes along with it (cameraAim: shares of its width and
+// height), for when it can't be found in the photo itself.
+let cameraAim = null;
+
 async function takeScanPhoto() {
   if (!scanVideo.videoWidth || !scanVideo.videoHeight || scan.shooting) return;
   scan.shooting = true;
+  const found = liveOutline.corners; // stage pixels
   stopLiveOutline();
 
   const { stage, toVideo } = visibleVideo();
-  const frame = $("scanFrame").getBoundingClientRect();
-  const marginX = frame.width * SCAN_MARGIN;
-  const marginY = frame.height * SCAN_MARGIN;
-  const { sx, sy, sw, sh } = toVideo(
-    Math.max(frame.left - marginX, stage.left),
-    Math.max(frame.top - marginY, stage.top),
-    Math.min(frame.right + marginX, stage.right),
-    Math.min(frame.bottom + marginY, stage.bottom),
-  );
+  let card;
+  if (found) {
+    const xs = found.map(([x]) => stage.left + x);
+    const ys = found.map(([, y]) => stage.top + y);
+    card = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  } else {
+    card = $("scanFrame").getBoundingClientRect();
+  }
+  const marginX = (card.right - card.left) * SCAN_MARGIN;
+  const marginY = (card.bottom - card.top) * SCAN_MARGIN;
+  const keep = {
+    left: Math.max(card.left - marginX, stage.left),
+    top: Math.max(card.top - marginY, stage.top),
+    right: Math.min(card.right + marginX, stage.right),
+    bottom: Math.min(card.bottom + marginY, stage.bottom),
+  };
+  const { sx, sy, sw, sh } = toVideo(keep.left, keep.top, keep.right, keep.bottom);
+  const across = keep.right - keep.left;
+  const down = keep.bottom - keep.top;
+  cameraAim = {
+    oL: (card.left - keep.left) / across,
+    oR: (card.right - keep.left) / across,
+    oT: (card.top - keep.top) / down,
+    oB: (card.bottom - keep.top) / down,
+  };
 
   navigator.vibrate?.(20);
   $("scanStage").classList.add("flash");

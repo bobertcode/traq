@@ -784,9 +784,10 @@ function measureCentering(source, prior = null) {
   return { ...analyseCentering(source, cropped, prior), cropped };
 }
 
-// Camera pictures: the card was lined up with the outline, which sits
-// SCAN_MARGIN (app.js) inside the picture on every side
-const outlinePrior = () => {
+// Camera pictures: where the card was in the kept picture when it was taken
+// (aim: see cameraAim in app.js), else where the outline used to put it
+const outlinePrior = (aim = null) => {
+  if (aim) return { ...aim, window: 0.09 };
   const inset = SCAN_MARGIN / (1 + 2 * SCAN_MARGIN);
   return { oL: inset, oR: 1 - inset, oT: inset, oB: 1 - inset, window: 0.09 };
 };
@@ -2298,14 +2299,15 @@ function drawScaled(source, width, height) {
 // fromCamera: taken with the outline (the card was lined up with it)
 // corners: set by hand (Adjust corners), as shares of the photo's width and
 // height: the card is straightened from them as they are
-async function buildSide(blob, fromCamera = false, { corners: chosen = null } = {}) {
+// aim: where the card was in a camera picture (cameraAim, app.js)
+async function buildSide(blob, fromCamera = false, { corners: chosen = null, aim = null } = {}) {
   const image = await blobToImage(blob);
   await openCvReady(); // finds the card better; without it, the line search
   const workScale = Math.min(1, SCAN_WORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
   const photo = drawScaled(image, image.naturalWidth * workScale, image.naturalHeight * workScale);
 
   // Straighten the card when there's background around it to find it by
-  const aimed = fromCamera ? outlinePrior() : null;
+  const aimed = fromCamera ? outlinePrior(aim) : null;
   const straight = chosen
     ? straightenCard(photo, { corners: chosen.map(([x, y]) => [x * photo.width, y * photo.height]) })
     : !aimed && looksCutAtCardEdge(photo)
@@ -2346,6 +2348,7 @@ async function buildSide(blob, fromCamera = false, { corners: chosen = null } = 
     // and whether they were set by hand
     corners: straight ? straight.corners.map(([x, y]) => [x / photo.width, y / photo.height]) : null,
     cornersByHand: Boolean(chosen),
+    aim, // where the card was in a camera picture (for measuring again)
     adjusted: false,
   };
 }
@@ -2357,7 +2360,7 @@ let freshPhoto = null;
 
 async function handleScanImage(blob, target, fromCamera = false) {
   await ensureScans();
-  const side = await buildSide(blob, fromCamera);
+  const side = await buildSide(blob, fromCamera, { aim: fromCamera ? cameraAim : null });
   let report = target && scans.find((item) => item.id === target.reportId);
   if (report) {
     report.sides[target.side] = side;
@@ -3312,7 +3315,7 @@ function createReportSide(report, sideName) {
       remeasure,
       async () => {
         if (side.original) {
-          report.sides[sideName] = await buildSide(side.original, side.fromCamera);
+          report.sides[sideName] = await buildSide(side.original, side.fromCamera, { aim: side.aim ?? null });
         } else {
           side.lines = { ...side.auto };
           side.adjusted = false;
@@ -3829,7 +3832,7 @@ function createCornerEditor(report, sideName) {
   use.addEventListener("click", async () => {
     use.disabled = true;
     const ok = await attempt(async () => {
-      report.sides[sideName] = await buildSide(side.original, side.fromCamera, { corners: edit.corners });
+      report.sides[sideName] = await buildSide(side.original, side.fromCamera, { corners: edit.corners, aim: side.aim ?? null });
       cornerEdit = null;
     }, "Could not straighten the card.");
     if (ok) renderScanReport();

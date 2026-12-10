@@ -1,5 +1,12 @@
 [
   {
+    "version": "v0.00.122",
+    "date": "2026-12-10",
+    "changes": [
+      "Scan: the photo keeps room around the card where the live outline found it (not around the outline you line it up with), so a card sitting low or held close isn't cut off at its edge and its bottom isn't read from the top-loader's plastic"
+    ]
+  },
+  {
     "version": "v0.00.121",
     "date": "2026-12-10",
     "changes": [
