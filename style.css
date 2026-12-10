@@ -3370,47 +3370,55 @@ input.size-slider {
   pointer-events: none;
 }
 
+/* A see-through Poké Ball: its middle button is where the dot belongs */
 .scan-level-ring {
   position: relative;
   display: block;
   width: 64px;
   height: 64px;
-  border: 2px solid rgb(255 255 255 / 70%);
+  border: 2px solid rgb(17 24 39 / 55%);
   border-radius: 50%;
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 60%));
+  background: linear-gradient(
+    to bottom,
+    rgb(239 68 68 / 38%) 0 45%,
+    rgb(17 24 39 / 55%) 45% 55%,
+    rgb(255 255 255 / 32%) 55% 100%
+  );
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 40%));
 }
 
-/* The middle: where the dot is when the phone is level */
 .scan-level-ring::before {
   content: "";
   position: absolute;
-  inset: 22px;
-  border: 1.5px solid rgb(255 255 255 / 70%);
+  inset: 21px;
+  border: 3px solid rgb(17 24 39 / 55%);
   border-radius: 50%;
+  background: rgb(255 255 255 / 45%);
 }
 
 .scan-level-dot {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 1.5px solid rgb(255 255 255 / 70%);
   border-radius: 50%;
-  background: #f87171;
+  background: rgb(248 113 113 / 85%);
   transition: background-color 0.15s;
 }
 
 .scan-level.is-close .scan-level-dot {
-  background: #fbbf24;
+  background: rgb(251 191 36 / 85%);
 }
 
 .scan-level.is-level .scan-level-dot {
-  background: #22c55e;
+  background: rgb(34 197 94 / 90%);
 }
 
-.scan-level.is-level .scan-level-ring {
-  border-color: #22c55e;
+.scan-level.is-level .scan-level-ring::before {
+  border-color: rgb(34 197 94 / 80%);
 }
 
 .scan-frame.is-level {
