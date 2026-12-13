@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.129",
+    "date": "2026-12-13",
+    "changes": [
+      "New sort in Sort \u0026 filter: Pokédex number. Every print of a Pokémon comes together (reprints, Radiant, Shining, ☆…), oldest first",
+      "Trainers and Energy at the end. Choosing it switches By set off"
+    ]
+  },
+  {
     "version": "v0.00.128",
     "date": "2026-12-13",
     "changes": [

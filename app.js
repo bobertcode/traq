@@ -2328,6 +2328,22 @@ const SORT_FIELDS = {
   },
   number: { label: "Card number", compare: (a, b) => collator.compare(a.localId || "", b.localId || "") },
   type: { label: "Type", compare: (a, b) => typeRank(a) - typeRank(b) },
+  // Every print of a Pokémon together (reprints, Radiant / Shining / ☆
+  // versions…), oldest first; Trainers and Energy at the end, by name
+  dex: {
+    label: "Pokédex number",
+    compare: (a, b) => {
+      const first = dexNumberOf(a);
+      const second = dexNumberOf(b);
+      return (
+        first - second ||
+        (first === NO_DEX ? collator.compare(a.name || "", b.name || "") : 0) ||
+        // The same Pokémon: oldest print first
+        SORT_FIELDS.set.compare(a, b) ||
+        SORT_FIELDS.number.compare(a, b)
+      );
+    },
+  },
   lang: { label: "Language", compare: (a, b) => collator.compare(a.lang || "", b.lang || "") },
   added: { label: "Date added", binderOnly: true, compare: (a, b) => a._index - b._index },
   collected: {
@@ -2336,6 +2352,96 @@ const SORT_FIELDS = {
     compare: (a, b) => Number(Boolean(b.owned)) - Number(Boolean(a.owned)), // collected first
   },
 };
+
+// ---------- Pokédex number of a card ----------
+// Found from the card's name with data/pokemon.json (English, German and
+// Japanese names): "Radiant Charizard", "Schimmerndes Glurak", "かがやく
+// リザードン" -> 6. The first Pokémon named wins ("Pikachu & Zekrom GX" -> 25),
+// the longest name where one contains another ("Mewtwo", not "Mew").
+// Japanese / Chinese / Indonesian cards by their English name
+// (data/ja-names.json) where there is one. TCGdex's own number is used where
+// it was stored with the card (enrichBinder).
+// Trainers, Energy and unknown names: NO_DEX, so they come last.
+
+const NO_DEX = 100000;
+let dexIndex = null; // { latin: Map(name -> number), kana: [[name, number]] longest first }
+const dexNumberCache = new Map(); // cardKey|name -> number
+let dexLoading = false;
+
+const latinWords = (text) =>
+  String(text || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9♀♂]+/)
+    .filter(Boolean);
+
+function buildDexIndex() {
+  const latin = new Map();
+  const kana = [];
+  pokemonNames.forEach(([number, en, ja, de]) => {
+    [en, de].forEach((name) => {
+      const key = latinWords(name).join(" ");
+      if (key && !latin.has(key)) latin.set(key, number);
+    });
+    if (ja) kana.push([foldKana(ja), number]);
+  });
+  kana.sort((a, b) => b[0].length - a[0].length);
+  dexIndex = { latin, kana };
+}
+
+function dexFromName(name) {
+  if (!name) return NO_DEX;
+  // Latin: the earliest word where a name starts, the longest name there
+  const words = latinWords(name);
+  for (let start = 0; start < words.length; start++) {
+    for (let length = Math.min(4, words.length - start); length >= 1; length--) {
+      const number = dexIndex.latin.get(words.slice(start, start + length).join(" "));
+      if (number) return number;
+    }
+  }
+  // Japanese: the name that comes first in it (longest when tied)
+  const folded = foldKana(name);
+  let best = null;
+  for (const [kana, number] of dexIndex.kana) {
+    const at = folded.indexOf(kana);
+    if (at >= 0 && (!best || at < best.at)) best = { at, number };
+  }
+  return best ? best.number : NO_DEX;
+}
+
+// Loads what's needed (once), then shows the list again in the new order
+function loadDexNames() {
+  if (dexLoading) return;
+  dexLoading = true;
+  Promise.allSettled([loadPokemonNames(), loadJaNames()]).then(() => {
+    dexLoading = false;
+    if (!pokemonNames) return;
+    dexNumberCache.clear();
+    if (currentView === "binder") renderBinderCards();
+    else if (currentView === "home") showSearchResults();
+  });
+}
+
+function dexNumberOf(card) {
+  if (!pokemonNames || !jaNamesData) {
+    loadDexNames();
+    return NO_DEX;
+  }
+  if (!dexIndex) buildDexIndex();
+  const types = typesOf(card);
+  if (Array.isArray(types) && !types.length) return NO_DEX; // Trainer / Energy
+  if (card.dexId?.length) return Number(card.dexId[0]) || NO_DEX; // from TCGdex
+  const key = `${cardKey(card)}|${card.name}`;
+  if (!dexNumberCache.has(key)) {
+    // Japanese / Chinese: the English name first (older Japanese names in
+    // TCGdex are machine translated); an English name that's no Pokémon is a
+    // Trainer ("Thunder Mountain", not サンダー = Zapdos)
+    const english = ASIAN_LANGUAGES.has(card.lang) && !card.extra ? englishNameOf(card) : "";
+    dexNumberCache.set(key, english ? dexFromName(english) : dexFromName(card.name));
+  }
+  return dexNumberCache.get(key);
+}
 
 // All rarities TCGdex knows (for Home / the pocket search), most common first
 const RARITY_ORDER = [
@@ -2509,6 +2615,9 @@ function renderFilterDialog() {
     });
     select.addEventListener("change", () => {
       level.field = select.value;
+      // Every print of a Pokémon together: not split up by set (can be
+      // switched on again)
+      if (level.field === "dex" && inBinder) filters.groupBySet = false;
       filtersChanged();
     });
 
@@ -4980,6 +5089,7 @@ async function enrichBinder(binder) {
         variants: variantList(full.variants),
         rarity: full.rarity && full.rarity !== "None" ? full.rarity : "",
         setName: full.set?.name || card.setName || "",
+        ...(full.dexId?.length ? { dexId: full.dexId } : {}), // for "Pokédex number"
       });
       changed = true;
     } catch (error) {
