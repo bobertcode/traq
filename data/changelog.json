@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.128",
+    "date": "2026-12-13",
+    "changes": [
+      "New collections: + New → Special rarities, a submenu with Gold Star, Prism Star, Shining, Amazing Rare, Radiant, Crystal, LV.X, Prime, LEGEND and ACE SPEC. Choose the language first",
+      "every card of it goes in, checked against other card lists, Japanese cards the card database lacks come with their TCGplayer picture"
+    ]
+  },
+  {
     "version": "v0.00.127",
     "date": "2026-12-10",
     "changes": [

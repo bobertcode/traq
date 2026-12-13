@@ -1498,6 +1498,15 @@ input.set-search {
   font-size: 20px;
 }
 
+/* A row that opens a submenu: › on the right */
+.menu-more {
+  margin-left: auto;
+  padding-left: 12px;
+  color: #9ca3af;
+  font-size: 20px;
+  line-height: 1;
+}
+
 .menu-icon .traq-icon {
   width: 20px;
   height: 20px;

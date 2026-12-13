@@ -1698,11 +1698,13 @@ function closeCardMenu() {
 }
 
 // items: [{ label, action, danger }] or { heading } (a small title, or a
-// divider line when empty) — shown next to the anchor button
+// divider line when empty) — shown next to the anchor button. An item with
+// submenu (a function giving items, may be async) opens those in the same
+// menu instead, with a Back row first.
 function openCardMenu(anchor, items) {
   closeCardMenu();
 
-  items.forEach(({ label, action, danger, heading, icon }) => {
+  items.forEach(({ label, action, danger, heading, icon, submenu }) => {
     if (heading !== undefined) {
       const title = document.createElement("div");
       title.className = heading ? "menu-heading" : "menu-divider";
@@ -1725,10 +1727,32 @@ function openCardMenu(anchor, items) {
     } else {
       item.textContent = label;
     }
-    item.addEventListener("click", () => {
-      closeCardMenu();
-      action();
-    });
+    if (submenu) {
+      item.appendChild(Object.assign(document.createElement("span"), { className: "menu-more", textContent: "›" }));
+      item.setAttribute("aria-haspopup", "menu");
+      item.addEventListener("click", async () => {
+        item.disabled = true;
+        let subItems;
+        try {
+          subItems = await submenu();
+        } catch (error) {
+          console.error(error);
+          closeCardMenu();
+          showToast(withReason("Couldn't load the list.", error));
+          return;
+        }
+        openCardMenu(anchor, [
+          { label: "‹ Back", action: () => openCardMenu(anchor, items) },
+          { heading: label },
+          ...subItems,
+        ]);
+      });
+    } else {
+      item.addEventListener("click", () => {
+        closeCardMenu();
+        action();
+      });
+    }
     cardMenu.appendChild(item);
   });
 
@@ -5446,6 +5470,11 @@ function openBinderEditor(binder = null, onSaved = null, kind = "collection") {
 //   Pokédex number, so ex, V, … too) in one language, chosen after the Pokémon.
 // - Illustrator: a collection with every card one illustrator drew, in one
 //   language or all of them, chosen after the illustrator.
+// - Special rarities (a submenu): a collection with every Gold Star, Prism
+//   Star, Shining, Amazing Rare… card in one language, chosen after the
+//   rarity. The cards are in data/special-rarities.json
+//   (scripts/update-special-rarities.mjs), checked against other lists so
+//   none is forgotten; cards TCGdex lacks come with their TCGplayer picture.
 
 const GENERATIONS = [
   ["Generation I", "Kanto", 1, 151],
@@ -5460,7 +5489,7 @@ const GENERATIONS = [
 ];
 
 const templateDialog = $("templateDialog");
-const template = { type: null, busy: false, items: [], pokemon: null, illustrator: null, drawn: null };
+const template = { type: null, busy: false, items: [], pokemon: null, illustrator: null, drawn: null, special: null };
 
 const pokemonNameOf = (number) => pokemonNames?.find(([id]) => id === Number(number))?.[1] || "";
 const templateLanguages = () => (filtersFor("search").langs.length ? [...filtersFor("search").langs] : [...CONFIG.languages]);
@@ -5471,7 +5500,7 @@ function templateStatus(text) {
 }
 
 async function openTemplate(type) {
-  Object.assign(template, { type, busy: false, items: [], pokemon: null, illustrator: null, drawn: null });
+  Object.assign(template, { type, busy: false, items: [], pokemon: null, illustrator: null, drawn: null, special: null });
   const titles = { set: "Master set", dex: "Pokédex", pokemon: "Pokémon master set", illustrator: "Illustrator" };
   const notes = {
     set: "A binder with every card of the set in its pockets, in card number order. Hold a card to mark it collected.",
@@ -5512,6 +5541,59 @@ async function openTemplate(type) {
   }
   renderTemplateList();
   if (type !== "dex") $("templateSearch").focus();
+}
+
+// ---------- Special rarities ----------
+// data/special-rarities.json: { kinds: [{ id, name, icon, note, missing?,
+// gaps?: { lang: text }, cards: { lang: [[id, number, name, picture, set
+// name, TCGplayer product id (only cards TCGdex doesn't have)]] } }] }
+let specialRaritiesRequest = null;
+function loadSpecialRarities() {
+  specialRaritiesRequest ||= fetch("./data/special-rarities.json")
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+    .then((data) => data.kinds || [])
+    .catch((error) => {
+      specialRaritiesRequest = null; // try again next time
+      throw error;
+    });
+  return specialRaritiesRequest;
+}
+
+// The submenu of + New: one row per rarity
+async function specialRarityMenu() {
+  const kinds = await loadSpecialRarities();
+  return kinds.map((kind) => ({ label: kind.name, icon: kind.icon, action: () => openSpecialTemplate(kind) }));
+}
+
+// A rarity is chosen: now the language
+function openSpecialTemplate(kind) {
+  Object.assign(template, { type: "special", busy: false, items: [], pokemon: null, illustrator: null, drawn: null, special: kind });
+  $("templateTitle").textContent = kind.name;
+  $("templateNote").textContent = `${kind.note}. Which language? Every card of it goes into the collection.${kind.missing ? ` ${kind.missing}` : ""}`;
+  $("templateSearch").value = "";
+  $("templateSearch").hidden = true;
+  templateStatus("");
+  renderTemplateList();
+  templateDialog.showModal();
+}
+
+// Every card of a special rarity in one language
+async function makeSpecialCollection(kind, language) {
+  const cards = (kind.cards[language] || []).map(([id, localId, name, image, setName, tp]) => ({
+    id,
+    localId,
+    name,
+    ...(image ? { image } : {}),
+    lang: language,
+    ...(setName ? { setName } : {}),
+    ...(tp ? { tp, extra: true } : {}), // not in TCGdex: TCGplayer picture
+  }));
+  if (!cards.length) throw new Error(`No ${kind.name} cards in ${LANGUAGE_NAMES[language] || language}`);
+  templateStatus(`Adding ${cards.length} cards…`);
+  const binder = await createBinder({ name: `${kind.name} · ${language.toUpperCase()}`, color: newColor(), icon: kind.icon, kind: "collection" });
+  await addCards(binder, cards);
+  showToast(`${countLabel(cards.length)}: use + on the ones you have.`);
+  return binder;
 }
 
 // Pokémon master set: the Pokémon is chosen, now the language
@@ -5626,6 +5708,18 @@ function renderTemplateList() {
         () => makeSetMasterBinder(set),
       ),
     );
+  } else if (template.type === "special") {
+    // The languages that have this rarity, with how many cards
+    const kind = template.special;
+    rows = CONFIG.languages
+      .filter((language) => kind.cards[language]?.length)
+      .map((language) =>
+        templateRow(
+          LANGUAGE_NAMES[language] || language.toUpperCase(),
+          [countLabel(kind.cards[language].length), kind.gaps?.[language]].filter(Boolean).join(" · "),
+          () => makeSpecialCollection(kind, language),
+        ),
+      );
   } else if (template.type === "dex") {
     rows = template.items.map((generation) =>
       templateRow(generation.name, `${generation.region} · #${generation.from}–${generation.to} · ${generation.to - generation.from + 1} Pokémon`, () => makePokedexBinder(generation)),
@@ -8039,6 +8133,7 @@ $("newBinder").addEventListener("click", () => {
     { label: "New collection", icon: "format_list_bulleted", action: () => openBinderEditor(null, null, "collection") },
     { label: "Pokémon master set", icon: "kid_star", action: () => openTemplate("pokemon") },
     { label: "Illustrator", icon: "palette", action: () => openTemplate("illustrator") },
+    { label: "Special rarities", icon: "hotel_class", submenu: specialRarityMenu },
     { heading: "Binder" },
     { label: "New binder", icon: "menu_book", action: () => openBinderEditor(null, null, "binder") },
     { label: "Master set", icon: "collections_bookmark", action: () => openTemplate("set") },
