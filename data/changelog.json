@@ -1,5 +1,13 @@
 [
   {
+    "version": "v0.00.130",
+    "date": "2026-12-16",
+    "changes": [
+      "New on Home: Extras, next to Search and Stores. A page for small tools, more will follow",
+      "Extras: Coin flip. A fair 50/50 toss with a moon owl for heads and a 1 for tails, plus your counts and last 12 flips"
+    ]
+  },
+  {
     "version": "v0.00.129",
     "date": "2026-12-13",
     "changes": [

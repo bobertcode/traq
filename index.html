@@ -30,7 +30,7 @@
     />
 
     <!-- ?v= makes phones fetch new versions. release.cmd updates it automatically -->
-    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.129" />
+    <link rel="stylesheet" type="text/css" href="style.css?v=0.00.130" />
   </head>
 
   <body class="locked">
@@ -112,10 +112,11 @@
           <p class="brand-slogan">keep track</p>
         </header>
 
-        <!-- Home: Search (cards) or Stores (where to buy) -->
+        <!-- Home: Search (cards), Stores (where to buy) or Extras (small tools) -->
         <div class="community-switch home-switch" role="group" aria-label="Home">
           <button type="button" data-switch-view="home" aria-pressed="true">Search</button>
           <button type="button" data-switch-view="stores" aria-pressed="false">Stores</button>
+          <button type="button" data-switch-view="extras" aria-pressed="false">Extras</button>
         </div>
 
         <div class="search-wrap">
@@ -572,10 +573,11 @@
           <!-- Admins: edit mode shows the edit buttons; otherwise it looks like it does for everyone -->
           <button id="editStores" class="pill-button" type="button" aria-pressed="false" hidden>Edit</button>
         </div>
-        <!-- Home: Search (cards) or Stores (where to buy) -->
+        <!-- Home: Search (cards), Stores (where to buy) or Extras (small tools) -->
         <div class="community-switch home-switch" role="group" aria-label="Home">
           <button type="button" data-switch-view="home" aria-pressed="false">Search</button>
           <button type="button" data-switch-view="stores" aria-pressed="true">Stores</button>
+          <button type="button" data-switch-view="extras" aria-pressed="false">Extras</button>
         </div>
 
         <div class="stores-body">
@@ -637,6 +639,117 @@
               <div id="localStores" class="store-grid"></div>
             </section>
           </div>
+        </div>
+      </section>
+
+      <!-- Both sides of the coin, also used small (tile, last flips).
+           Outside the pages: gradients in a hidden page do not show -->
+      <svg class="coin-art" width="0" height="0" aria-hidden="true">
+        <defs>
+          <linearGradient id="coinGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#fff0b8" />
+            <stop offset="0.45" stop-color="#e9b949" />
+            <stop offset="1" stop-color="#a8721c" />
+          </linearGradient>
+          <linearGradient id="coinNight" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#1b2350" />
+            <stop offset="1" stop-color="#3b3f8f" />
+          </linearGradient>
+          <linearGradient id="coinInner" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#f7d675" />
+            <stop offset="1" stop-color="#c98f2b" />
+          </linearGradient>
+          <clipPath id="coinClip"><circle cx="60" cy="60" r="47" /></clipPath>
+
+          <!-- Heads: a moon owl -->
+          <g id="coinHeadsArt">
+            <circle cx="60" cy="60" r="60" fill="url(#coinGold)" />
+            <g fill="#8a5a12"><circle cx="60" cy="8.5" r="1.3" transform="rotate(0 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(15 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(30 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(45 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(60 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(75 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(90 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(105 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(120 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(135 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(150 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(165 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(180 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(195 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(210 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(225 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(240 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(255 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(270 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(285 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(300 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(315 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(330 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(345 60 60)" /></g>
+            <circle cx="60" cy="60" r="48.5" fill="#8a5a12" />
+            <g clip-path="url(#coinClip)">
+              <circle cx="60" cy="60" r="47" fill="url(#coinNight)" />
+              <g fill="#ffe9a8"><path transform="translate(25 52) scale(0.7)" d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /><path transform="translate(95 50) scale(0.9)" d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /><path transform="translate(60 21) scale(0.6)" d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /></g>
+              <path d="M20 112c0-22 16-34 40-34s40 12 40 34Z" fill="#6d4bb3" />
+              <path d="M27 31c8 1 15 4 20 8 8-3 18-3 26 0 5-4 12-7 20-8-1 8-3 14-6 19 3 5 4 10 4 15 0 18-14 29-31 29S29 83 29 65c0-5 1-10 4-15-3-5-5-11-6-19Z" fill="#8f6bd9" />
+              <path d="M60 46c5-7 14-9 21-5 7 5 9 14 6 23-4 12-15 20-27 24-12-4-23-12-27-24-3-9-1-18 6-23 7-4 16-2 21 5Z" fill="#efe4ff" />
+              <path d="M54.5 34a7.5 7.5 0 1 0 11 0 8.5 6.5 0 0 1-11 0Z" fill="#ffd45e" />
+              <circle cx="46" cy="60" r="10.5" fill="#ffb938" />
+              <circle cx="74" cy="60" r="10.5" fill="#ffb938" />
+              <circle cx="46" cy="60" r="7" fill="#1d1838" />
+              <circle cx="74" cy="60" r="7" fill="#1d1838" />
+              <circle cx="48.5" cy="57" r="2.4" fill="#fff" />
+              <circle cx="76.5" cy="57" r="2.4" fill="#fff" />
+              <path d="M60 66c3 0 5 2 5 4 0 3-3 6-5 8-2-2-5-5-5-8 0-2 2-4 5-4Z" fill="#f08a3c" />
+              <path d="M46 93q4 5 8 0M56 97q4 5 8 0M66 93q4 5 8 0" fill="none" stroke="#c9b3f5" stroke-width="2.5" stroke-linecap="round" />
+            </g>
+          </g>
+
+          <!-- Tails: the number 1 -->
+          <g id="coinTailsArt">
+            <circle cx="60" cy="60" r="60" fill="url(#coinGold)" />
+            <g fill="#8a5a12"><circle cx="60" cy="8.5" r="1.3" transform="rotate(0 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(15 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(30 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(45 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(60 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(75 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(90 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(105 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(120 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(135 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(150 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(165 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(180 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(195 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(210 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(225 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(240 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(255 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(270 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(285 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(300 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(315 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(330 60 60)" /><circle cx="60" cy="8.5" r="1.3" transform="rotate(345 60 60)" /></g>
+            <circle cx="60" cy="60" r="48.5" fill="#8a5a12" />
+            <circle cx="60" cy="60" r="47" fill="url(#coinInner)" />
+            <path d="M34 34a37 37 0 0 0 0 52M86 34a37 37 0 0 1 0 52" fill="none" stroke="#96641a" stroke-width="3" stroke-linecap="round" />
+            <g fill="#96641a"><path transform="translate(60 97) scale(0.8)" d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /><path transform="translate(45 94) scale(0.55)" d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /><path transform="translate(75 94) scale(0.55)" d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /></g>
+            <path d="M45 40 62 27h7v49h9v9H47v-9h10V42l-9 6Z" fill="#fff3c9" transform="translate(1.5 2)" />
+            <path d="M45 40 62 27h7v49h9v9H47v-9h10V42l-9 6Z" fill="#7a4d0e" />
+          </g>
+        </defs>
+      </svg>
+
+      <!-- Home → Extras: a tile for each small tool (extras.js: EXTRAS) -->
+      <section id="extrasView" class="view" hidden>
+        <div class="page-head">
+          <h2 class="page-title-grow">Extras</h2>
+        </div>
+        <div class="community-switch home-switch" role="group" aria-label="Home">
+          <button type="button" data-switch-view="home" aria-pressed="false">Search</button>
+          <button type="button" data-switch-view="stores" aria-pressed="false">Stores</button>
+          <button type="button" data-switch-view="extras" aria-pressed="true">Extras</button>
+        </div>
+        <div id="extrasGrid" class="extras-grid"></div>
+      </section>
+
+      <!-- Home → Extras → Coin flip -->
+      <section id="coinView" class="view" hidden>
+        <div class="page-head">
+          <button id="coinBack" class="back-button" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h2 class="page-title-grow">Coin flip</h2>
+        </div>
+
+        <div class="coin-body">
+          <div id="coinStage" class="coin-stage">
+            <div id="coinShadow" class="coin-shadow"></div>
+            <button id="coinToss" class="coin-toss" type="button" aria-label="Flip the coin">
+              <span id="coin" class="coin" data-side="heads">
+                <span class="coin-edge" style="transform: translateZ(-5px)"></span>
+                <span class="coin-edge" style="transform: translateZ(-4px)"></span>
+                <span class="coin-edge" style="transform: translateZ(-3px)"></span>
+                <span class="coin-edge" style="transform: translateZ(-2px)"></span>
+                <span class="coin-edge" style="transform: translateZ(-1px)"></span>
+                <span class="coin-edge" style="transform: translateZ(0px)"></span>
+                <span class="coin-edge" style="transform: translateZ(1px)"></span>
+                <span class="coin-edge" style="transform: translateZ(2px)"></span>
+                <span class="coin-edge" style="transform: translateZ(3px)"></span>
+                <span class="coin-edge" style="transform: translateZ(4px)"></span>
+                <span class="coin-edge" style="transform: translateZ(5px)"></span>
+                <svg class="coin-face" viewBox="0 0 120 120" aria-hidden="true"><use href="#coinHeadsArt" /></svg>
+                <svg class="coin-face coin-tails" viewBox="0 0 120 120" aria-hidden="true"><use href="#coinTailsArt" /></svg>
+              </span>
+            </button>
+          </div>
+          <p id="coinResult" class="coin-result" role="status"></p>
+          <button id="coinFlip" class="primary-button coin-flip" type="button">Flip coin</button>
+
+          <div class="coin-counts">
+            <div><span class="muted">Heads</span><strong id="coinHeadsCount">0</strong></div>
+            <div><span class="muted">Tails</span><strong id="coinTailsCount">0</strong></div>
+          </div>
+          <ul id="coinLast" class="coin-last" aria-label="Last flips, newest first"></ul>
+          <button id="coinReset" class="link-button" type="button" hidden>Reset</button>
         </div>
       </section>
 
@@ -1186,10 +1299,11 @@
 
     <!-- Supabase client (accounts + cloud saving). If it can't load, traq runs in guest mode -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="./app.js?v=0.00.129" defer></script>
-    <script src="./scans.js?v=0.00.129" defer></script>
-    <script src="./identify.js?v=0.00.129" defer></script>
-    <script src="./social.js?v=0.00.129" defer></script>
-    <script src="./stores.js?v=0.00.129" defer></script>
+    <script src="./app.js?v=0.00.130" defer></script>
+    <script src="./scans.js?v=0.00.130" defer></script>
+    <script src="./identify.js?v=0.00.130" defer></script>
+    <script src="./social.js?v=0.00.130" defer></script>
+    <script src="./stores.js?v=0.00.130" defer></script>
+    <script src="./extras.js?v=0.00.130" defer></script>
   </body>
 </html>

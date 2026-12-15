@@ -1153,6 +1153,8 @@ const views = {
   friend: $("friendView"),
   friendBinder: $("friendBinderView"),
   stores: $("storesView"),
+  extras: $("extrasView"),
+  coin: $("coinView"),
   profile: $("profileView"),
   settings: $("settingsView"),
 };
@@ -1172,6 +1174,8 @@ const tabOfView = {
   friend: "social", // someone's profile
   friendBinder: "social", // a collection a friend shared
   stores: "home", // Home → Stores: online shops and shops to visit
+  extras: "home", // Home → Extras: small tools
+  coin: "home", // Home → Extras → Coin flip
   profile: "profile",
   settings: "profile",
 };
@@ -7692,6 +7696,8 @@ const scrollPositions = {
   friend: 0,
   friendBinder: 0,
   stores: 0,
+  extras: 0,
+  coin: 0,
   profile: 0,
   settings: 0,
 };
@@ -7715,6 +7721,8 @@ function renderCurrentView() {
     renderStores(); // stores.js
     nearMeByDefault(); // stores.js: Near me on once location is allowed
   }
+  if (currentView === "extras") renderExtras(); // extras.js
+  if (currentView === "coin") renderCoin(); // extras.js
   if (currentView === "profile") renderProfile();
   if (currentView === "settings") renderSettings();
 }

@@ -47,7 +47,7 @@ const saveCityPicks = () => storageSet(STORE_CITIES_KEY, JSON.stringify([...stor
 let storeShow = storageGet(STORE_SHOW_KEY) === "favorites" ? "favorites" : "all";
 let storeSort = ["name", "newest"].includes(storageGet(STORE_SORT_KEY)) ? storageGet(STORE_SORT_KEY) : "favorites";
 
-// ---------- Home: Search / Stores switch ----------
+// ---------- Home: Search / Stores / Extras switch ----------
 
 document.querySelectorAll("[data-switch-view]").forEach((button) => {
   button.addEventListener("click", () => showView(button.dataset.switchView));

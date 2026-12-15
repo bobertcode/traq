@@ -6304,7 +6304,7 @@ body.locked > .tab-bar {
   display: none;
 }
 
-/* ---------- Home: Search / Stores switch (same look as before in Community) ---------- */
+/* ---------- Home: Search / Stores / Extras switch (same look as before in Community) ---------- */
 
 .home-switch {
   max-width: 560px;
@@ -6390,4 +6390,184 @@ body[data-view="home"] .app-brand {
 /* Recognised from a photo: the guess is already shown next to your photo */
 #detailScan:not([hidden]) + #cardDetails .detail-image {
   display: none;
+}
+
+/* ---------- Home → Extras ---------- */
+
+.extras-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  max-width: 900px;
+  margin: 20px auto 0;
+}
+
+.extra-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 20px 12px 16px;
+  border: 1px solid #374151;
+  border-radius: 16px;
+  background: #1f2937;
+  color: inherit;
+  text-align: center;
+}
+
+.extra-tile svg {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+}
+
+.extra-title {
+  font-weight: 650;
+}
+
+.extra-note {
+  font-size: 13px;
+}
+
+/* ---------- Extras → Coin flip ---------- */
+
+.coin-art {
+  position: absolute;
+}
+
+.coin-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.coin-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(270px, 46vh, 400px);
+  perspective: 900px;
+  perspective-origin: 50% 60%;
+}
+
+.coin-toss,
+.coin-shadow {
+  position: absolute;
+  left: calc(50% - 80px);
+  width: 160px;
+}
+
+.coin-toss {
+  bottom: 24px;
+  height: 160px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  transform-style: preserve-3d;
+}
+
+.coin-shadow {
+  bottom: 4px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 60%), transparent);
+}
+
+.coin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.coin[data-side="tails"] {
+  transform: rotateX(180deg);
+}
+
+/* The coin's thickness: thin discs between the two sides */
+.coin-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(90deg, #7a4d0e, #e9b949 30%, #fff0b8 50%, #e9b949 70%, #7a4d0e);
+}
+
+.coin-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: translateZ(6px);
+}
+
+.coin-tails {
+  transform: rotateX(180deg) translateZ(6px);
+}
+
+.coin-stage.landed .coin-toss {
+  animation: coin-glow 0.7s ease-out;
+}
+
+@keyframes coin-glow {
+  from {
+    box-shadow: 0 0 0 0 rgb(255 212 94 / 70%);
+  }
+  to {
+    box-shadow: 0 0 0 36px rgb(255 212 94 / 0%);
+  }
+}
+
+.coin-result {
+  min-height: 38px;
+  margin: 8px 0 14px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 38px;
+}
+
+.coin-flip {
+  width: 100%;
+  max-width: 280px;
+}
+
+.coin-counts {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  max-width: 280px;
+  margin: 20px 0 14px;
+}
+
+.coin-counts > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px;
+  border-radius: 12px;
+  background: #1f2937;
+}
+
+.coin-last {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 280px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.coin-last svg {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coin-stage.landed .coin-toss {
+    animation: none;
+  }
 }
